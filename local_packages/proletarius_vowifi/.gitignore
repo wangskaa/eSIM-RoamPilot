@@ -1,0 +1,4 @@
+ios/Frameworks/
+android/libs/*.aar
+.dart_tool/
+pubspec.lock

@@ -1,0 +1,27 @@
+eSIM-RoamPilot & Upstream NekokoLPA2 Notices
+============================================
+
+eSIM-RoamPilot is an open-source derivative project built upon NekokoLPA2
+(https://github.com/iebb/NekokoLPA2) and OTBridge (https://github.com/iebb/OTBridge),
+both licensed under the MIT License. See LICENSE for the full license text.
+
+Trademark & Independence Disclaimer
+-----------------------------------
+NekokoLPA is a registered trademark of SIMLINK LTD.
+eSIM-RoamPilot is provided independently by a third party and is not an official,
+authorized, certified, sponsored, or endorsed NekokoLPA product.
+
+Mascot Artwork
+---------------
+
+The NekokoLPA cat mascot artwork was created by @sanzennami.
+
+Reference use of the mascot artwork is OK for compatibility statements,
+documentation, tutorials, product pages, and technical integration notes when
+the use is truthful and not misleading.
+
+The mascot artwork SHOULD NOT be used as your own logo, app icon, shop avatar,
+or dominant brand mark without agreement. Third parties may include the mascot
+artwork as part of a logo or image only when the mascot artwork does not exceed
+10% of the entire logo or image and the use does not imply official,
+authorized, certified, sponsored, or endorsed status.

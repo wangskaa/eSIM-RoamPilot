@@ -1,0 +1,23 @@
+{
+    "name": "eSIM-RoamPilot",
+    "short_name": "eSIM-RoamPilot",
+    "start_url": ".",
+    "display": "standalone",
+    "background_color": "#0175C2",
+    "theme_color": "#0175C2",
+    "description": "eSIM-RoamPilot: Overseas eSIM & SIM LPA, Full-Channel VoWiFi, Asset Vault & 3D Environment Gateway",
+    "orientation": "portrait-primary",
+    "prefer_related_applications": false,
+    "icons": [
+        {
+            "src": "icons/icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        }
+    ]
+}

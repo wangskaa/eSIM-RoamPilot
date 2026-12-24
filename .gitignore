@@ -1,0 +1,76 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+analyze.log
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# The .vscode folder contains launch configuration and tasks you configure in
+# VS Code which you may wish to be included in version control, so this line
+# is commented out by default.
+.vscode/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+build/
+/android/.plugin_symlinks/
+/releases/
+coverage/
+
+# Reader-backed iOS VoWiFi libraries are rebuilt from source, not committed.
+/mobilecore/build/
+/mobilecore/third_party/opencore-amr/prebuilt/
+/local_packages/proletarius_vowifi/ios/Frameworks/
+
+# Symbolication related
+app.*.symbols
+
+# Obfuscation related
+app.*.map.json
+
+# Android Studio will place build artifacts here
+**/android/app/debug
+**/android/app/profile
+**/android/app/release
+
+# Sensitive / Deployment / Keys
+.env
+*.jks
+!android/app/community.jks
+*.keystore
+android/key.properties
+google-services.json
+GoogleService-Info.plist
+publish.sh
+release/
+outputs/
+store/
+signer/
+
+# Local build output (scripts/build_local_apk.ps1)
+/dist/
+
+# Cloudflare Wrangler & Kotlin compiler local cache
+.wrangler/
+.dev.vars
+.kotlin/

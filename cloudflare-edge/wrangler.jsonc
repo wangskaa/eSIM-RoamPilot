@@ -1,0 +1,18 @@
+{
+  "$schema": "https://unpkg.com/wrangler@4.177.0/config-schema.json",
+  "name": "esim-cdn",
+  "main": "edge_cdn_worker.js",
+  "compatibility_date": "2026-12-24",
+  "routes": [
+    {
+      "pattern": "esim-cdn.758777.xyz",
+      "custom_domain": true
+    }
+  ],
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://unpkg.com/wrangler@4.177.0/config-schema.json",
+  "name": "sms-kv",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-24",
+  "routes": [
+    {
+      "pattern": "sms-kv.758777.xyz",
+      "custom_domain": true
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "SMS_KV",
+      "id": "4e46050249284b708a399e9c7bc75881"
+    }
+  ],
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  }
+}
