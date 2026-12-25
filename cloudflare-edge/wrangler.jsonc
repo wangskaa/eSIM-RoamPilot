@@ -3,6 +3,7 @@
   "name": "esim-cdn",
   "main": "edge_cdn_worker.js",
   "compatibility_date": "2026-12-24",
+  "keep_vars": true,
   "routes": [
     {
       "pattern": "esim-cdn.758777.xyz",
