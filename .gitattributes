@@ -1,3 +1,4 @@
 # Preserve verified upstream source and verbatim license notice bytes.
+*.sh text eol=lf
 mobilecore/third_party/opencore-amr/** -whitespace
 local_packages/proletarius_vowifi/ios/Resources/MobileCoreNotices.txt -whitespace

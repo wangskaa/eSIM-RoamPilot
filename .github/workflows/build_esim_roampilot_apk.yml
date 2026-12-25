@@ -263,11 +263,13 @@ jobs:
 
       - name: Build Android VoWiFi mobilecore.aar (arm64-v8a)
         env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
           VOWIFI_ANDROID_TARGETS: android/arm64
           VOWIFI_ANDROID_API: '24'
         run: |
           set -euo pipefail
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           export PATH="$HOME/go/bin:$PATH"
           if ! command -v gomobile >/dev/null || ! command -v gobind >/dev/null; then
             go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20260908204917-8b95e45f8d3e

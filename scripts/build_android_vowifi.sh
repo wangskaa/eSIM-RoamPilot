@@ -22,13 +22,17 @@ AMR_INC="$AMR_PREBUILT/include/opencore-amrnb"
 
 if [ ! -f "$AMR_LIB" ]; then
   NDK_DIR="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
-  if [ -z "$NDK_DIR" ] && [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME/ndk" ]; then
+  if { [ -z "$NDK_DIR" ] || [ ! -d "$NDK_DIR" ]; } && [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME/ndk" ]; then
     NDK_DIR="$(ls -1d "$ANDROID_HOME/ndk"/* 2>/dev/null | sort -V | tail -n 1)"
   fi
-  if [ -z "$NDK_DIR" ]; then
-    echo "ANDROID_NDK_HOME is required to cross-compile opencore-amrnb" >&2
+  if { [ -z "$NDK_DIR" ] || [ ! -d "$NDK_DIR" ]; } && [ -n "${ANDROID_SDK_ROOT:-}" ] && [ -d "$ANDROID_SDK_ROOT/ndk" ]; then
+    NDK_DIR="$(ls -1d "$ANDROID_SDK_ROOT/ndk"/* 2>/dev/null | sort -V | tail -n 1)"
+  fi
+  if [ -z "$NDK_DIR" ] || [ ! -d "$NDK_DIR" ]; then
+    echo "ANDROID_NDK_HOME is required to cross-compile opencore-amrnb (got '${NDK_DIR}')" >&2
     exit 1
   fi
+  export ANDROID_NDK_HOME="$NDK_DIR"
   HOST_TAG="$(ls -1 "$NDK_DIR/toolchains/llvm/prebuilt" | head -n 1)"
   LLVM_BIN="$NDK_DIR/toolchains/llvm/prebuilt/$HOST_TAG/bin"
   CLANG="$LLVM_BIN/aarch64-linux-android${ANDROID_API}-clang"
