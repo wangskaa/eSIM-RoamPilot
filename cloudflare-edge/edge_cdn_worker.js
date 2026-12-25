@@ -47,6 +47,60 @@ function resolveRootRepoEndpoints(env) {
   return buildRepoEndpoints(slug);
 }
 
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (ch) => {
+    switch (ch) {
+      case '&':
+        return '&amp;';
+      case '<':
+        return '&lt;';
+      case '>':
+        return '&gt;';
+      case '"':
+        return '&quot;';
+      default:
+        return '&#39;';
+    }
+  });
+}
+
+function resolvePortalTarget(path, env) {
+  const clean = path.length > 1 ? path.replace(/\/+$/, '') : path;
+  if (clean === '/roampilot') {
+    return {
+      appName: GITHUB_REPO,
+      repoSlug: ROAMPILOT_FULL_REPO,
+      feedPath: '/roampilot/update_feed.json',
+      alwaysHtml: true,
+    };
+  }
+  const rootEndpoints = resolveRootRepoEndpoints(env);
+  const rootRepoName = rootEndpoints.repoSlug.split('/')[1] || GITHUB_REPO;
+  const rootLower = rootRepoName.toLowerCase();
+  const rootShort = rootLower.replace(/^esim[-_]?/, '');
+  if (
+    clean === '/legacy' ||
+    (rootEndpoints.repoSlug !== ROAMPILOT_FULL_REPO &&
+      (clean === `/${rootLower}` || (rootShort && clean === `/${rootShort}`)))
+  ) {
+    return {
+      appName: rootRepoName,
+      repoSlug: rootEndpoints.repoSlug,
+      feedPath: '/update_feed.json',
+      alwaysHtml: true,
+    };
+  }
+  if (clean === '/') {
+    return {
+      appName: GITHUB_REPO,
+      repoSlug: ROAMPILOT_FULL_REPO,
+      feedPath: '/roampilot/update_feed.json',
+      alwaysHtml: false,
+    };
+  }
+  return null;
+}
+
 const ROAMPILOT_ENDPOINTS = buildRepoEndpoints(ROAMPILOT_FULL_REPO);
 
 const OPERATOR_ICONS_ORIGIN = 'https://operator-icons.pages.dev';
@@ -280,12 +334,14 @@ export default {
     const path = url.pathname;
 
     try {
-      // Lossless content negotiation on '/': browsers requesting HTML get the
-      // visual Edge Direct-Install Portal; curl / health checks / App updater get JSON.
-      if (path === '/' && request.method === 'GET') {
+      // Visual Edge Direct-Install Portals:
+      // - '/' (with Accept: text/html) & '/roampilot' -> eSIM-RoamPilot portal
+      // - '/legacy' (and dynamic root-repo slug aliases) -> root upstream project portal
+      const portalTarget = request.method === 'GET' ? resolvePortalTarget(path, env) : null;
+      if (portalTarget) {
         const accept = (request.headers.get('Accept') || '').toLowerCase();
-        if (accept.includes('text/html')) {
-          return new Response(renderPortalHtml(url.origin), {
+        if (portalTarget.alwaysHtml || accept.includes('text/html')) {
+          return new Response(renderPortalHtml(url.origin, portalTarget), {
             status: 200,
             headers: {
               'Content-Type': 'text/html; charset=utf-8',
@@ -414,7 +470,11 @@ export default {
 // - Live Edge Route X-Edge-Cache & Millisecond Latency Benchmark
 // -----------------------------------------------------------------------------
 
-function renderPortalHtml(origin) {
+function renderPortalHtml(origin, portal = {}) {
+  const safeAppName = escapeHtml(portal.appName || GITHUB_REPO);
+  const safeRepoSlug = escapeHtml(portal.repoSlug || ROAMPILOT_FULL_REPO);
+  const feedPath = portal.feedPath || '/roampilot/update_feed.json';
+  const safeFeedPath = escapeHtml(feedPath);
   const faviconSvg = encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none"><rect x="3" y="5" width="26" height="22" rx="5" fill="#0F172A" stroke="#3B82F6" stroke-width="2"/><rect x="9" y="10" width="14" height="12" rx="2.5" stroke="#10B981" stroke-width="1.75"/><path d="M13 10v12M19 10v12M9 16h14" stroke="#10B981" stroke-width="1.5"/></svg>',
   );
@@ -423,7 +483,7 @@ function renderPortalHtml(origin) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>eSIM-RoamPilot 边缘加速直装门户</title>
+  <title>${safeAppName} 边缘加速直装门户</title>
   <link rel="icon" href="data:image/svg+xml,${faviconSvg}">
   <style>
     :root {
@@ -751,7 +811,7 @@ function renderPortalHtml(origin) {
           <svg class="svg-icon lg"><use href="#ic-chip"></use></svg>
         </div>
         <div>
-          <h1>eSIM-RoamPilot 边缘加速直装门户</h1>
+          <h1>${safeAppName} 边缘加速直装门户</h1>
           <p>Cloudflare Global Edge Cache · 免存储零密钥高可用镜像</p>
         </div>
       </div>
@@ -777,20 +837,20 @@ function renderPortalHtml(origin) {
             <span class="pill-badge tabular" id="verBadge">正在读取版本源...</span>
             <span class="pill-badge tabular" id="dateBadge">Edge Feed</span>
           </div>
-          <h2 class="release-title" id="releaseHeading">eSIM-RoamPilot Multi 全通道联合签名版</h2>
+          <h2 class="release-title" id="releaseHeading">${safeAppName} Multi 全通道联合签名版</h2>
           <p style="font-size:0.86rem;color:var(--text-secondary);margin-top:6px;">
-            集成 OMAPI / Root QRTR / USB CCID / BLE 蓝牙读卡器、Android 全通道 VoWiFi（含 AMR 语音、短信与 3GPP USSD）、保号账本与 FlClash 联动。
+            集成 OMAPI / Root QRTR / USB CCID / BLE 蓝牙读卡器、全通道 eSIM 管理与离线工具集。
           </p>
         </div>
 
-        <div class="release-notes" id="releaseNotes">正在从边缘节点同步 /roampilot/update_feed.json ...</div>
+        <div class="release-notes" id="releaseNotes">正在从边缘节点同步 ${safeFeedPath} ...</div>
 
         <div class="cta-row">
-          <a id="btnDownloadApk" class="btn-cta" href="/roampilot/update_feed.json" aria-disabled="true">
+          <a id="btnDownloadApk" class="btn-cta" href="${safeFeedPath}" aria-disabled="true">
             <svg class="svg-icon" aria-hidden="true"><use href="#ic-download"></use></svg>
             <span id="btnDownloadText">等待发布包就绪</span>
           </a>
-          <a class="btn-cta secondary" href="https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases" target="_blank" rel="noopener noreferrer">
+          <a class="btn-cta secondary" href="https://github.com/${safeRepoSlug}/releases" target="_blank" rel="noopener noreferrer">
             <span>GitHub Release 源站</span>
           </a>
         </div>
@@ -870,6 +930,7 @@ function renderPortalHtml(origin) {
 
   <script>
     const PORTAL_ORIGIN = ${JSON.stringify(origin)};
+    const PORTAL_FEED_PATH = ${JSON.stringify(feedPath)};
     const PREF_KEY = 'esim_roampilot_portal_prefs_v3';
 
     function loadPrefs() {
@@ -1108,7 +1169,7 @@ function renderPortalHtml(origin) {
       qrBox.innerHTML = renderQrSvg(PORTAL_ORIGIN);
 
       try {
-        const resp = await fetch('/roampilot/update_feed.json');
+        const resp = await fetch(PORTAL_FEED_PATH);
         if (!resp.ok) throw new Error('HTTP ' + resp.status);
         const feed = await resp.json();
         const multiList =
@@ -1154,7 +1215,7 @@ function renderPortalHtml(origin) {
     async function runEdgeProbe() {
       const routes = [
         { label: '节点健康探针', path: '/api/health' },
-        { label: 'App 版本更新源', path: '/roampilot/update_feed.json' },
+        { label: '当前项目版本更新源', path: PORTAL_FEED_PATH },
         { label: '运营商图标清单 (UK 234)', path: '/catalog/234.toml' },
         { label: '高清国旗矢量贴图缓存', path: '/flags/u1F1EC_u1F1E7.png' },
       ];

@@ -221,6 +221,25 @@ test('cloudflare-edge isolates /roampilot/* to eSIM-RoamPilot while routing root
       'https://github.com/wangskaa/eSIM-RoamPilot/releases/download/v1.0.0/roam.apk',
       'https://github.com/wangskaa/other-sibling-app/releases/download/v2.0.0/sibling.apk',
     ]);
+    // 4. Dedicated direct-install HTML portal routes for both apps
+    const rpPortal = await edgeWorker.fetch(
+      new Request('https://esim-cdn.example.com/roampilot'),
+      env,
+      {},
+    );
+    assert.equal(rpPortal.status, 200);
+    const rpHtml = await rpPortal.text();
+    assert.ok(rpHtml.includes('/roampilot/update_feed.json'));
+
+    const siblingPortal = await edgeWorker.fetch(
+      new Request('https://esim-cdn.example.com/other-sibling-app'),
+      env,
+      {},
+    );
+    assert.equal(siblingPortal.status, 200);
+    const siblingHtml = await siblingPortal.text();
+    assert.ok(siblingHtml.includes('other-sibling-app 边缘加速直装门户'));
+    assert.ok(siblingHtml.includes('"/update_feed.json"'));
   } finally {
     globalThis.fetch = originalFetch;
   }
