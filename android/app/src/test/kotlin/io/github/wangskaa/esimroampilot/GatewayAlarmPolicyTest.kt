@@ -146,4 +146,66 @@ class GatewayAlarmPolicyTest {
             ),
         )
     }
+
+    @Test
+    fun scheduleWatchdogCancelsAndReturnsFalseWhenServiceNotConfiguredToRun() {
+        var exactCalls = 0
+        var inexactCalls = 0
+        var cancelCalls = 0
+
+        val scheduled = GatewayAlarmPolicy.scheduleWatchdog(
+            shouldRun = false,
+            canScheduleExactAlarms = true,
+            scheduleExact = { exactCalls++ },
+            scheduleInexact = { inexactCalls++ },
+            cancelExisting = { cancelCalls++ },
+        )
+
+        assertFalse(scheduled)
+        assertEquals(0, exactCalls)
+        assertEquals(0, inexactCalls)
+        assertEquals(1, cancelCalls)
+    }
+
+    @Test
+    fun scheduleWatchdogPrefersExactAndFallsBackToInexactWakeupWhenExactUnavailable() {
+        var exactCalls = 0
+        var inexactCalls = 0
+
+        assertTrue(
+            GatewayAlarmPolicy.scheduleWatchdog(
+                shouldRun = true,
+                canScheduleExactAlarms = true,
+                scheduleExact = { exactCalls++ },
+                scheduleInexact = { inexactCalls++ },
+            ),
+        )
+        assertEquals(1, exactCalls)
+        assertEquals(0, inexactCalls)
+
+        assertTrue(
+            GatewayAlarmPolicy.scheduleWatchdog(
+                shouldRun = true,
+                canScheduleExactAlarms = false,
+                scheduleExact = { exactCalls++ },
+                scheduleInexact = { inexactCalls++ },
+            ),
+        )
+        assertEquals(1, exactCalls)
+        assertEquals(1, inexactCalls)
+
+        assertTrue(
+            GatewayAlarmPolicy.scheduleWatchdog(
+                shouldRun = true,
+                canScheduleExactAlarms = true,
+                scheduleExact = {
+                    exactCalls++
+                    throw SecurityException("exact alarm revoked")
+                },
+                scheduleInexact = { inexactCalls++ },
+            ),
+        )
+        assertEquals(2, exactCalls)
+        assertEquals(2, inexactCalls)
+    }
 }

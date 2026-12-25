@@ -67,6 +67,40 @@
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
     --shadow-lift: 0 2px 6px rgba(0, 0, 0, 0.35), 0 14px 32px -8px rgba(0, 0, 0, 0.55);
   }
+  body[data-preset="tactical"] {
+    --radius: 10px; --radius-sm: 7px;
+    --accent: #059669; --accent-soft: #ecfdf5; --accent-border: #a7f3d0;
+  }
+  body.dark[data-preset="tactical"] {
+    --bg: #030712; --surface: #0b1220; --surface-2: #111c2e; --border: #1e293b;
+    --accent: #10b981; --accent-soft: #091e1a; --accent-border: #047857;
+  }
+  body[data-preset="aurora"] {
+    --radius: 20px; --radius-sm: 13px;
+    --accent: #0284c7; --accent-soft: #e0f2fe; --accent-border: #7dd3fc;
+  }
+  body.dark[data-preset="aurora"] {
+    --bg: #060814; --surface: rgba(15, 23, 42, 0.78); --surface-2: rgba(30, 41, 59, 0.78);
+    --border: rgba(255, 255, 255, 0.16); --accent: #38bdf8; --accent-soft: rgba(56, 189, 248, 0.15);
+    --accent-border: rgba(56, 189, 248, 0.38);
+  }
+  body[data-preset="nomad"] {
+    --bg: #f6f3ec; --surface: #ffffff; --surface-2: #faf7f0; --border: #e7e0d3;
+    --radius: 16px; --radius-sm: 10px;
+    --accent: #b45309; --accent-soft: #fef3c7; --accent-border: #fcd34d;
+  }
+  body.dark[data-preset="nomad"] {
+    --bg: #0b101b; --surface: #151e30; --surface-2: #1c263b; --border: #28354e;
+    --radius: 16px; --radius-sm: 10px;
+    --accent: #f59e0b; --accent-soft: #23304a; --accent-border: #b45309;
+  }
+  .ico-svg {
+    width: 15px; height: 15px; stroke: currentColor; stroke-width: 1.75;
+    fill: none; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { height: 100%; }
   body {
@@ -410,7 +444,9 @@
 
 <aside class="sidebar">
   <div class="brand">
-    <div class="brand-logo">eM</div>
+    <div class="brand-logo" aria-hidden="true">
+      <svg class="ico-svg" style="width:19px;height:19px;color:#fff" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><rect x="9" y="8" width="6" height="8" rx="1.5"/><path d="M3 10h6M3 14h6M15 10h6M15 14h6"/></svg>
+    </div>
     <div>
       <div class="brand-name">eSIM-RoamPilot Hub</div>
       <div class="brand-sub">远程切卡 · 接码 · 基带监控</div>
@@ -418,21 +454,29 @@
   </div>
 
   <nav class="nav" id="navList">
-    <button class="nav-item active" data-page="overview"><span class="ico">▦</span>概览</button>
-    <button class="nav-item" data-page="sms"><span class="ico">✉</span>短信<span class="nav-count" id="navSmsCount">0</span></button>
-    <button class="nav-item" data-page="esim"><span class="ico">▤</span>eSIM</button>
-    <button class="nav-item" data-page="network"><span class="ico">⇄</span>网络出口</button>
-    <button class="nav-item" data-page="keepalive"><span class="ico">◷</span>保号</button>
-    <button class="nav-item" data-page="toolbox"><span class="ico">⚙</span>工具箱</button>
-    <button class="nav-item" data-page="notify"><span class="ico">◔</span>通知与二传手</button>
-    <button class="nav-item" data-page="settings"><span class="ico">⚒</span>系统设置</button>
-    <button class="nav-item" data-page="diagnostics"><span class="ico">⌁</span>诊断</button>
+    <button class="nav-item active" data-page="overview"><svg class="ico-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>概览</button>
+    <button class="nav-item" data-page="sms"><svg class="ico-svg" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>短信<span class="nav-count" id="navSmsCount">0</span></button>
+    <button class="nav-item" data-page="esim"><svg class="ico-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><rect x="9" y="11" width="6" height="6" rx="1"/></svg>eSIM</button>
+    <button class="nav-item" data-page="network"><svg class="ico-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h16l-4-4M20 15H4l4 4"/></svg>网络出口</button>
+    <button class="nav-item" data-page="keepalive"><svg class="ico-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>保号</button>
+    <button class="nav-item" data-page="toolbox"><svg class="ico-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2.4-2.4z"/></svg>工具箱</button>
+    <button class="nav-item" data-page="notify"><svg class="ico-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>通知与二传手</button>
+    <button class="nav-item" data-page="settings"><svg class="ico-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12"/></svg>系统设置</button>
+    <button class="nav-item" data-page="diagnostics"><svg class="ico-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>诊断</button>
   </nav>
 
   <div class="sidebar-foot">
+    <div style="padding:0 4px 8px">
+      <select id="themePreset" aria-label="V3 工业主题预设" style="width:100%;height:30px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--fg);font-size:12px;padding:0 8px">
+        <option value="bento">02 · 瑞士便当盒</option>
+        <option value="tactical">01 · 战术矩阵</option>
+        <option value="aurora">03 · 空间极光</option>
+        <option value="nomad">04 · 黑金护照</option>
+      </select>
+    </div>
     <div class="theme-row">
-      <button class="theme-btn active" id="themeLight" title="浅色">☀</button>
-      <button class="theme-btn" id="themeDark" title="深色">☾</button>
+      <button class="theme-btn active" id="themeLight" title="浅色" aria-label="浅色模式"><svg class="ico-svg" style="margin:0 auto" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></button>
+      <button class="theme-btn" id="themeDark" title="深色" aria-label="深色模式"><svg class="ico-svg" style="margin:0 auto" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></button>
     </div>
     <div class="foot-meta">
       <span id="footDeviceCount">0 个设备</span>
@@ -659,7 +703,7 @@
           <label class="field">激活码（可从运营商邮件复制，或把二维码图片直接拖进下面的框）</label>
           <input id="lpaCodeInput" class="mono" placeholder="LPA:1$smdp.example.com$MATCHING-ID" />
           <div id="lpaDropZone" class="dropzone" title="拖入二维码图片，或点击选择文件">
-            <div style="font-size:22px;line-height:1;">🖼️</div>
+            <div style="display:flex;justify-content:center;color:var(--accent)"><svg class="ico-svg" style="width:24px;height:24px" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2"/></svg></div>
             <div style="font-weight:600;margin-top:6px;">把 eSIM 二维码图片拖到这里</div>
             <div style="font-size:12px;color:var(--muted);margin-top:2px;">也可以点击选择文件，或直接 Ctrl+V 粘贴截图</div>
             <input type="file" id="lpaFileInput" accept="image/*" style="display:none;" />
@@ -934,9 +978,20 @@ function applyTheme(dark) {
   document.getElementById('themeDark').classList.toggle('active', dark);
   try { localStorage.setItem('esim-hub-theme', dark ? 'dark' : 'light'); } catch (_) {}
 }
+function applyPreset(preset) {
+  const p = ['tactical', 'bento', 'aurora', 'nomad'].includes(preset) ? preset : 'bento';
+  document.body.dataset.preset = p;
+  const sel = document.getElementById('themePreset');
+  if (sel) sel.value = p;
+  try { localStorage.setItem('roampilot_v3_preset', p); } catch (_) {}
+}
 document.getElementById('themeLight').onclick = () => applyTheme(false);
 document.getElementById('themeDark').onclick = () => applyTheme(true);
-try { applyTheme(localStorage.getItem('esim-hub-theme') === 'dark'); } catch (_) {}
+document.getElementById('themePreset').onchange = e => applyPreset(e.target.value);
+try {
+  applyTheme(localStorage.getItem('esim-hub-theme') === 'dark');
+  applyPreset(localStorage.getItem('roampilot_v3_preset') || 'bento');
+} catch (_) {}
 
 /* ---------- 状态拉取 ---------- */
 async function fetchState() {

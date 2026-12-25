@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
+
+import '../../l10n/app_localizations.dart';
 import '../../settings/app_settings.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/styled_header_scaffold.dart';
-import '../../widgets/glass/glass_surface.dart';
-import '../../l10n/app_localizations.dart';
 import '../../utils/platform_adapter.dart';
+import '../../widgets/common/pilot_visuals.dart';
+import '../../widgets/glass/glass_surface.dart';
+import '../../widgets/styled_header_scaffold.dart';
 import '../glass_preview_page.dart';
-import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 
 class DisplaySettingsPage extends StatelessWidget {
   const DisplaySettingsPage({super.key});
@@ -19,17 +21,21 @@ class DisplaySettingsPage extends StatelessWidget {
         final l10n = AppLocalizations.of(context)!;
         return StyledHeaderScaffold(
           title: l10n.displaySettings,
+          subtitle: '四套工业材质主题 · 明暗双模 · 等宽数值与高对比排版',
           body: LayoutBuilder(
             builder: (context, constraints) {
               final double width = constraints.maxWidth;
-              final int colCount = (width / 450).floor().clamp(1, 10);
+              final int colCount = (width / 460).floor().clamp(1, 10);
 
               final List<Widget> sections = [
+                _buildThemeShowcaseSection(context),
                 _buildSection(
                   context,
                   title: l10n.general,
                   children: [
+                    _buildThemeModeSelector(context),
                     _buildThemeTypeSwitcher(context),
+                    _buildCompactCardSwitcher(context),
                     if (PlatformX.isMobile)
                       _buildForceDeviceDropdownSwitcher(context),
                     _buildUseWaterfallLayoutSwitcher(context),
@@ -48,29 +54,25 @@ class DisplaySettingsPage extends StatelessWidget {
                     _buildShowProfileSearchSwitcher(context),
                   ],
                 ),
-                _buildSection(
-                  context,
-                  title: '液态玻璃（实验性）',
-                  children: [
-                    _buildGlassUiSwitcher(context),
-                    if (AppSettings().enableGlassUi) ...[
+                if (AppSettings().enableGlassUi)
+                  _buildSection(
+                    context,
+                    title: '空间极光 · 光学玻璃参数',
+                    children: [
                       _buildGlassIntensitySelector(context),
                       _buildGlassDegradeSwitcher(context),
                       _buildGlassPreviewButton(context),
                     ],
-                  ],
-                ),
+                  ),
               ];
 
               return MasonryGridView.count(
                 padding: const EdgeInsets.all(20),
                 crossAxisCount: colCount,
-                mainAxisSpacing: 32,
-                crossAxisSpacing: 32,
+                mainAxisSpacing: 24,
+                crossAxisSpacing: 24,
                 itemCount: sections.length,
-                itemBuilder: (context, index) {
-                  return sections[index];
-                },
+                itemBuilder: (context, index) => sections[index],
               );
             },
           ),
@@ -79,34 +81,137 @@ class DisplaySettingsPage extends StatelessWidget {
     );
   }
 
+  Widget _buildThemeShowcaseSection(BuildContext context) {
+    final settings = AppSettings();
+    final tokens = PilotThemeTokens.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 8, bottom: 12),
+          child: Text(
+            'V3 旗舰工业主题系统',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w900,
+              color: tokens.primary,
+              letterSpacing: 1.6,
+            ),
+          ),
+        ),
+        GridView.count(
+          crossAxisCount: MediaQuery.of(context).size.width >= 640 ? 2 : 1,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          childAspectRatio: MediaQuery.of(context).size.width >= 640 ? 2.15 : 2.55,
+          children: [
+            for (final preset in RoamThemePreset.values)
+              _ThemePresetPreviewCard(
+                preset: preset,
+                isDark: isDark,
+                selected: settings.themePreset == preset,
+                onSelect: () => settings.setThemePreset(preset),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildThemeModeSelector(BuildContext context) {
+    final settings = AppSettings();
+    final tokens = PilotThemeTokens.of(context);
+    return _buildResponsiveTile(
+      context,
+      icon: _sectionIcon(tokens.primary, Icons.contrast_rounded),
+      title: '明暗外观模式',
+      subtitle: '支持跟随系统、日间高对比精工或夜间 OLED 护眼模式',
+      child: SegmentedButton<ThemeMode>(
+        showSelectedIcon: false,
+        segments: const [
+          ButtonSegment(
+            value: ThemeMode.system,
+            label: Text('自动'),
+          ),
+          ButtonSegment(
+            value: ThemeMode.light,
+            label: Text('浅色'),
+          ),
+          ButtonSegment(
+            value: ThemeMode.dark,
+            label: Text('深色'),
+          ),
+        ],
+        selected: {settings.themeMode},
+        onSelectionChanged: (next) {
+          if (next.isNotEmpty) settings.setThemeMode(next.first);
+        },
+      ),
+    );
+  }
+
+  Widget _buildCompactCardSwitcher(BuildContext context) {
+    final settings = AppSettings();
+    final tokens = PilotThemeTokens.of(context);
+    return _buildResponsiveTile(
+      context,
+      icon: _sectionIcon(tokens.secondary, Icons.view_headline_rounded),
+      title: '高密度单行卡片模式',
+      subtitle: '适合多卡囤卡用户在同屏浏览更多 eSIM Profile（也可在主页顶栏一键切换）',
+      child: _buildCustomSwitch(
+        context,
+        settings.compactProfileCards,
+        (v) => settings.setCompactProfileCards(v),
+      ),
+      onTap: () =>
+          settings.setCompactProfileCards(!settings.compactProfileCards),
+    );
+  }
+
+  Widget _sectionIcon(Color accent, IconData iconData) {
+    return Container(
+      width: 40,
+      height: 40,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Icon(iconData, size: 20, color: accent),
+    );
+  }
+
   Widget _buildSection(
     BuildContext context, {
     required String title,
     required List<Widget> children,
   }) {
-    final theme = Theme.of(context);
-    final isGlass = AppSettings().enableGlassUi;
+    final tokens = PilotThemeTokens.of(context);
+    final isGlass = AppSettings().enableGlassUi || tokens.isGlass;
 
     final content = Container(
       decoration: BoxDecoration(
-        color: isGlass
-            ? Colors.white.withValues(alpha: 0.04)
-            : theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(20),
+        color: isGlass ? Colors.transparent : tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: isGlass ? null : Border.all(color: tokens.border),
         boxShadow: isGlass
             ? null
             : [
                 BoxShadow(
                   color: Colors.black.withValues(
-                    alpha: theme.brightness == Brightness.dark ? 0.3 : 0.04,
+                    alpha: tokens.isDark ? 0.28 : 0.04,
                   ),
-                  blurRadius: 20,
-                  offset: const Offset(0, 8),
+                  blurRadius: 18,
+                  offset: const Offset(0, 6),
                 ),
               ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
         child: Column(
           children: [
             for (int i = 0; i < children.length; i++) ...[
@@ -128,13 +233,13 @@ class DisplaySettingsPage extends StatelessWidget {
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w900,
-              color: theme.colorScheme.primary,
-              letterSpacing: 2.0,
+              color: tokens.primary,
+              letterSpacing: 1.6,
             ),
           ),
         ),
         if (isGlass)
-          GlassSurface(radius: 20, child: content)
+          GlassSurface(radius: tokens.cardRadius, child: content)
         else
           content,
       ],
@@ -142,13 +247,11 @@ class DisplaySettingsPage extends StatelessWidget {
   }
 
   Widget _buildDivider(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     return Divider(
       height: 1,
       indent: 72,
-      color: theme.dividerColor.withValues(
-        alpha: theme.brightness == Brightness.dark ? 0.1 : 0.05,
-      ),
+      color: tokens.border.withValues(alpha: 0.65),
     );
   }
 
@@ -160,11 +263,11 @@ class DisplaySettingsPage extends StatelessWidget {
     required Widget child,
     VoidCallback? onTap,
     EdgeInsetsGeometry padding = const EdgeInsets.symmetric(
-      horizontal: 20,
-      vertical: 20,
+      horizontal: 18,
+      vertical: 16,
     ),
   }) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
 
     return Material(
       color: Colors.transparent,
@@ -175,7 +278,7 @@ class DisplaySettingsPage extends StatelessWidget {
           child: Row(
             children: [
               icon,
-              const SizedBox(width: 16),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -183,19 +286,21 @@ class DisplaySettingsPage extends StatelessWidget {
                     Text(
                       title,
                       style: TextStyle(
-                        fontSize: 16,
+                        fontSize: 15.5,
                         fontWeight: FontWeight.w600,
-                        color: theme.colorScheme.onSurface,
+                        color: tokens.textPrimary,
                       ),
                     ),
-                    if (subtitle != null)
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 2),
                       Text(
                         subtitle,
                         style: TextStyle(
                           fontSize: 12,
-                          color: AppTheme.onSurfaceSubtle(context),
+                          color: tokens.textSecondary,
                         ),
                       ),
+                    ],
                   ],
                 ),
               ),
@@ -215,6 +320,7 @@ class DisplaySettingsPage extends StatelessWidget {
     required Function(T?) onChanged,
   }) {
     final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final currentItem = items.firstWhere(
       (item) => item.value == value,
       orElse: () => items.first,
@@ -230,18 +336,19 @@ class DisplaySettingsPage extends StatelessWidget {
         initialValue: value,
         offset: const Offset(0, 44),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: theme.dividerColor),
+          borderRadius: BorderRadius.circular(tokens.smallRadius + 2),
+          side: BorderSide(color: tokens.border),
         ),
-        color: theme.colorScheme.surface,
+        color: tokens.surfaceElevated,
         elevation: 8,
         onSelected: onChanged,
         child: Container(
+          constraints: const BoxConstraints(minHeight: 44),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: theme.dividerColor),
+            color: tokens.surfaceElevated,
+            borderRadius: BorderRadius.circular(tokens.smallRadius),
+            border: Border.all(color: tokens.border),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -249,9 +356,9 @@ class DisplaySettingsPage extends StatelessWidget {
               Flexible(
                 child: DefaultTextStyle.merge(
                   style: TextStyle(
-                    color: theme.colorScheme.onSurface,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
+                    color: tokens.textPrimary,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
                   ),
                   child: currentItem.child,
                 ),
@@ -260,7 +367,7 @@ class DisplaySettingsPage extends StatelessWidget {
               Icon(
                 Icons.keyboard_arrow_down_rounded,
                 size: 18,
-                color: AppTheme.onSurfaceVerySubtle(context),
+                color: tokens.textSecondary,
               ),
             ],
           ),
@@ -276,11 +383,11 @@ class DisplaySettingsPage extends StatelessWidget {
                     child: DefaultTextStyle.merge(
                       style: TextStyle(
                         color: isSelected
-                            ? theme.colorScheme.onSurface
-                            : AppTheme.onSurfaceSubtle(context),
+                            ? tokens.textPrimary
+                            : tokens.textSecondary,
                         fontWeight: isSelected
-                            ? FontWeight.w600
-                            : FontWeight.w400,
+                            ? FontWeight.w700
+                            : FontWeight.w500,
                         fontSize: 14,
                       ),
                       child: item.child,
@@ -290,7 +397,7 @@ class DisplaySettingsPage extends StatelessWidget {
                     Icon(
                       Icons.check_rounded,
                       size: 16,
-                      color: theme.colorScheme.primary,
+                      color: tokens.primary,
                     ),
                 ],
               ),
@@ -310,26 +417,14 @@ class DisplaySettingsPage extends StatelessWidget {
     return Switch(value: value, onChanged: enabled ? onChanged : null);
   }
 
-  // Widget Builders (Moved from SettingsPage)
-
   Widget _buildThemeTypeSwitcher(BuildContext context) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
 
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.indigo.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.color_lens_outlined,
-          size: 20,
-          color: Colors.indigo,
-        ),
-      ),
+      icon: _sectionIcon(tokens.primary, Icons.palette_outlined),
       title: l10n.themeStyle,
       subtitle: l10n.themeStyleSubtitle,
       child: _buildAdaptiveDropdown<AppThemeType>(
@@ -355,21 +450,11 @@ class DisplaySettingsPage extends StatelessWidget {
   Widget _buildForceDeviceDropdownSwitcher(BuildContext context) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
 
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.blue.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.arrow_drop_down_circle_outlined,
-          size: 20,
-          color: Colors.blue,
-        ),
-      ),
+      icon: _sectionIcon(tokens.primary, Icons.arrow_drop_down_circle_outlined),
       title: l10n.forceDeviceDropdown,
       subtitle: l10n.forceDeviceDropdownSubtitle,
       child: _buildCustomSwitch(
@@ -385,29 +470,19 @@ class DisplaySettingsPage extends StatelessWidget {
   Widget _buildSizeUnitSelector(BuildContext context) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
 
     final Map<String, String> options = {
-      "settings_item_unit_b": l10n.settings_item_unit_b,
-      "settings_item_unit_kb": l10n.settings_item_unit_kb,
-      "settings_item_unit_kib": l10n.settings_item_unit_kib,
-      "settings_item_unit_adaptive_si": l10n.settings_item_unit_adaptive_si,
-      "settings_item_unit_adaptive_bi": l10n.settings_item_unit_adaptive_bi,
+      'settings_item_unit_b': l10n.settings_item_unit_b,
+      'settings_item_unit_kb': l10n.settings_item_unit_kb,
+      'settings_item_unit_kib': l10n.settings_item_unit_kib,
+      'settings_item_unit_adaptive_si': l10n.settings_item_unit_adaptive_si,
+      'settings_item_unit_adaptive_bi': l10n.settings_item_unit_adaptive_bi,
     };
 
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.blueGrey.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.data_usage_rounded,
-          size: 20,
-          color: Colors.blueGrey,
-        ),
-      ),
+      icon: _sectionIcon(tokens.secondary, Icons.data_usage_rounded),
       title: l10n.sizeDisplayUnit,
       subtitle: l10n.sizeDisplayUnitSubtitle,
       child: _buildAdaptiveDropdown<String>(
@@ -431,20 +506,10 @@ class DisplaySettingsPage extends StatelessWidget {
   Widget _buildEstimateProfileSizeSwitcher(BuildContext context) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.amber.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.analytics_outlined,
-          size: 20,
-          color: Colors.amber,
-        ),
-      ),
+      icon: _sectionIcon(tokens.warning, Icons.analytics_outlined),
       title: l10n.estimateProfileSize,
       subtitle: l10n.estimateProfileSizeSubtitle,
       child: _buildCustomSwitch(
@@ -460,6 +525,7 @@ class DisplaySettingsPage extends StatelessWidget {
   Widget _buildPhoneFormatSelector(BuildContext context) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
 
     final Map<PhoneFormatStrategy, String> options = {
       PhoneFormatStrategy.internationalOnly: l10n.phoneFormatInternationalOnly,
@@ -472,18 +538,7 @@ class DisplaySettingsPage extends StatelessWidget {
 
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.green.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.phone_iphone_rounded,
-          size: 20,
-          color: Colors.green,
-        ),
-      ),
+      icon: _sectionIcon(tokens.secondary, Icons.phone_iphone_rounded),
       title: l10n.phoneFormat,
       subtitle: l10n.phoneFormatSubtitle,
       child: _buildAdaptiveDropdown<PhoneFormatStrategy>(
@@ -507,21 +562,11 @@ class DisplaySettingsPage extends StatelessWidget {
   Widget _buildUseWaterfallLayoutSwitcher(BuildContext context) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
 
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.deepPurple.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.dashboard_rounded,
-          size: 20,
-          color: Colors.deepPurple,
-        ),
-      ),
+      icon: _sectionIcon(tokens.primary, Icons.dashboard_rounded),
       title: l10n.waterfallLayout,
       subtitle: l10n.waterfallLayoutSubtitle,
       child: _buildCustomSwitch(
@@ -536,22 +581,15 @@ class DisplaySettingsPage extends StatelessWidget {
   Widget _buildEnableBrowserSwitcher(BuildContext context) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
 
-    // Only show this setting if there are variant tabs configured
     if (settings.variantTabs.isEmpty) {
       return const SizedBox.shrink();
     }
 
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.cyan.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(Icons.tab_rounded, size: 20, color: Colors.cyan),
-      ),
+      icon: _sectionIcon(tokens.secondary, Icons.tab_rounded),
       title: l10n.enableBrowser,
       subtitle: l10n.enableBrowserSubtitle,
       child: _buildCustomSwitch(
@@ -566,21 +604,11 @@ class DisplaySettingsPage extends StatelessWidget {
   Widget _buildUseNekokoIconsSwitcher(BuildContext context) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
 
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.pink.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.auto_awesome_rounded,
-          size: 20,
-          color: Colors.pink,
-        ),
-      ),
+      icon: _sectionIcon(tokens.primary, Icons.auto_awesome_rounded),
       title: l10n.useNekokoIcons,
       subtitle: l10n.useNekokoIconsSubtitle,
       child: _buildCustomSwitch(
@@ -595,17 +623,11 @@ class DisplaySettingsPage extends StatelessWidget {
   Widget _buildAutoLoadSwitcher(BuildContext context) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
 
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.blue.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(Icons.sync, size: 20, color: Colors.blue),
-      ),
+      icon: _sectionIcon(tokens.primary, Icons.sync_rounded),
       title: l10n.autoLoadProfiles,
       subtitle: l10n.autoLoadProfilesSubtitle,
       child: _buildCustomSwitch(
@@ -620,17 +642,11 @@ class DisplaySettingsPage extends StatelessWidget {
   Widget _buildShowProfileSearchSwitcher(BuildContext context) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
 
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.green.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(Icons.search, size: 20, color: Colors.green),
-      ),
+      icon: _sectionIcon(tokens.secondary, Icons.search_rounded),
       title: l10n.showProfileSearch,
       subtitle: l10n.showProfileSearchSubtitle,
       child: _buildCustomSwitch(
@@ -642,35 +658,9 @@ class DisplaySettingsPage extends StatelessWidget {
     );
   }
 
-  Widget _buildGlassUiSwitcher(BuildContext context) {
-    final settings = AppSettings();
-    return _buildResponsiveTile(
-      context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.lightBlueAccent.withValues(alpha: 0.12),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.blur_on,
-          size: 20,
-          color: Colors.lightBlueAccent,
-        ),
-      ),
-      title: '液态玻璃界面',
-      subtitle: '实验性：面板使用实时背景模糊与半透明高光，低端机可能掉帧',
-      child: _buildCustomSwitch(
-        context,
-        settings.enableGlassUi,
-        (v) => settings.setEnableGlassUi(v),
-      ),
-      onTap: () => settings.setEnableGlassUi(!settings.enableGlassUi),
-    );
-  }
-
   Widget _buildGlassIntensitySelector(BuildContext context) {
     final settings = AppSettings();
+    final tokens = PilotThemeTokens.of(context);
     final current = settings.glassIntensity;
     const options = [
       ('soft', '柔和'),
@@ -680,20 +670,10 @@ class DisplaySettingsPage extends StatelessWidget {
 
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.deepPurpleAccent.withValues(alpha: 0.12),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.opacity,
-          size: 20,
-          color: Colors.deepPurpleAccent,
-        ),
-      ),
-      title: '玻璃强度',
-      subtitle: '当前：${switch (current) { 'soft' => '柔和', 'strong' => '强烈', _ => '标准' }} · 模糊半径与高光强度的组合',
+      icon: _sectionIcon(tokens.secondary, Icons.opacity_rounded),
+      title: '光学模糊强度',
+      subtitle:
+          '当前：${switch (current) { 'soft' => '柔和 (14px)', 'strong' => '强烈 (22px)', _ => '标准 (17px)' }}',
       child: Wrap(
         spacing: 6,
         children: options.map((opt) {
@@ -713,22 +693,12 @@ class DisplaySettingsPage extends StatelessWidget {
 
   Widget _buildGlassDegradeSwitcher(BuildContext context) {
     final settings = AppSettings();
+    final tokens = PilotThemeTokens.of(context);
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.orangeAccent.withValues(alpha: 0.12),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.speed,
-          size: 20,
-          color: Colors.orangeAccent,
-        ),
-      ),
-      title: '滚动时降低模糊',
-      subtitle: '列表滚动时用更小的半径，减少每帧重算',
+      icon: _sectionIcon(tokens.warning, Icons.speed_rounded),
+      title: '滚动与省电自动降级',
+      subtitle: '列表高速滚动或系统开启减少动态效果时自动降低模糊半径',
       child: _buildCustomSwitch(
         context,
         settings.glassDegradeOnScroll,
@@ -741,26 +711,149 @@ class DisplaySettingsPage extends StatelessWidget {
   }
 
   Widget _buildGlassPreviewButton(BuildContext context) {
+    final tokens = PilotThemeTokens.of(context);
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.tealAccent.withValues(alpha: 0.12),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.visibility_outlined,
-          size: 20,
-          color: Colors.tealAccent,
-        ),
-      ),
-      title: '预览界面样例',
-      subtitle: '用当前强度渲染一张卡片、一套分段控件与一个底部面板',
+      icon: _sectionIcon(tokens.primary, Icons.visibility_outlined),
+      title: '预览光学液态玻璃样例',
+      subtitle: '实时查看卡片、分段控件与底部浮层折射高光效果',
       onTap: () => Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => const GlassPreviewPage()),
       ),
-      child: const Icon(Icons.chevron_right, color: Colors.grey),
+      child: Icon(Icons.chevron_right_rounded, color: tokens.textSecondary),
     );
   }
+}
+
+class _ThemePresetPreviewCard extends StatelessWidget {
+  const _ThemePresetPreviewCard({
+    required this.preset,
+    required this.isDark,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final RoamThemePreset preset;
+  final bool isDark;
+  final bool selected;
+  final VoidCallback onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final preview = PilotThemeTokens.resolve(preset: preset, isDark: isDark);
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '${preset.titleZh}，${preset.subtitleZh}',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(preview.cardRadius),
+          onTap: onSelect,
+          child: ThemeIndustrialOverlay(
+            active: selected,
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: selected ? preview.surfaceActive : preview.surface,
+                borderRadius: BorderRadius.circular(preview.cardRadius),
+                border: Border.all(
+                  color: selected ? preview.borderActive : preview.border,
+                  width: selected ? 2.0 : 1.0,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.25 : 0.05),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: [
+                      EuiccGoldChipIcon(
+                        size: 28,
+                        active: true,
+                        tint: preview.primary,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              preset.codeLabel,
+                              style: preview.tabularStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: preview.primary,
+                                letterSpacing: 0.6,
+                              ),
+                            ),
+                            Text(
+                              preset.titleZh,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w700,
+                                color: preview.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(
+                        selected
+                            ? Icons.check_circle_rounded
+                            : Icons.radio_button_unchecked_rounded,
+                        color: selected ? preview.primary : preview.textSecondary,
+                        size: 21,
+                      ),
+                    ],
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          preset.subtitleZh,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: preview.textSecondary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _swatchDot(preview.primary),
+                      const SizedBox(width: 4),
+                      _swatchDot(preview.secondary),
+                      const SizedBox(width: 4),
+                      _swatchDot(preview.surfaceElevated, border: preview.border),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _swatchDot(Color c, {Color? border}) => Container(
+    width: 14,
+    height: 14,
+    decoration: BoxDecoration(
+      color: c,
+      shape: BoxShape.circle,
+      border: Border.all(color: border ?? Colors.white.withValues(alpha: 0.25)),
+    ),
+  );
 }

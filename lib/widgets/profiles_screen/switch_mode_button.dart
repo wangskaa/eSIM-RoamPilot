@@ -18,11 +18,12 @@ class SwitchModeButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final isSmall = MediaQuery.of(context).size.width < 350;
-    final buttonWidth = isSmall ? 56.0 : 68.0;
-    final buttonHeight = isSmall ? 44.0 : 52.0;
-    final glass = AppSettings().enableGlassUi;
+    final buttonWidth = isSmall ? 56.0 : 66.0;
+    final buttonHeight = isSmall ? 44.0 : 54.0;
+    final glass = AppSettings().enableGlassUi || tokens.isGlass;
+    final radius = tokens.smallRadius + 2;
 
     return SizedBox(
       width: buttonWidth,
@@ -30,28 +31,17 @@ class SwitchModeButton extends StatelessWidget {
       child: Container(
         decoration: BoxDecoration(
           color: glass
-              ? Colors.white.withValues(alpha: 0.06)
-              : theme.colorScheme.surface,
-          borderRadius: BorderRadius.circular(14),
+              ? Colors.white.withValues(alpha: tokens.isDark ? 0.06 : 0.65)
+              : tokens.surface,
+          borderRadius: BorderRadius.circular(radius),
           border: Border.all(
-            color: glass
-                ? Colors.white.withValues(alpha: 0.20)
-                : theme.colorScheme.primary.withValues(alpha: 0.15),
+            color: tokens.primary.withValues(alpha: tokens.isDark ? 0.35 : 0.25),
           ),
-          boxShadow: glass
-              ? null
-              : [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.03),
-                    blurRadius: 4,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
         ),
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(radius),
             onTap: isLoading ? null : onPressed,
             child: Center(
               child: isLoading
@@ -60,7 +50,7 @@ class SwitchModeButton extends StatelessWidget {
                       height: 18,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: theme.colorScheme.primary,
+                        color: tokens.primary,
                       ),
                     )
                   : Column(
@@ -68,22 +58,20 @@ class SwitchModeButton extends StatelessWidget {
                       children: [
                         Text(
                           topLabel,
-                          style: TextStyle(
-                            fontSize: isSmall ? 13 : 15,
+                          style: tokens.tabularStyle(
+                            fontSize: isSmall ? 12.5 : 14,
                             fontWeight: FontWeight.w800,
-                            color: theme.colorScheme.primary,
-                            height: 1.0,
-                            letterSpacing: -0.5,
+                            color: tokens.primary,
+                            letterSpacing: 0.2,
                           ),
                         ),
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 2),
                         Text(
                           bottomLabel,
-                          style: TextStyle(
+                          style: tokens.tabularStyle(
                             fontSize: isSmall ? 9 : 10,
                             fontWeight: FontWeight.w600,
-                            color: AppTheme.onSurfaceVerySubtle(context),
-                            height: 1.0,
+                            color: tokens.textSecondary.withValues(alpha: 0.72),
                           ),
                         ),
                       ],

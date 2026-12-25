@@ -46,10 +46,16 @@ internal object TelegramBotClient {
     ) {
         val token = normalizeToken(rawToken)
         val chatId = TelegramChatIdValidator.normalize(rawChatId).toLong()
-        val chunks = htmlSmsMessages(sender, body, origin)
+        val otp = extractOtp(body)
+        val chunks = htmlSmsMessages(sender, body, origin, otp)
         chunks.forEachIndexed { index, htmlText ->
             val isLast = index == chunks.lastIndex
-            sendHtmlText(token, chatId, htmlText, includeQuickActions = isLast)
+            sendHtmlText(
+                token = token,
+                chatId = chatId,
+                htmlText = htmlText,
+                replyMarkup = if (isLast) buildQuickActionMarkup(otp = otp) else null,
+            )
         }
     }
 
@@ -61,16 +67,34 @@ internal object TelegramBotClient {
     ) {
         val token = normalizeToken(rawToken)
         val chatId = TelegramChatIdValidator.normalize(rawChatId).toLong()
-        val singleLineCaller = caller.replace('\n', ' ').replace('\r', ' ')
+        val cleanCaller = caller.replace('\n', ' ').replace('\r', ' ').trim()
+        val copyableCaller = cleanCaller
+            .substring(0, safeChunkEnd(cleanCaller, 0, 64))
+            .takeIf { it.isNotEmpty() }
+        val html = formatCallAlertHtml(caller, origin)
+        sendHtmlText(
+            token = token,
+            chatId = chatId,
+            htmlText = html,
+            replyMarkup = buildCallAlertMarkup(copyableCaller),
+        )
+    }
+
+    internal fun formatCallAlertHtml(
+        caller: String,
+        origin: SmsRelayOrigin = SmsRelayOrigin(),
+    ): String {
+        val singleLineCaller = caller.replace('\n', ' ').replace('\r', ' ').trim().ifEmpty { "未知号码" }
         val safeCaller = escapeHtml(
             singleLineCaller.substring(0, safeChunkEnd(singleLineCaller, 0, 128)),
         )
-        val html = buildString {
-            append("<b>").append(escapeHtml(origin.label)).append("</b>\n")
-            append("📞 <b>收到呼入来电提醒</b>\n")
+        return buildString {
+            append("📞 <b>SimPilot · 呼入来电提醒</b>  <code>INCOMING</code>\n")
+            append("<blockquote>")
+            append("💳 <b>来源通道：</b><code>").append(escapeHtml(origin.label)).append("</code>\n")
             append("👤 <b>主叫号码：</b><code>").append(safeCaller).append("</code>")
+            append("</blockquote>")
         }
-        sendHtmlText(token, chatId, html, includeQuickActions = true)
     }
 
     internal fun extractOtp(body: String): String? {
@@ -105,23 +129,32 @@ internal object TelegramBotClient {
         sender: String,
         body: String,
         origin: SmsRelayOrigin = SmsRelayOrigin(),
+        preExtractedOtp: String? = null,
     ): List<String> {
-        val otp = extractOtp(body)
+        val otp = preExtractedOtp ?: extractOtp(body)
         val singleLineSender = sender.replace('\n', ' ').replace('\r', ' ')
         val safeSender = singleLineSender.substring(0, safeChunkEnd(singleLineSender, 0, 256))
         val escapedLabel = escapeHtml(origin.label)
         val escapedSender = escapeHtml(safeSender)
         val firstHeader = buildString {
-            append("<b>").append(escapedLabel).append("</b>\n")
-            append("📩 <b>来自：</b><code>").append(escapedSender).append("</code>")
+            append("📩 <b>SimPilot · 收到新短信</b>")
             if (otp != null) {
-                append("\n🔑 <b>验证码 (点击复制)：</b><code>").append(escapeHtml(otp)).append("</code>")
+                append("  <code>OTP ").append(escapeHtml(otp)).append("</code>")
             }
-            append("\n\n")
+            append("\n<blockquote>")
+            append("💳 <b>来源通道：</b><code>").append(escapedLabel).append("</code>\n")
+            append("👤 <b>发件方：</b><code>").append(escapedSender).append("</code>")
+            if (otp != null) {
+                append("\n🔑 <b>验证码：</b><code>").append(escapeHtml(otp)).append("</code>")
+            }
+            append("</blockquote>\n\n")
         }
         val contHeader = buildString {
-            append("<b>").append(escapedLabel).append("</b>\n")
-            append("📩 <b>来自：</b><code>").append(escapedSender).append("</code> <i>(续)</i>\n\n")
+            append("📩 <b>SimPilot · 收到新短信</b> <i>(续)</i>\n")
+            append("<blockquote>")
+            append("💳 <b>来源通道：</b><code>").append(escapedLabel).append("</code>\n")
+            append("👤 <b>发件方：</b><code>").append(escapedSender).append("</code>")
+            append("</blockquote>\n\n")
         }
         if (body.isEmpty()) return listOf(firstHeader)
 
@@ -164,7 +197,7 @@ internal object TelegramBotClient {
     fun sendTestMessage(rawToken: String, rawChatId: String) {
         val token = normalizeToken(rawToken)
         val chatId = TelegramChatIdValidator.normalize(rawChatId).toLong()
-        sendText(token, chatId, "eSIM-RoamPilot SMS relay test")
+        sendText(token, chatId, "SimPilot SMS relay test")
     }
 
     internal fun parsePrivateStartChat(responseJson: String): TelegramPrivateChat? {
@@ -242,25 +275,100 @@ internal object TelegramBotClient {
         execute(token, "sendMessage", payload)
     }
 
+    internal fun buildQuickActionMarkup(
+        otp: String? = null,
+        includeStyles: Boolean = true,
+    ): JSONObject {
+        val keyboard = org.json.JSONArray()
+        val safeOtp = otp?.trim()?.takeIf { it.isNotEmpty() && it.length <= 256 }
+        if (safeOtp != null) {
+            val copyBtn = JSONObject()
+                .put("text", "📋 一键复制验证码 · $safeOtp")
+                .put("copy_text", JSONObject().put("text", safeOtp))
+            if (includeStyles) {
+                copyBtn.put("style", "primary")
+            }
+            keyboard.put(org.json.JSONArray().put(copyBtn))
+        }
+        val actionRow = org.json.JSONArray()
+            .put(JSONObject().put("text", "🏠 切回主卡").put("callback_data", "cmd:back"))
+            .put(JSONObject().put("text", "💠 卡片矩阵").put("callback_data", "cmd:list"))
+        keyboard.put(actionRow)
+        return JSONObject().put("inline_keyboard", keyboard)
+    }
+
+    internal fun buildCallAlertMarkup(
+        caller: String? = null,
+        includeStyles: Boolean = true,
+    ): JSONObject {
+        val keyboard = org.json.JSONArray()
+        val safeCaller = caller?.trim()?.takeIf { it.isNotEmpty() && it.length <= 256 }
+        if (safeCaller != null) {
+            val copyBtn = JSONObject()
+                .put("text", "📋 复制主叫号码 · $safeCaller")
+                .put("copy_text", JSONObject().put("text", safeCaller))
+            if (includeStyles) {
+                copyBtn.put("style", "primary")
+            }
+            keyboard.put(org.json.JSONArray().put(copyBtn))
+        }
+        val actionRow = org.json.JSONArray()
+            .put(JSONObject().put("text", "🏠 切回主卡").put("callback_data", "cmd:back"))
+            .put(JSONObject().put("text", "📡 基带态势").put("callback_data", "cmd:status"))
+        keyboard.put(actionRow)
+        return JSONObject().put("inline_keyboard", keyboard)
+    }
+
+    internal fun stripButtonStyles(replyMarkup: JSONObject): JSONObject? {
+        val rows = replyMarkup.optJSONArray("inline_keyboard") ?: return null
+        var strippedAny = false
+        val cleanRows = org.json.JSONArray()
+        for (r in 0 until rows.length()) {
+            val row = rows.optJSONArray(r) ?: continue
+            val cleanRow = org.json.JSONArray()
+            for (c in 0 until row.length()) {
+                val btn = row.optJSONObject(c) ?: continue
+                val copy = JSONObject(btn.toString())
+                if (copy.has("style")) {
+                    copy.remove("style")
+                    strippedAny = true
+                }
+                cleanRow.put(copy)
+            }
+            cleanRows.put(cleanRow)
+        }
+        return if (strippedAny) JSONObject().put("inline_keyboard", cleanRows) else null
+    }
+
     private fun sendHtmlText(
         token: String,
         chatId: Long,
         htmlText: String,
-        includeQuickActions: Boolean = false,
+        replyMarkup: JSONObject? = null,
     ) {
         val payload = JSONObject()
             .put("chat_id", chatId)
             .put("text", htmlText)
             .put("parse_mode", "HTML")
-        if (includeQuickActions) {
-            val row = org.json.JSONArray()
-                .put(JSONObject().put("text", "🏠 已收到码，切回主卡").put("callback_data", "cmd:back"))
-                .put(JSONObject().put("text", "📋 卡列表").put("callback_data", "cmd:list"))
-                .put(JSONObject().put("text", "📡 状态").put("callback_data", "cmd:status"))
-            val markup = JSONObject().put("inline_keyboard", org.json.JSONArray().put(row))
-            payload.put("reply_markup", markup)
+        if (replyMarkup != null) {
+            payload.put("reply_markup", replyMarkup)
         }
-        execute(token, "sendMessage", payload.toString())
+        try {
+            execute(token, "sendMessage", payload.toString())
+        } catch (error: TelegramBotException) {
+            val stripped = if (error.errorCode == "telegram_api_error" && replyMarkup != null) {
+                stripButtonStyles(replyMarkup)
+            } else {
+                null
+            }
+            if (stripped == null) throw error
+            val fallbackPayload = JSONObject()
+                .put("chat_id", chatId)
+                .put("text", htmlText)
+                .put("parse_mode", "HTML")
+                .put("reply_markup", stripped)
+            execute(token, "sendMessage", fallbackPayload.toString())
+        }
     }
 
     private fun normalizeToken(rawValue: String): String {

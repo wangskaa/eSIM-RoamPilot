@@ -1140,7 +1140,10 @@ internal object SmsRelayCfWorkerClient {
             .put("timestamp", receivedAtMillis)
             .toString()
 
-        val normalized = SmsRelayEndpointValidator.normalize(endpoint).trimEnd('/')
+        val normalized = SmsRelayEndpointValidator.normalize(endpoint)
+            .substringBefore('?')
+            .substringBefore('#')
+            .trimEnd('/')
         val pushUrl = "$normalized/api/push"
         val connection = (URL(pushUrl).openConnection() as? HttpsURLConnection) ?: return "https_required"
         return try {

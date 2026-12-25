@@ -176,11 +176,11 @@ void main() {
         },
       ],
     });
-    expect(text, contains('在管卡片：2 张'));
-    expect(text, contains('未启用 LPA 囤卡：3 张'));
+    expect(text, contains('<b>在管卡片：</b><code>2</code> 张'));
+    expect(text, contains('<b>未启用囤卡：</b><code>3</code> 张'));
     expect(text, contains('GBP 12.50'));
     expect(text, contains('UK VOXI'));
-    expect(text, contains('/keepalive sms'));
+    expect(text, contains('/keepalive done'));
   });
 }
 

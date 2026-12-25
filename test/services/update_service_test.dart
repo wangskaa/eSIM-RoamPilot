@@ -187,6 +187,20 @@ void main() {
         ),
         isTrue,
       );
+      // Root sibling-project namespace on the shared CDN host MUST be rejected by eSIM-RoamPilot.
+      expect(
+        UpdateService.isTrustedFeedFetchUri(
+          Uri.parse('https://esim-cdn.758777.xyz/update_feed.json'),
+        ),
+        isFalse,
+      );
+      expect(
+        UpdateService.isTrustedUpdateUrl(
+          'https://esim-cdn.758777.xyz/releases/download/v2.1.0/sibling-app.apk',
+          forAndroidApk: true,
+        ),
+        isFalse,
+      );
       expect(
         UpdateService.isTrustedUpdateUrl(
           'https://esim-cdn.758777.xyz/roampilot/releases/download/v1.4.8/eSIM-RoamPilot-v1.4.8.apk',

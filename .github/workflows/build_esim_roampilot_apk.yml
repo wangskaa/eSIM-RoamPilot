@@ -303,6 +303,7 @@ jobs:
             test/services/vowifi_local_notification_test.dart \
             test/services/storage_maintenance_service_test.dart \
             test/omapi_safety_test.dart \
+            test/theme/pilot_v3_ui_test.dart \
             test/vowifi/vowifi_console_and_log_test.dart; do
             if [ -f "$extra_test" ]; then
               TEST_TARGETS="$extra_test $TEST_TARGETS"
@@ -320,7 +321,7 @@ jobs:
             --build-name="$VERSION_NAME" \
             --build-number="$BUILD_NUMBER" \
             --dart-define=APP_VARIANT=multi \
-            --dart-define=APP_DISPLAY_NAME=eSIM-RoamPilot \
+            --dart-define=APP_DISPLAY_NAME=SimPilot \
             --dart-define=GM_PSK_URL=${{ env.GM_PSK_URL }} \
             --dart-define=APP_UPDATE_FEED_URL=${{ env.UPDATE_FEED_URL }}
 

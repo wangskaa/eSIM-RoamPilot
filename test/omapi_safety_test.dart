@@ -5,6 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nlpa2/adapter/euicc_adapter.dart';
 import 'package:nlpa2/adapter/omapi/omapi_adapter.dart';
 import 'package:nlpa2/adapter/omapi/omapi_safety.dart';
+import 'package:nlpa2/l10n/app_localizations_zh.dart';
+import 'package:nlpa2/logic/profile_manager.dart';
+import 'package:nlpa2/pages/profiles_screen.dart'
+    show stripReaderErrorStatusSuffix;
 import 'package:nlpa2/utils/error_codes.dart';
 
 void main() {
@@ -385,5 +389,91 @@ void main() {
         isFalse,
       );
     });
+  });
+
+  group('OMAPI modem refresh recovery regressions', () {
+    test(
+      'stripReaderErrorStatusSuffix clears native English and localized error suffixes on recovery',
+      () {
+        final zh = AppLocalizationsZh();
+        expect(
+          stripReaderErrorStatusSuffix(
+            'SIM 1|No SIM card|Card not detected in slot',
+            l10n: zh,
+          ),
+          equals('SIM 1'),
+        );
+        expect(
+          stripReaderErrorStatusSuffix('SIM 1|No SIM card', l10n: zh),
+          equals('SIM 1'),
+        );
+        expect(
+          stripReaderErrorStatusSuffix('SIM 1|${zh.noCardDetected}', l10n: zh),
+          equals('SIM 1'),
+        );
+        expect(
+          stripReaderErrorStatusSuffix('SIM 2|${zh.accessDenied}', l10n: zh),
+          equals('SIM 2'),
+        );
+        expect(
+          stripReaderErrorStatusSuffix('ESTK|MyCustomReader', l10n: zh),
+          equals('ESTK|MyCustomReader'),
+        );
+      },
+    );
+
+    test(
+      'ProfileManager.openSession waits out ERROR_OMAPI_CHANNEL_OPEN_FAILED during refreshingUntil without resetting SEService',
+      () async {
+        const aid = 'A06573746B6D65FFFF4953442D522031';
+        var openAttempts = 0;
+        var resetCalls = 0;
+
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(omapiChannel, (call) async {
+              switch (call.method) {
+                case 'connect':
+                  return <String, dynamic>{'success': true, 'atr': ''};
+                case 'reset':
+                  resetCalls++;
+                  return true;
+                case 'openChannel':
+                  openAttempts++;
+                  if (openAttempts == 1) {
+                    throw PlatformException(
+                      code: 'NOT_CONNECTED',
+                      message: 'No session for reader SIM1',
+                    );
+                  }
+                  return <String, dynamic>{'success': true, 'aid': aid};
+                case 'closeChannels':
+                case 'closeChannel':
+                case 'disconnect':
+                  return true;
+              }
+              return true;
+            });
+
+        final adapter = OmapiAdapter();
+        final reader = Reader(id: 'omapi:SIM1', name: 'SIM 1', source: adapter);
+        await adapter.connect(reader);
+        adapter.refreshingUntil = DateTime.now().add(
+          const Duration(seconds: 30),
+        );
+
+        final manager = ProfileManager(adapter);
+        final channel = await manager.openSession();
+        expect(channel.aid?.toUpperCase(), equals(aid));
+        expect(openAttempts, equals(2));
+        expect(
+          resetCalls,
+          equals(0),
+          reason: 'must wait for modem SIM reset instead of tearing down SEService',
+        );
+
+        await channel.close();
+        await adapter.disconnect();
+      },
+    );
   });
 }

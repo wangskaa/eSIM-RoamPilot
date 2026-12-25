@@ -141,7 +141,7 @@ class _AppLogsPageState extends State<AppLogsPage> {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
                       content: Text(
-                        '✅ 完整硬件与读卡器排查报告已复制到剪贴板！',
+                        '完整硬件与读卡器排查报告已复制到剪贴板',
                       ),
                       duration: Duration(seconds: 4),
                     ),

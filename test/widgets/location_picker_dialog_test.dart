@@ -52,7 +52,7 @@ void main() {
       await pumpDialog(tester, (res) => picked = res);
 
       expect(find.text('指定虚拟定位 · ClubSim HK (+852)'), findsOneWidget);
-      expect(find.text('🌐 自动根据卡国别匹配'), findsOneWidget);
+      expect(find.text('自动根据卡国别匹配'), findsOneWidget);
       expect(find.text('中国香港 · 尖沙咀海旁'), findsOneWidget);
 
       // Select Hong Kong Tsim Sha Tsui

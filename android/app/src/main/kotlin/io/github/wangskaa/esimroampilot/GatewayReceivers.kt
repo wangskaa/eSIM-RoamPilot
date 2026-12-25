@@ -15,6 +15,12 @@ internal class GatewayAlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (BuildConfig.FLAVOR != "m") return
+        val isWatchdog = intent.action == GatewayWatchdogAlarm.ACTION_WATCHDOG
+        val shouldRun = GatewayBootReceiver.shouldStartBackgroundService(context)
+        if (isWatchdog && !shouldRun) {
+            GatewayWatchdogAlarm.cancel(context)
+            return
+        }
         GatewayAlarmPolicy.startRecoverySafely(
             startForegroundRecovery = {
                 RemoteGatewayForegroundService.start(
@@ -30,6 +36,9 @@ internal class GatewayAlarmReceiver : BroadcastReceiver() {
                 )
             },
         )
+        if (shouldRun) {
+            GatewayWatchdogAlarm.scheduleHeartbeat(context)
+        }
     }
 }
 
@@ -74,6 +83,40 @@ internal object GatewayAlarmPolicy {
     }
 
     /**
+     * Schedules the periodic/self-revival watchdog alarm while background gateway
+     * keep-alive is configured. Prefers an exact alarm (which grants background
+     * FGS-start exemption on Android 12+) and gracefully falls back to an
+     * idle-allowed wakeup alarm (which still cold-boots [MainApplication] and its
+     * headless Flutter engine to drain pending Telegram Bot updates).
+     */
+    fun scheduleWatchdog(
+        shouldRun: Boolean,
+        canScheduleExactAlarms: Boolean,
+        scheduleExact: () -> Unit,
+        scheduleInexact: () -> Unit,
+        cancelExisting: () -> Unit = {},
+    ): Boolean {
+        if (!shouldRun) {
+            cancelExisting()
+            return false
+        }
+        if (canScheduleExactAlarms) {
+            try {
+                scheduleExact()
+                return true
+            } catch (_: Exception) {
+                // Fall back to inexact idle wakeup if exact alarm scheduling fails.
+            }
+        }
+        return try {
+            scheduleInexact()
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
      * Guards background foreground-service recovery against OS background-start
      * restrictions (including `ForegroundServiceStartNotAllowedException`, which
      * extends [IllegalStateException] on Android 12+) if exact-alarm permission
@@ -92,6 +135,64 @@ internal object GatewayAlarmPolicy {
         onBlocked(error)
         false
     }
+}
+
+internal object GatewayWatchdogAlarm {
+    private const val REQUEST_CODE = 49023
+    const val ACTION_WATCHDOG = "io.github.wangskaa.esimroampilot.action.WATCHDOG_GATEWAY"
+    const val HEARTBEAT_INTERVAL_MS = 15 * 60 * 1000L
+    const val TASK_REMOVED_REVIVE_DELAY_MS = 2_500L
+
+    fun scheduleHeartbeat(context: Context): Boolean =
+        scheduleAfter(context, HEARTBEAT_INTERVAL_MS)
+
+    fun scheduleTaskRemovedRevival(context: Context): Boolean =
+        scheduleAfter(context, TASK_REMOVED_REVIVE_DELAY_MS)
+
+    fun scheduleAfter(context: Context, delayMillis: Long): Boolean {
+        val manager = context.getSystemService(AlarmManager::class.java) ?: return false
+        val pendingIntent = pendingIntent(context)
+        val shouldRun = GatewayBootReceiver.shouldStartBackgroundService(context)
+        val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            manager.canScheduleExactAlarms()
+        val triggerAtMillis = System.currentTimeMillis() + delayMillis.coerceAtLeast(1_000L)
+        return GatewayAlarmPolicy.scheduleWatchdog(
+            shouldRun = shouldRun,
+            canScheduleExactAlarms = canExact,
+            scheduleExact = {
+                manager.setExactAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAtMillis,
+                    pendingIntent,
+                )
+            },
+            scheduleInexact = {
+                manager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerAtMillis,
+                    pendingIntent,
+                )
+            },
+            cancelExisting = {
+                runCatching { manager.cancel(pendingIntent) }
+            },
+        )
+    }
+
+    fun cancel(context: Context) {
+        val manager = context.getSystemService(AlarmManager::class.java) ?: return
+        runCatching { manager.cancel(pendingIntent(context)) }
+    }
+
+    private fun pendingIntent(context: Context): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            REQUEST_CODE,
+            Intent(context, GatewayAlarmReceiver::class.java).apply {
+                action = ACTION_WATCHDOG
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 }
 
 internal object GatewayAlarm {

@@ -78,10 +78,10 @@ void main() {
 
     await pumpConsole(tester);
 
-    expect(find.text('🟢 正在注入'), findsOneWidget);
+    expect(find.text('正在注入'), findsOneWidget);
     expect(find.text('22.31930, 114.16940'), findsOneWidget);
     expect(find.text('gps / network'), findsOneWidget);
-    expect(find.textContaining('系统模拟位置：✅ 已授权'), findsOneWidget);
+    expect(find.textContaining('系统模拟位置：已授权'), findsOneWidget);
   });
 
   testWidgets('says so when no test provider could be registered',

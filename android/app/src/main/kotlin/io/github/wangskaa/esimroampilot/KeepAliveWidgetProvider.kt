@@ -43,7 +43,7 @@ class KeepAliveWidgetProvider : AppWidgetProvider() {
                 return KeepAliveWidgetState(
                     badge = "待录入",
                     lines = listOf("打开 App「保号账本」添加海外卡周期"),
-                    footer = "点击进入 eSIM-RoamPilot",
+                    footer = "点击进入 SimPilot",
                     urgent = false,
                 )
             }
@@ -111,8 +111,8 @@ class KeepAliveWidgetProvider : AppWidgetProvider() {
             } catch (_: Exception) {
                 KeepAliveWidgetState(
                     badge = "同步异常",
-                    lines = listOf("点击打开 eSIM-RoamPilot 刷新保号账本"),
-                    footer = "点击进入 eSIM-RoamPilot",
+                    lines = listOf("点击打开 SimPilot 刷新保号账本"),
+                    footer = "点击进入 SimPilot",
                     urgent = false,
                 )
             }

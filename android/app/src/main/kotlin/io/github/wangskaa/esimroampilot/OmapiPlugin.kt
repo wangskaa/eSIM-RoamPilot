@@ -129,6 +129,8 @@ class OmapiPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
                                             TAG,
                                             "SIM state change detected ($state), cleaning up stale sessions/channels",
                                     )
+                                    readerStatusCache.clear()
+                                    lastScanTime = 0L
                                     if (cleanupCoordinator.poisonInfo == null) {
                                         val cleanup = cleanupAllSessions()
                                         if (cleanup is OmapiCleanupResult.RebootRequired) {
@@ -953,6 +955,7 @@ class OmapiPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
             val session = reader.openSession()
             readerSessions[readerName] = session
             readerChannels[readerName] = java.util.concurrent.ConcurrentHashMap()
+            readerStatusCache.remove(readerName)
 
             val atr = session.atr?.toHex() ?: ""
             Log.i(TAG, "Connected to reader: $readerName, ATR: $atr")
@@ -965,7 +968,15 @@ class OmapiPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
                 result.error("SECURITY_EXCEPTION", "Access denied by ARA-M: ${e.message}", null)
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to connect to reader: $readerName", e)
+            val isTransientRefreshAbsence =
+                    profileSwitchInProgress &&
+                            e is java.io.IOException &&
+                            (e.message?.contains("Secure Element is not present", ignoreCase = true) == true)
+            if (isTransientRefreshAbsence) {
+                Log.w(TAG, "Reader $readerName temporarily absent during SIM refresh: ${e.message}")
+            } else {
+                Log.e(TAG, "Failed to connect to reader: $readerName", e)
+            }
             runOnUiThread { result.error("CONNECTION_FAILED", e.message, null) }
         }
     }
@@ -999,9 +1010,18 @@ class OmapiPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
             if (readerChannels[normalizedReaderName] == null) {
                 readerChannels[normalizedReaderName] = java.util.concurrent.ConcurrentHashMap()
             }
+            readerStatusCache.remove(normalizedReaderName)
             newSession
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to open session for reader $normalizedReaderName", e)
+            val isTransientRefreshAbsence =
+                    profileSwitchInProgress &&
+                            e is java.io.IOException &&
+                            (e.message?.contains("Secure Element is not present", ignoreCase = true) == true)
+            if (isTransientRefreshAbsence) {
+                Log.w(TAG, "Session unavailable for $normalizedReaderName during SIM refresh: ${e.message}")
+            } else {
+                Log.e(TAG, "Failed to open session for reader $normalizedReaderName", e)
+            }
             null
         }
     }
@@ -1182,6 +1202,7 @@ class OmapiPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
                     // Success. Registration is fail-closed: never overwrite an older channel.
                     if (!trackNewChannelOrReject(readerName, targetAid, channel, result)) return
                     readersWithSuccessfulChannel.add(readerName)
+                    readerStatusCache.remove(readerName)
 
                     Log.i(TAG, "Opened logical channel for AID: $targetAid on reader: $readerName")
 

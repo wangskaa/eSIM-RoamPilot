@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../common/pilot_visuals.dart';
 import '../glass/glass_surface.dart';
 import '../../services/location_mapping_resolver.dart';
 import '../../settings/app_settings.dart';
@@ -280,7 +281,18 @@ class _LocationPickerDialogState extends State<LocationPickerDialog> {
                 value: _autoKey,
                 // ignore: deprecated_member_use
                 groupValue: _selectedTemplateId,
-                title: const Text('🌐 自动根据卡国别匹配', style: TextStyle(fontWeight: FontWeight.w600)),
+                title: const Row(
+                  children: [
+                    Icon(Icons.public_rounded, size: 17),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '自动根据卡国别匹配',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
                 subtitle: const Text('切卡时根据卡片别名/MCC 自动推导该国代表城市坐标'),
                 // ignore: deprecated_member_use
                 onChanged: (val) => setState(() => _selectedTemplateId = val ?? _autoKey),
@@ -298,7 +310,7 @@ class _LocationPickerDialogState extends State<LocationPickerDialog> {
                   onChanged: (val) => setState(() => _selectedTemplateId = val ?? tpl.id),
                   title: Row(
                     children: [
-                      Text(tpl.flagEmoji, style: const TextStyle(fontSize: 16)),
+                      IsoCountryBadge(isoCode: tpl.countryCode, compact: true),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(

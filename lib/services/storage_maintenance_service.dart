@@ -152,18 +152,21 @@ class StorageMaintenanceService {
         );
       }
 
-      // Keep delivery-receipt dedup entries for 30 days, prune older ones.
+      // Keep delivery-receipt dedup entries for 30 days when timestamped.
       if (tables.contains('notification_delivery_receipts')) {
-        final thirtyDaysAgoSec =
-            refNow.subtract(const Duration(days: 30)).millisecondsSinceEpoch ~/
-            1000;
-        try {
-          await db.delete(
-            'notification_delivery_receipts',
-            where: 'delivered_at < ?',
-            whereArgs: [thirtyDaysAgoSec],
-          );
-        } catch (_) {}
+        final cols = await _tableColumns(db, 'notification_delivery_receipts');
+        if (cols.contains('delivered_at')) {
+          final thirtyDaysAgoSec =
+              refNow.subtract(const Duration(days: 30)).millisecondsSinceEpoch ~/
+              1000;
+          try {
+            await db.delete(
+              'notification_delivery_receipts',
+              where: 'delivered_at < ?',
+              whereArgs: [thirtyDaysAgoSec],
+            );
+          } catch (_) {}
+        }
       }
 
       await _purgeSoftDeletedVoWifiRecords(db, tables);
@@ -325,6 +328,15 @@ class StorageMaintenanceService {
       "SELECT name FROM sqlite_master WHERE type = 'table'",
     );
     return rows.map((r) => r['name']).whereType<String>().toSet();
+  }
+
+  static Future<Set<String>> _tableColumns(Database db, String table) async {
+    try {
+      final rows = await db.rawQuery('PRAGMA table_info($table)');
+      return rows.map((r) => r['name']).whereType<String>().toSet();
+    } catch (_) {
+      return const <String>{};
+    }
   }
 
   static Future<int> _countRows(Database db, String sql) async {

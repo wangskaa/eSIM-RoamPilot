@@ -2432,8 +2432,15 @@ class ProfileManager {
             (e is ConditionOfUseNotSatisfiedException);
         bool isAidNotSelected =
             (e is AppException &&
-            (e.code == AppErrorCode.ERROR_APPLICATION_NOT_FOUND ||
-                e.code == AppErrorCode.ERROR_CHANNEL_OPEN_FAILED));
+                (e.code == AppErrorCode.ERROR_APPLICATION_NOT_FOUND ||
+                    e.code == AppErrorCode.ERROR_CHANNEL_OPEN_FAILED ||
+                    e.code == AppErrorCode.ERROR_OMAPI_CHANNEL_OPEN_FAILED ||
+                    e.code == AppErrorCode.ERROR_OMAPI_READER_NOT_AVAILABLE ||
+                    e.code == AppErrorCode.ERROR_CARD_NOT_PRESENT)) ||
+            (e is PlatformException &&
+                (e.code == 'CONNECTION_FAILED' ||
+                    e.code == 'NOT_CONNECTED' ||
+                    e.code == 'CHANNEL_FAILED'));
 
         final isRefreshing =
             adapter.refreshingUntil != null &&
@@ -2596,10 +2603,14 @@ List<EuiccProfile> _mapProfiles(List<ProfileInfo> profilesRaw) {
 
 String? _decodeUtf8Safe(String? input) {
   if (input == null) return null;
-  try {
-    return utf8.decode(input.codeUnits);
-  } catch (_) {
+  final units = input.codeUnits;
+  if (units.any((u) => u > 0xFF)) {
     return input;
+  }
+  try {
+    return utf8.decode(units);
+  } catch (_) {
+    return utf8.decode(units, allowMalformed: true);
   }
 }
 

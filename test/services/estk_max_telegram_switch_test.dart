@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -108,7 +107,7 @@ void main() {
         final afterSe1Text = '${readersAfterSe1!['text']}';
         expect(
           afterSe1Text,
-          contains('🟢 [当前选中] SE1 (副芯片)'),
+          contains('🟢 <b>【当前选中】SE1 (副芯片)</b>'),
         );
 
         // 4. Switch back to SE0 via numeric index (`/reader 2`, matching [2] estk:SE0).
@@ -234,7 +233,7 @@ void main() {
         }, chatId);
         expect(
           '${readersReply!['text']}',
-          contains('🟢 [当前选中] SE1 (副芯片)'),
+          contains('🟢 <b>【当前选中】SE1 (副芯片)</b>'),
         );
 
         // /list reads SE1 profiles directly.
@@ -630,7 +629,7 @@ void main() {
           },
         }, chatId);
         expect(
-          '${tempCrossChip!['text']}',
+          '${tempCrossChip!['text']}'.replaceAll(RegExp(r'<[^>]+>'), ''),
           contains('正在临时切换至：【SE1 Secondary HK】'),
         );
         expect(service.cardStateChange.value.version, greaterThan(beforeVer));
@@ -644,7 +643,7 @@ void main() {
     );
 
     test(
-      '/list uses compact 2-button Layout B rows without inline delete buttons',
+      '/list uses V3 mode dial + 3-column named card grid without inline delete buttons',
       () async {
         final adapter = _FakeDualSlotEstkAdapter(
           slots: {
@@ -665,31 +664,48 @@ void main() {
             'id': 'cb_wide_btn',
             'from': {'id': 10000001, 'is_bot': false},
             'message': {
+              'message_id': 80,
               'chat': {'id': 10000001, 'type': 'private'},
             },
             'data': 'reader:estk:SE1',
           },
         }, chatId);
+        expect(se1Reply!['parse_mode'], equals('HTML'));
         final keyboard =
-            ((se1Reply!['reply_markup'] as Map)['inline_keyboard'] as List);
-        final enableRow = keyboard.firstWhere(
-          (row) => (row as List).any(
-            (btn) => '${(btn as Map)['callback_data']}' == 'use:1',
-          ),
-        ) as List;
-        // Layout B: 2 wide buttons per row ([🔄 #1 <name>] | [⏱️ 5分接码 #1]), no inline delete.
-        expect(enableRow.length, equals(2));
-        expect(
-          '${(enableRow[0] as Map)['text']}',
-          equals('🔄 #1 SE1 Secondary HK'),
-        );
-        expect(
-          '${(enableRow[1] as Map)['callback_data']}',
-          equals('use_temp:1'),
-        );
+            ((se1Reply['reply_markup'] as Map)['inline_keyboard'] as List);
+        // Row 1 is the switch mode dial (⏱ 5分临时接码 ⇄ 🔄 持久切卡).
+        final dialRow = keyboard.first as List;
+        expect(dialRow.length, equals(2));
+        expect('${(dialRow[0] as Map)['callback_data']}', equals('list_mode:temp'));
+        expect('${(dialRow[1] as Map)['callback_data']}', equals('list_mode:perm'));
+
+        // Row 2 packs inactive SE1 cards into a 3-column compact grid (default temp mode).
+        final cardGridRow = keyboard[1] as List;
+        expect(cardGridRow.length, equals(2)); // 2 cards on SE1 -> 1 row of 2
+        expect('${(cardGridRow[0] as Map)['callback_data']}', equals('use_temp:1'));
+        expect('${(cardGridRow[0] as Map)['text']}', contains('SE1'));
+
+        // Flipping dial to persistent mode switches card grid callbacks to use:<slot>.
+        final permReply = await service.handleTelegramUpdateForTesting({
+          'update_id': 81,
+          'callback_query': {
+            'id': 'cb_mode_perm',
+            'from': {'id': 10000001, 'is_bot': false},
+            'message': {
+              'message_id': 80,
+              'chat': {'id': 10000001, 'type': 'private'},
+            },
+            'data': 'list_mode:perm',
+          },
+        }, chatId);
+        final permGrid =
+            (((permReply!['reply_markup'] as Map)['inline_keyboard'] as List)[1]
+                as List);
+        expect('${(permGrid[0] as Map)['callback_data']}', equals('use:1'));
+
         final allCallbacks = keyboard
             .expand((row) => row as List)
-            .map((btn) => '${(btn as Map)['callback_data']}')
+            .map((btn) => '${(btn as Map)['callback_data'] ?? ''}')
             .toList();
         expect(allCallbacks.where((cb) => cb.startsWith('del:')), isEmpty);
       },

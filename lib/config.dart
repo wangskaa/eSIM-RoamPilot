@@ -18,6 +18,6 @@ class AppConfig {
   );
 
   static String appName = _configuredName.isEmpty
-      ? 'eSIM-RoamPilot'
+      ? 'SimPilot'
       : _configuredName;
 }

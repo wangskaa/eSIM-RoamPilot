@@ -16,6 +16,7 @@ import '../utils/iccid_formatter.dart';
 import '../widgets/common/simple_dialog_container.dart';
 import '../widgets/common/loading_spinner.dart';
 import '../widgets/styled_header_scaffold.dart';
+import '../widgets/common/pilot_visuals.dart';
 import '../widgets/glass/glass_surface.dart';
 import '../theme/app_theme.dart';
 import '../logic/profile_download_session.dart';
@@ -37,7 +38,6 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:mobile_scanner/mobile_scanner.dart' as ms;
 import '../utils/zxing_decoder.dart' if (dart.library.js_interop) '../utils/zxing_decoder_web.dart';
 import '../widgets/lpa_text_editing_controller.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import '../services/profile_size_prediction_service.dart';
 import '../services/card_vault_service.dart';
 import '../utils/error_codes.dart';
@@ -1698,7 +1698,6 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
     final provider = _metadata?.serviceProviderName ?? l10n.unknownProvider;
     
     String? flagUrl;
-    String flagEmoji = '🌐';
     final opId = _metadata?.profileOwner;
     String mcc = "";
     String mnc = "";
@@ -1708,7 +1707,6 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
         mcc = parsed['mcc']!;
         mnc = parsed['mnc']!;
         flagUrl = MccMapper.getFlagUrl(parsed['mcc'], mnc: parsed['mnc'], iccid: iccidHex);
-        flagEmoji = MccMapper.getFlagEmoji(parsed['mcc'], mnc: parsed['mnc'], iccid: iccidHex);
       }
     }
 
@@ -1729,35 +1727,14 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   if (flagUrl != null) ...[
-                Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(6),
-                    boxShadow: [
-                      BoxShadow(color: Colors.black.withValues(alpha: 0.1), blurRadius: 4, offset: const Offset(0, 2)),
-                    ],
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
-                    child: CachedNetworkImage(
-                      imageUrl: flagUrl, 
-                      width: 44, 
-                      height: 30, 
-                      fit: BoxFit.cover,
-                      errorWidget: (context, url, error) => SizedBox(
-                        width: 44,
-                        height: 30,
-                        child: Center(
-                          child: Text(
-                            flagEmoji,
-                            style: const TextStyle(fontSize: 22, height: 1.0),
-                          ),
-                        ),
-                      ),
+                    IsoCountryBadge(
+                      mcc: mcc,
+                      mnc: mnc,
+                      iccid: iccidHex,
+                      carrierHint: provider,
                     ),
-                  ),
-                ),
-                const SizedBox(width: 16),
-              ],
+                    const SizedBox(width: 14),
+                  ],
               Flexible(
                 child: Text(
                   name, 

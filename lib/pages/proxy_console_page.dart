@@ -8,7 +8,9 @@ import '../widgets/glass/glass_surface.dart';
 import '../widgets/styled_header_scaffold.dart';
 
 class ProxyConsolePage extends StatefulWidget {
-  const ProxyConsolePage({super.key});
+  const ProxyConsolePage({super.key, this.embeddedInHub = false});
+
+  final bool embeddedInHub;
 
   @override
   State<ProxyConsolePage> createState() => _ProxyConsolePageState();
@@ -116,8 +118,8 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
         _connectionSuccess = result.alive;
         if (showInlineStatus) {
           _connectionStatus = result.alive
-              ? '✅ 已连接 · ${result.version ?? 'ok'}'
-              : '❌ 连接失败：${_formatError(result.error)}';
+              ? '已连接 · ${result.version ?? 'ok'}'
+              : '连接失败：${_formatError(result.error)}';
         }
         _controllerUnreachable = !result.alive;
       });
@@ -136,7 +138,7 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
       setState(() {
         _connectionSuccess = false;
         if (showInlineStatus) {
-          _connectionStatus = '❌ 连接失败：$e';
+          _connectionStatus = '连接失败：$e';
         }
         _controllerUnreachable = true;
         _nodes = const <ProxyNodeInfo>[];
@@ -159,7 +161,7 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
     if (!ProxyLinkageService.isLoopbackControllerUrl(url)) {
       setState(() {
         _connectionSuccess = false;
-        _connectionStatus = '❌ 仅允许连接本机回环代理控制器（127.0.0.1 / ::1 / localhost）';
+        _connectionStatus = '仅允许连接本机回环代理控制器（127.0.0.1 / ::1 / localhost）';
         _controllerUnreachable = true;
       });
       return;
@@ -185,7 +187,7 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
       if (!ProxyLinkageService.isLoopbackControllerUrl(rawUrl)) {
         setState(() {
           _connectionSuccess = false;
-          _connectionStatus = '❌ 仅允许保存本机回环代理控制器（127.0.0.1 / ::1 / localhost）';
+          _connectionStatus = '仅允许保存本机回环代理控制器（127.0.0.1 / ::1 / localhost）';
           _controllerUnreachable = true;
         });
         return;
@@ -212,7 +214,7 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
       if (!mounted) return;
       setState(() {
         _connectionSuccess = false;
-        _connectionStatus = '❌ 保存或连接失败：$e';
+        _connectionStatus = '保存或连接失败：$e';
         _controllerUnreachable = true;
       });
     } finally {
@@ -303,7 +305,7 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
     if (group == null || group.isEmpty) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('❌ 切换失败：未选定策略组')),
+        const SnackBar(content: Text('切换失败：未选定策略组')),
       );
       return;
     }
@@ -312,7 +314,7 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
     if (!_nodes.any((n) => n.name == nodeName)) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('❌ 节点「$nodeName」不在策略组【$group】中')),
+        SnackBar(content: Text('节点「$nodeName」不在策略组【$group】中')),
       );
       return;
     }
@@ -326,20 +328,20 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
           _currentNode = result.currentNode ?? nodeName;
         });
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('✅ 已切换到 $nodeName')),
+          SnackBar(content: Text('已切换到 $nodeName')),
         );
         // A node that was idle reports 0 ms until it is measured; the switch is
         // the moment it becomes interesting.
         unawaited(_measureNodeDelay(nodeName));
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('❌ 切换失败：${_formatError(result.error)}')),
+          SnackBar(content: Text('切换失败：${_formatError(result.error)}')),
         );
       }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('❌ 切换失败：$e')),
+        SnackBar(content: Text('切换失败：$e')),
       );
     }
   }
@@ -427,6 +429,29 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
       borderRadius: BorderRadius.circular(12),
     );
 
+    final listBody = RefreshIndicator(
+      onRefresh: _refreshAll,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        children: [
+          _buildConnectionCard(theme, inputBorder),
+          const SizedBox(height: 16),
+          _buildSelectorGroupCard(theme, inputBorder),
+          const SizedBox(height: 16),
+          _buildCurrentNodeCard(theme),
+          const SizedBox(height: 16),
+          _buildNodeListCard(theme),
+          const SizedBox(height: 16),
+          _buildAutomationCard(theme),
+        ],
+      ),
+    );
+
+    if (widget.embeddedInHub) {
+      return listBody;
+    }
+
     return StyledHeaderScaffold(
       showBackButton: ModalRoute.of(context)?.canPop ?? false,
       title: '代理控制台',
@@ -444,20 +469,7 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
           onPressed: _refreshingAll ? null : _refreshAll,
         ),
       ],
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-        children: [
-          _buildConnectionCard(theme, inputBorder),
-          const SizedBox(height: 16),
-          _buildSelectorGroupCard(theme, inputBorder),
-          const SizedBox(height: 16),
-          _buildCurrentNodeCard(theme),
-          const SizedBox(height: 16),
-          _buildNodeListCard(theme),
-          const SizedBox(height: 16),
-          _buildAutomationCard(theme),
-        ],
-      ),
+      body: listBody,
     );
   }
 
@@ -471,10 +483,25 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
             children: [
               Icon(Icons.router_outlined, color: theme.colorScheme.primary, size: 20),
               const SizedBox(width: 8),
-              Text(
-                '控制器连接',
-                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+              Expanded(
+                child: Text(
+                  '控制器连接',
+                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                ),
               ),
+              if (widget.embeddedInHub)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: '刷新所有状态',
+                  icon: _refreshingAll
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh, size: 20),
+                  onPressed: _refreshingAll ? null : _refreshAll,
+                ),
             ],
           ),
           const SizedBox(height: 14),
@@ -503,7 +530,7 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
             controller: _groupController,
             decoration: InputDecoration(
               labelText: '策略组',
-              hintText: 'PROXY / 🚀 节点选择',
+              hintText: 'PROXY / 节点选择',
               border: inputBorder,
               isDense: true,
             ),

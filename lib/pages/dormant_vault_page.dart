@@ -6,8 +6,10 @@ import 'package:mobile_scanner/mobile_scanner.dart' as ms;
 
 import '../services/card_vault_service.dart';
 import '../services/profile_size_prediction_service.dart';
+import '../theme/pilot_theme_tokens.dart';
 import '../utils/platform_adapter.dart';
 import '../utils/size_formatter.dart';
+import '../widgets/common/pilot_visuals.dart';
 import '../utils/zxing_decoder.dart'
     if (dart.library.js_interop) '../utils/zxing_decoder_web.dart';
 import 'qr_scanner_page.dart';
@@ -702,12 +704,24 @@ class _DormantVaultPageState extends State<DormantVaultPage> {
                 ),
                 if (widget.freeNvramBytes != null) ...[
                   const SizedBox(height: 8),
-                  Text(
-                    '当前读卡器剩余可用 NVRAM：${SizeFormatter.format(widget.freeNvramBytes!)}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.primary,
-                      fontWeight: FontWeight.w500,
-                    ),
+                  Row(
+                    children: [
+                      NvramSegmentedBar(
+                        freeBytes: widget.freeNvramBytes!,
+                        compact: true,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '当前读卡器可用 NVRAM：${SizeFormatter.format(widget.freeNvramBytes!)}',
+                          style: PilotThemeTokens.of(context).tabularStyle(
+                            fontSize: 12,
+                            color: PilotThemeTokens.of(context).primary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ],
@@ -807,8 +821,9 @@ class _DormantVaultPageState extends State<DormantVaultPage> {
             const SizedBox(height: 6),
             Text(
               'SM-DP+: ${entry.smdpAddress}',
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontFamily: 'monospace',
+              style: PilotThemeTokens.of(context).tabularStyle(
+                fontSize: 12,
+                color: PilotThemeTokens.of(context).textSecondary,
               ),
             ),
             const SizedBox(height: 6),

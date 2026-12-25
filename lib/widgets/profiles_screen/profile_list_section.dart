@@ -54,8 +54,16 @@ class _ProfileListSectionState extends State<ProfileListSection> {
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: AppSettings(),
+      builder: (context, _) => _buildListWithSettings(context),
+    );
+  }
+
+  Widget _buildListWithSettings(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
+    final compactMode = AppSettings().compactProfileCards;
 
     Widget listContent;
 
@@ -147,6 +155,7 @@ class _ProfileListSectionState extends State<ProfileListSection> {
                               isToggling: widget.togglingIccid == p.iccid,
                               isDeleting: widget.deletingIccid == p.iccid,
                               isLocked: widget.isLocked,
+                              isCompact: compactMode,
                               onToggle: (v) => widget.onToggle(p, v),
                               onMenu: () => widget.onMenu(p, cardKey),
                               onTagTap: () => widget.onTagTap(p),
@@ -188,6 +197,7 @@ class _ProfileListSectionState extends State<ProfileListSection> {
                                                     widget.profiles[startIndex + i]
                                                         .iccid,
                                                 isLocked: widget.isLocked,
+                                                isCompact: compactMode,
                                                 onToggle: (v) => widget.onToggle(
                                                   widget.profiles[startIndex + i],
                                                   v,
@@ -289,7 +299,7 @@ class _ProfileListSectionState extends State<ProfileListSection> {
                     isToggling: widget.togglingIccid == p.iccid,
                     isDeleting: widget.deletingIccid == p.iccid,
                     isLocked: widget.isLocked,
-                    isCompact: true,
+                    isCompact: compactMode,
                     onToggle: (v) => widget.onToggle(p, v),
                     onMenu: () => widget.onMenu(p, cardKey),
                     onTagTap: () => widget.onTagTap(p),

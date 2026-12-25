@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Subtle ambient halo behind chamfered SIM body -->
+    <path
+        android:fillColor="#1438BDF8"
+        android:pathData="M38,26L61,26L76,41L76,76C76,79.31 73.31,82 70,82L38,82C34.69,82 32,79.31 32,76L32,32C32,28.69 34.69,26 38,26Z" />
+
+    <!-- Chamfered precision eUICC SIM body -->
+    <path
+        android:pathData="M38,27L60.5,27L75,41.5L75,75C75,78.31 72.31,81 69,81L38,81C34.69,81 32,78.31 32,75L32,33C32,29.69 34.69,27 38,27Z"
+        android:strokeWidth="2.1"
+        android:strokeLineJoin="round">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="32"
+                android:startY="27"
+                android:endX="75"
+                android:endY="81"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FF13223E" />
+                <item android:offset="1.0" android:color="#FF0B1528" />
+            </gradient>
+        </aapt:attr>
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="32"
+                android:startY="27"
+                android:endX="75"
+                android:endY="81"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFE2EEFF" />
+                <item android:offset="0.5" android:color="#FF60A5FA" />
+                <item android:offset="1.0" android:color="#FF2563EB" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Orbital roaming signal arc (top-left horizon) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M39,43A15,15 0 0,1 55,34"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round"
+        android:strokeColor="#B838BDF8" />
+
+    <!-- Minimalist gold eUICC micro-pads (bottom-left anchor) -->
+    <path
+        android:fillColor="#FFF59E0B"
+        android:pathData="M40,61h4.5a1.2,1.2 0 0,1 1.2,1.2v3.6a1.2,1.2 0 0,1 -1.2,1.2h-4.5a1.2,1.2 0 0,1 -1.2,-1.2v-3.6a1.2,1.2 0 0,1 1.2,-1.2z" />
+    <path
+        android:fillColor="#FFD97706"
+        android:pathData="M40,69h4.5a1.2,1.2 0 0,1 1.2,1.2v2.8a1.2,1.2 0 0,1 -1.2,1.2h-4.5a1.2,1.2 0 0,1 -1.2,-1.2v-2.8a1.2,1.2 0 0,1 1.2,-1.2z" />
+    <path
+        android:fillColor="#FFFBBF24"
+        android:pathData="M48.5,69h4.2a1.2,1.2 0 0,1 1.2,1.2v2.8a1.2,1.2 0 0,1 -1.2,1.2h-4.2a1.2,1.2 0 0,1 -1.2,-1.2v-2.8a1.2,1.2 0 0,1 1.2,-1.2z" />
+
+    <!-- Precision 45-degree Pilot compass flight vector (dual-facet needle) -->
+    <!-- Upper sunlit facet -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M67.5,39.5L46.5,49.5L54.2,52.8Z" />
+    <!-- Lower cyan-cobalt facet -->
+    <path
+        android:fillColor="#FF38BDF8"
+        android:pathData="M67.5,39.5L57.5,60.5L54.2,52.8Z" />
+</vector>

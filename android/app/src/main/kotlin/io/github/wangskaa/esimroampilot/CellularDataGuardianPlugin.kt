@@ -102,19 +102,21 @@ class CellularDataGuardianPlugin : FlutterPlugin, MethodChannel.MethodCallHandle
 
     // --- capability probing ------------------------------------------------
 
+    private fun hasModifyPhoneState(): Boolean =
+        appContext?.checkSelfPermission(
+            "android.permission.MODIFY_PHONE_STATE",
+        ) == PackageManager.PERMISSION_GRANTED
+
     private fun probeHasRootCached(): Boolean =
         VowifiPlugin.hasRootCached(timeoutSeconds = SHELL_TIMEOUT_SECONDS)
 
     private fun capabilities(): Map<String, Any?> {
-        val context = appContext
-        val hasModifyPhoneState = context?.checkSelfPermission(
-            "android.permission.MODIFY_PHONE_STATE",
-        ) == PackageManager.PERMISSION_GRANTED
+        val modifyPhoneState = hasModifyPhoneState()
         val hasRoot = probeHasRootCached()
         return mapOf(
-            "modifyPhoneState" to hasModifyPhoneState,
+            "modifyPhoneState" to modifyPhoneState,
             "root" to hasRoot,
-            "telephonyApis" to hasModifyPhoneState,
+            "telephonyApis" to modifyPhoneState,
             "sdkInt" to Build.VERSION.SDK_INT,
         )
     }
@@ -155,14 +157,19 @@ class CellularDataGuardianPlugin : FlutterPlugin, MethodChannel.MethodCallHandle
 
     private fun setDataEnabled(subscriptionId: Int, enabled: Boolean): Map<String, Any?> {
         val manager = telephony() ?: throw IllegalStateException("telephony_unavailable")
-        val applied = runCatching {
-            invokeHiddenResult(
-                manager,
-                "setDataEnabled",
-                arrayOf(subscriptionId, enabled),
-            ).invoked
-        }.getOrDefault(false)
-        val viaShell = if (!applied) {
+        val canUseApi = hasModifyPhoneState()
+        val applied = if (canUseApi) {
+            runCatching {
+                invokeHiddenResult(
+                    manager,
+                    "setDataEnabled",
+                    arrayOf<Any?>(subscriptionId, enabled),
+                ).invoked
+            }.getOrDefault(false)
+        } else {
+            false
+        }
+        val viaShell = if (!applied && probeHasRootCached()) {
             // `svc data` acts on the default data subscription; only meaningful
             // when the caller targets the current default, so it is a best effort.
             runShell("svc data ${if (enabled) "enable" else "disable"}")
@@ -187,13 +194,17 @@ class CellularDataGuardianPlugin : FlutterPlugin, MethodChannel.MethodCallHandle
 
     private fun setRoamingEnabled(subscriptionId: Int, enabled: Boolean): Map<String, Any?> {
         val manager = telephony() ?: throw IllegalStateException("telephony_unavailable")
-        val applied = runCatching {
-            invokeHiddenResult(
-                manager,
-                "setDataRoamingEnabled",
-                arrayOf(subscriptionId, enabled),
-            ).invoked
-        }.getOrDefault(false)
+        val applied = if (hasModifyPhoneState()) {
+            runCatching {
+                invokeHiddenResult(
+                    manager,
+                    "setDataRoamingEnabled",
+                    arrayOf<Any?>(subscriptionId, enabled),
+                ).invoked
+            }.getOrDefault(false)
+        } else {
+            false
+        }
         val verified = if (applied) {
             runCatching { manager.createForSubscriptionId(subscriptionId) }.getOrNull()
                 ?.let { readRoamingEnabled(it, subscriptionId) }

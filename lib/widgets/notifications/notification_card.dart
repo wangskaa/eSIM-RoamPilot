@@ -4,7 +4,7 @@ import '../../services/profile_metadata_service.dart';
 import '../../theme/app_theme.dart';
 import '../../l10n/app_localizations.dart';
 import '../common/loading_spinner.dart';
-import 'package:cached_network_image/cached_network_image.dart';
+import '../common/pilot_visuals.dart';
 import '../../settings/app_settings.dart';
 import '../glass/glass_surface.dart';
 
@@ -97,30 +97,25 @@ class _NotificationCardState extends State<NotificationCard>
               color: glass
                   ? Colors.white.withValues(alpha: isDark ? 0.04 : 0.45)
                   : theme.colorScheme.surface,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(
+                PilotThemeTokens.of(context).cardRadius,
+              ),
               border: Border.all(
                 color: widget.isDeleting
                     ? deleteColor.withValues(alpha: 0.45 + pulse * 0.45)
                     : (glass
                           ? Colors.white.withValues(alpha: 0.18)
-                          : AppTheme.surfaceSubtle(context)),
+                          : PilotThemeTokens.of(context).border),
                 width: widget.isDeleting ? 1.5 + pulse * 1.5 : 1,
               ),
-              boxShadow: [
-                if (!glass || widget.isDeleting)
-                  BoxShadow(
-                    color: widget.isDeleting
-                        ? deleteColor.withValues(alpha: 0.16 + pulse * 0.12)
-                        : Colors.black.withValues(alpha: isDark ? 0.3 : 0.04),
-                    blurRadius: widget.isDeleting ? 18 + pulse * 10 : 20,
-                    offset: const Offset(0, 8),
-                  ),
-              ],
             ),
             child: child,
           );
           return glass
-              ? GlassSurface(radius: 16, child: cardContainer)
+              ? GlassSurface(
+                  radius: PilotThemeTokens.of(context).cardRadius,
+                  child: cardContainer,
+                )
               : cardContainer;
         },
         child: Stack(
@@ -130,9 +125,11 @@ class _NotificationCardState extends State<NotificationCard>
               color: Colors.transparent,
               child: InkWell(
                 onTap: widget.onTap,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(
+                  PilotThemeTokens.of(context).cardRadius,
+                ),
                 child: Padding(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(14),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -140,30 +137,11 @@ class _NotificationCardState extends State<NotificationCard>
                       Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [
-                                  widget.operationColor.withValues(alpha: 0.15),
-                                  widget.operationColor.withValues(alpha: 0.08),
-                                ],
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                              ),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: widget.operationColor.withValues(
-                                  alpha: 0.2,
-                                ),
-                              ),
-                            ),
-                            child: Icon(
-                              widget.operationIcon,
-                              size: 20,
-                              color: widget.operationColor,
-                            ),
+                          PilotIconBox(
+                            icon: widget.operationIcon,
+                            tone: widget.operationColor,
+                            size: 40,
+                            iconSize: 19,
                           ),
                           const SizedBox(height: 6),
                           Container(
@@ -199,44 +177,14 @@ class _NotificationCardState extends State<NotificationCard>
                             // Top row: Flag, Profile name
                             Row(
                               children: [
-                                // Flag
+                                // ISO geometric country badge
                                 if (widget.profileMetadata != null) ...[
-                                  Container(
-                                    width: 20,
-                                    height: 14,
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(2),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: Colors.black.withValues(
-                                            alpha: 0.1,
-                                          ),
-                                          blurRadius: 2,
-                                          offset: const Offset(0, 1),
-                                        ),
-                                      ],
-                                    ),
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(2),
-                                      child: CachedNetworkImage(
-                                        imageUrl:
-                                            widget.profileMetadata!.flagUrl,
-                                        fit: BoxFit.cover,
-                                        errorWidget:
-                                            (context, error, stackTrace) =>
-                                                Center(
-                                                  child: Text(
-                                                    widget
-                                                        .profileMetadata!
-                                                        .flagEmoji,
-                                                    style: const TextStyle(
-                                                      fontSize: 11,
-                                                      height: 1.0,
-                                                    ),
-                                                  ),
-                                                ),
-                                      ),
-                                    ),
+                                  IsoCountryBadge(
+                                    isoCode: widget.profileMetadata!.flag,
+                                    mcc: widget.profileMetadata!.mcc,
+                                    mnc: widget.profileMetadata!.mnc,
+                                    iccid: widget.profileMetadata!.iccid,
+                                    compact: true,
                                   ),
                                   const SizedBox(width: 6),
                                 ],

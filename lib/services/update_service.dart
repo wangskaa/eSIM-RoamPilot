@@ -97,9 +97,16 @@ class UpdateService {
     return _defaultGithubRepoPrefix;
   }
 
+  static String _configuredNonGithubDirPrefix(Uri? configuredFeedUri) {
+    final rawPath = configuredFeedUri?.path.toLowerCase() ?? '';
+    final slash = rawPath.lastIndexOf('/');
+    if (slash <= 0) return '/';
+    return rawPath.substring(0, slash + 1);
+  }
+
   /// Validates that an update page or APK download URL uses HTTPS and points
   /// to the expected repository's GitHub Releases path (or an explicitly
-  /// configured custom update host).
+  /// configured custom update host + namespace prefix).
   static bool isTrustedUpdateUrl(String? raw, {bool forAndroidApk = false}) {
     if (raw == null) return false;
     final trimmed = raw.trim();
@@ -133,6 +140,10 @@ class UpdateService {
         !configuredFeedHost.endsWith('.githubusercontent.com') &&
         host == configuredFeedHost;
     if (isCustomNonGithubFeedHost) {
+      final dirPrefix = _configuredNonGithubDirPrefix(configuredFeedUri);
+      if (dirPrefix != '/' && !path.startsWith(dirPrefix)) {
+        return false;
+      }
       return !forAndroidApk || path.endsWith('.apk');
     }
 
@@ -175,7 +186,8 @@ class UpdateService {
         !isGithubFeed &&
         !configuredFeedHost.endsWith('.githubusercontent.com') &&
         host == configuredFeedHost) {
-      return true;
+      final dirPrefix = _configuredNonGithubDirPrefix(configuredFeedUri);
+      return dirPrefix == '/' || path.startsWith(dirPrefix);
     }
 
     if (allowDefaultGithubFallback) {

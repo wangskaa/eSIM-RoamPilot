@@ -5,22 +5,30 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../l10n/app_localizations.dart';
+import '../services/mock_location_service.dart';
 import '../services/network_status_service.dart';
 import '../services/remote_profile_controller.dart';
 import '../settings/app_settings.dart';
+import '../theme/pilot_theme_tokens.dart';
+import '../widgets/common/pilot_visuals.dart';
 import '../widgets/glass/glass_surface.dart';
 import '../widgets/styled_header_scaffold.dart';
 import '../widgets/vowifi_control_card.dart';
 import '../vowifi/vowifi_console_page.dart';
 
 class NetworkStatusPage extends StatefulWidget {
-  const NetworkStatusPage({super.key, this.controller});
+  const NetworkStatusPage({
+    super.key,
+    this.controller,
+    this.embeddedInHub = false,
+  });
 
   /// The profile control the VoWiFi card drives.
   ///
   /// Optional so the page still works in tests and in any build where the
   /// gateway has not been constructed; the card is simply omitted then.
   final RemoteProfileControl? controller;
+  final bool embeddedInHub;
 
   @override
   State<NetworkStatusPage> createState() => _NetworkStatusPageState();
@@ -38,12 +46,22 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
   bool _permissionPermanentlyDenied = false;
   bool _loadingStatus = false;
   String? _error;
+  final Map<int, List<int>> _signalHistoryBySlot = <int, List<int>>{};
+  MockLocationStatus? _mockStatus;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _checkAvailability();
+    unawaited(_refreshMockLocationSnapshot());
+  }
+
+  Future<void> _refreshMockLocationSnapshot() async {
+    try {
+      final st = await const MockLocationService().getStatus();
+      if (mounted) setState(() => _mockStatus = st);
+    } catch (_) {}
   }
 
   @override
@@ -184,9 +202,23 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
     if (!mounted) return;
     setState(() {
       _subscriptions = update.subscriptions;
+      for (final sub in update.subscriptions) {
+        final dbm = sub.signalDbm;
+        if (dbm != null) {
+          final bucket = _signalHistoryBySlot.putIfAbsent(
+            sub.slotIndex,
+            () => <int>[],
+          );
+          bucket.add(dbm);
+          if (bucket.length > 24) {
+            bucket.removeRange(0, bucket.length - 24);
+          }
+        }
+      }
       _error = update.error;
       _loadingStatus = false;
     });
+    unawaited(_refreshMockLocationSnapshot());
   }
 
   void _handleStreamError(Object error) {
@@ -217,32 +249,149 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
   };
 
   Widget _buildCardContainer({required Widget child}) {
-    final glass = AppSettings().enableGlassUi;
+    final tokens = PilotThemeTokens.of(context);
+    final glass = AppSettings().enableGlassUi || tokens.isGlass;
     if (glass) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: GlassSurface(
-          radius: 20,
-          child: Container(
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.05),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.18),
-                width: 1,
-              ),
+          radius: tokens.cardRadius,
+          padding: const EdgeInsets.all(16),
+          child: child,
+        ),
+      );
+    }
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(color: tokens.border),
+      ),
+      child: child,
+    );
+  }
+
+  Widget _buildThreeDConsistencyCard() {
+    final tokens = PilotThemeTokens.of(context);
+    final settings = AppSettings();
+    final simReady = _subscriptions.any(
+      (s) => s.voiceRegistrationState == VoiceRegistrationState.inService,
+    );
+    final proxyReady = settings.proxyLinkageEnabled;
+    final gnssReady =
+        (_mockStatus?.isMocking ?? false) ||
+        settings.mockLocationLinkageEnabled;
+    final readyCount =
+        (simReady ? 1 : 0) + (proxyReady ? 1 : 0) + (gnssReady ? 1 : 0);
+
+    Widget nodePill(IconData icon, String label, bool active) {
+      final color = active ? tokens.secondary : tokens.textSecondary;
+      return Expanded(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          decoration: BoxDecoration(
+            color: active
+                ? tokens.secondary.withValues(alpha: 0.12)
+                : tokens.surfaceElevated,
+            borderRadius: BorderRadius.circular(tokens.smallRadius),
+            border: Border.all(
+              color: active
+                  ? tokens.secondary.withValues(alpha: 0.45)
+                  : tokens.border,
             ),
-            padding: const EdgeInsets.all(16),
-            child: child,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 15, color: color),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: active ? tokens.textPrimary : tokens.textSecondary,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       );
     }
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: child,
+
+    return _buildCardContainer(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              KeepAliveRingDial(
+                progress: readyCount / 3.0,
+                centerText: '$readyCount/3',
+                subText: '一致性',
+                size: 54,
+                accentColor: readyCount == 3
+                    ? tokens.secondary
+                    : (readyCount >= 2 ? tokens.primary : tokens.warning),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '3D 环境一致性态势',
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      readyCount == 3
+                          ? '基带驻网、代理出口与虚拟定位三元链路已对齐'
+                          : '切卡时可自动同步移动数据防护、FlClash 节点与代表城市坐标',
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.35,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              nodePill(
+                Icons.cell_tower_rounded,
+                simReady ? '基带驻网' : '基带待命',
+                simReady,
+              ),
+              const SizedBox(width: 8),
+              nodePill(
+                Icons.router_rounded,
+                proxyReady ? '代理已联动' : '代理独立',
+                proxyReady,
+              ),
+              const SizedBox(width: 8),
+              nodePill(
+                Icons.explore_rounded,
+                gnssReady ? '定位已协同' : '真实定位',
+                gnssReady,
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -366,7 +515,20 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
                   ? l10n.networkStatusYes
                   : l10n.networkStatusNo,
             ),
-            _NetworkStatusRow(label: l10n.networkStatusSignal, value: signal),
+            _NetworkStatusRow(
+              label: l10n.networkStatusSignal,
+              value: signal,
+              tabular: true,
+            ),
+            if ((_signalHistoryBySlot[subscription.slotIndex] ?? const <int>[])
+                .isNotEmpty) ...[
+              const SizedBox(height: 10),
+              SignalAreaSparkline(
+                samplesDbm:
+                    _signalHistoryBySlot[subscription.slotIndex] ??
+                    const <int>[],
+              ),
+            ],
           ],
         ),
     );
@@ -375,10 +537,108 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final listBody = RefreshIndicator(
+      onRefresh: _refreshStatus,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: [
+          _buildThreeDConsistencyCard(),
+          _buildCardContainer(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.privacy_tip_outlined,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(width: 12),
+                Expanded(child: Text(l10n.networkStatusPrivacy)),
+              ],
+            ),
+          ),
+          if (_checkingAvailability || _checkingPermission)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 20),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (!_supported)
+            _buildMessageCard(l10n.networkStatusUnsupported)
+          else if (!_permissionGranted)
+            _buildPermissionCard(l10n)
+          else if (_error != null)
+            _buildMessageCard(_errorMessage(l10n, _error))
+          else if (_loadingStatus && _subscriptions.isEmpty)
+            _buildMessageCard(l10n.networkStatusWaiting)
+          else if (_subscriptions.isEmpty)
+            _buildMessageCard(l10n.networkStatusNoSubscriptions)
+          else ...[
+            for (final subscription in _subscriptions)
+              _buildSubscriptionCard(l10n, subscription),
+          ],
+          if (widget.controller != null)
+            VowifiControlCard(controller: widget.controller!),
+          _buildCardContainer(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.wifi_calling_3,
+                      color: PilotThemeTokens.of(context).secondary,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        '内置 Wi-Fi 通话控制台（免 Root）',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '无需 Root 修改系统 IMS 开关：通过内置 IKEv2/IPsec/IMS 引擎直连拉起海外卡 Wi-Fi 通话，支持实时连接日志、查看/修改配置、收发信息与 12 键拨号键盘。',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 10),
+                FilledButton.tonalIcon(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const VoWifiConsolePage(),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.wifi_calling_3),
+                  label: const Text('打开 Wi-Fi 通话控制台'),
+                ),
+              ],
+            ),
+          ),
+          if (_supported && _permissionGranted) ...[
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                l10n.networkStatusLimits,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+
+    if (widget.embeddedInHub) {
+      return listBody;
+    }
+
     return StyledHeaderScaffold(
       title: l10n.networkStatusTitle,
       subtitle: l10n.networkStatusSubtitle,
-      showBackButton: false,
+      showBackButton: ModalRoute.of(context)?.canPop ?? false,
       actions: [
         IconButton(
           onPressed: _permissionGranted && !_loadingStatus
@@ -388,111 +648,26 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
           icon: const Icon(Icons.refresh),
         ),
       ],
-      body: RefreshIndicator(
-        onRefresh: _refreshStatus,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(16),
-          children: [
-            _buildCardContainer(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.privacy_tip_outlined,
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text(l10n.networkStatusPrivacy)),
-                ],
-              ),
-            ),
-            if (_checkingAvailability || _checkingPermission)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 20),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (!_supported)
-              _buildMessageCard(l10n.networkStatusUnsupported)
-            else if (!_permissionGranted)
-              _buildPermissionCard(l10n)
-            else if (_error != null)
-              _buildMessageCard(_errorMessage(l10n, _error))
-            else if (_loadingStatus && _subscriptions.isEmpty)
-              _buildMessageCard(l10n.networkStatusWaiting)
-            else if (_subscriptions.isEmpty)
-              _buildMessageCard(l10n.networkStatusNoSubscriptions)
-            else ...[
-              for (final subscription in _subscriptions)
-                _buildSubscriptionCard(l10n, subscription),
-            ],
-            if (widget.controller != null)
-              VowifiControlCard(controller: widget.controller!),
-            _buildCardContainer(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.wifi_calling_3,
-                        color: Colors.green.shade700,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          '内置 Wi-Fi 通话控制台（免 Root）',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '无需 Root 修改系统 IMS 开关：通过内置 IKEv2/IPsec/IMS 引擎直连拉起海外卡 Wi-Fi 通话，支持实时连接日志、查看/修改配置、收发信息与 12 键拨号键盘。',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 10),
-                  FilledButton.tonalIcon(
-                    onPressed: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const VoWifiConsolePage(),
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.wifi_calling_3),
-                    label: const Text('打开 Wi-Fi 通话控制台'),
-                  ),
-                ],
-              ),
-            ),
-            if (_supported && _permissionGranted) ...[
-              const SizedBox(height: 8),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Text(
-                  l10n.networkStatusLimits,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
+      body: listBody,
     );
   }
 }
 
 class _NetworkStatusRow extends StatelessWidget {
-  const _NetworkStatusRow({required this.label, required this.value});
+  const _NetworkStatusRow({
+    required this.label,
+    required this.value,
+    this.tabular = false,
+  });
 
   final String label;
   final String value;
+  final bool tabular;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
@@ -503,9 +678,15 @@ class _NetworkStatusRow extends StatelessWidget {
             child: Text(
               value,
               textAlign: TextAlign.end,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
+              style: tabular
+                  ? tokens.tabularStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.textPrimary,
+                    )
+                  : theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
             ),
           ),
         ],

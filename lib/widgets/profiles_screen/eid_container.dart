@@ -1,12 +1,14 @@
 // ignore_for_file: unused_field
 import 'package:flutter/material.dart';
 import 'package:logging/logging.dart';
-import '../../theme/app_theme.dart';
+
 import '../../models/asn1/rsp_definitions.g.dart';
-import '../../utils/size_formatter.dart';
-import '../../utils/profile_redaction.dart';
-import '../glass/glass_surface.dart';
 import '../../settings/app_settings.dart';
+import '../../theme/app_theme.dart';
+import '../../utils/profile_redaction.dart';
+import '../../utils/size_formatter.dart';
+import '../common/pilot_visuals.dart';
+import '../glass/glass_surface.dart';
 
 class EidContainer extends StatelessWidget {
   static final Logger _log = Logger('EidContainer');
@@ -37,10 +39,11 @@ class EidContainer extends StatelessWidget {
   Widget build(BuildContext context) {
     if (eid == null && status == null) return const SizedBox.shrink();
 
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final isTinyScreen = MediaQuery.of(context).size.width < 400;
     final isSmallWidth = MediaQuery.of(context).size.width < 300;
-    final glass = AppSettings().enableGlassUi;
+    final glass = AppSettings().enableGlassUi || tokens.isGlass;
+    final freeBytes = extCardResource?.freeNonVolatileMemory ?? 0;
 
     final content = Material(
       key: _eidKey,
@@ -49,35 +52,20 @@ class EidContainer extends StatelessWidget {
         onTap: () => onContextMenu(_eidKey),
         onSecondaryTapDown: (details) => onContextMenu(_eidKey),
         onLongPress: () => onContextMenu(_eidKey),
-        borderRadius: BorderRadius.circular(glass ? 14 : 16),
+        borderRadius: BorderRadius.circular(tokens.smallRadius + 2),
         child: Ink(
           width: double.infinity,
-          height: (isSmallWidth || eid == null) ? 40 : 54,
+          height: (isSmallWidth || eid == null) ? 44 : 54,
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            color: glass
-                ? Colors.white.withValues(alpha: 0.04)
-                : Theme.of(context).colorScheme.surface,
-            borderRadius: BorderRadius.circular(glass ? 14 : 16),
-            border: Border.all(
-              color: glass
-                  ? Colors.white.withValues(alpha: 0.20)
-                  : theme.colorScheme.primary.withValues(alpha: 0.2),
-            ),
-            boxShadow: glass
-                ? null
-                : [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.03),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
+            color: glass ? Colors.transparent : tokens.surface,
+            borderRadius: BorderRadius.circular(tokens.smallRadius + 2),
+            border: glass ? null : Border.all(color: tokens.border),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
@@ -87,37 +75,38 @@ class EidContainer extends StatelessWidget {
                           ? MainAxisAlignment.center
                           : MainAxisAlignment.start,
                       children: [
-                        Icon(
-                          eid != null
-                              ? Icons.sim_card_outlined
-                              : Icons.info_outline_rounded,
-                          size: 14,
-                          color: eid != null
-                              ? AppTheme.onSurfaceVerySubtle(context)
-                              : theme.colorScheme.error.withValues(alpha: 0.7),
-                        ),
+                        if (eid != null)
+                          const EuiccGoldChipIcon(size: 20, active: true)
+                        else
+                          Icon(
+                            Icons.info_outline_rounded,
+                            size: 15,
+                            color: tokens.danger,
+                          ),
                         const SizedBox(width: 8),
-                        if (!isTinyScreen && eid != null) ...[
+                        if (!isTinyScreen && eid != null)
                           Text(
-                            "EID: ",
+                            'EID ',
                             style: TextStyle(
-                              fontSize: 12,
-                              color: AppTheme.onSurfaceSubtle(context),
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.textSecondary,
                             ),
                           ),
-                        ],
                         Flexible(
                           child: Text(
-                            eid != null ? _maskEid(eid) : (status ?? ""),
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: eid != null
-                                  ? FontWeight.normal
-                                  : FontWeight.w600,
-                              color: eid != null
-                                  ? AppTheme.onSurface(context)
-                                  : theme.colorScheme.error,
-                            ),
+                            eid != null ? _maskEid(eid) : (status ?? ''),
+                            style: eid != null
+                                ? tokens.tabularStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: tokens.textPrimary,
+                                  )
+                                : TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: tokens.danger,
+                                  ),
                             overflow: TextOverflow.ellipsis,
                             maxLines: 1,
                           ),
@@ -128,95 +117,77 @@ class EidContainer extends StatelessWidget {
                 ],
               ),
               if (eid != null && extCardResource != null) ...[
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Icon(
-                      Icons.storage_outlined,
-                      size: 12,
-                      color: AppTheme.onSurfaceVerySubtle(context),
-                    ),
-                    const SizedBox(width: 4),
-                    if (!isTinyScreen)
-                      Expanded(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text.rich(
-                            TextSpan(
-                              children: [
-                                TextSpan(
-                                  text: "Free: ",
-                                  style: TextStyle(
-                                    color: AppTheme.onSurfaceSubtle(context),
+                const SizedBox(height: 4),
+                LayoutBuilder(
+                  builder: (context, box) {
+                    final showRam = box.maxWidth >= 250;
+                    return Row(
+                      children: [
+                        NvramSegmentedBar(
+                          freeBytes: freeBytes,
+                          segments: showRam ? 10 : 8,
+                          compact: true,
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: '闪存 ',
+                                    style: TextStyle(color: tokens.textSecondary),
                                   ),
-                                ),
-                                TextSpan(
-                                  text: SizeFormatter.format(
-                                    extCardResource!.freeNonVolatileMemory ?? 0,
-                                  ),
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    color: theme.colorScheme.primary.withValues(
-                                      alpha: 0.8,
+                                  TextSpan(
+                                    text: SizeFormatter.format(freeBytes),
+                                    style: tokens.tabularStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: tokens.primary,
                                     ),
                                   ),
-                                ),
-                                const TextSpan(text: "  "),
-                                TextSpan(
-                                  text: "RAM: ",
-                                  style: TextStyle(
-                                    color: AppTheme.onSurfaceSubtle(context),
-                                  ),
-                                ),
-                                TextSpan(
-                                  text: SizeFormatter.format(
-                                    extCardResource!.freeVolatileMemory ?? 0,
-                                  ),
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    color: theme.colorScheme.primary.withValues(
-                                      alpha: 0.8,
+                                  if (showRam) ...[
+                                    const TextSpan(text: ' · '),
+                                    TextSpan(
+                                      text: 'RAM ',
+                                      style: TextStyle(
+                                        color: tokens.textSecondary,
+                                      ),
                                     ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            style: const TextStyle(fontSize: 12),
-                            maxLines: 1,
-                          ),
-                        ),
-                      )
-                    else
-                      // On tiny screens, just show the free space value
-                      Flexible(
-                        child: Text(
-                          SizeFormatter.format(
-                            extCardResource!.freeNonVolatileMemory ?? 0,
-                          ),
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: theme.colorScheme.primary.withValues(
-                              alpha: 0.8,
+                                    TextSpan(
+                                      text: SizeFormatter.format(
+                                        extCardResource!.freeVolatileMemory ?? 0,
+                                      ),
+                                      style: tokens.tabularStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: tokens.secondary,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              style: const TextStyle(fontSize: 11),
+                              maxLines: 1,
                             ),
                           ),
-                          overflow: TextOverflow.ellipsis,
-                          maxLines: 1,
                         ),
-                      ),
-                  ],
+                      ],
+                    );
+                  },
                 ),
               ],
             ],
           ),
-        ), // Ink
-      ), // InkWell
-    ); // Material
+        ),
+      ),
+    );
 
     if (glass) {
       return GlassSurface(
-        radius: 14,
+        radius: tokens.smallRadius + 2,
         child: content,
       );
     }

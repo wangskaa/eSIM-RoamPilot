@@ -92,20 +92,20 @@ android {
         create("community") {
             dimension = "version"
             applicationId = "io.github.wangskaa.esimroampilot.community"
-            manifestPlaceholders["appName"] = "NekokoLPA 2 Community"
+            manifestPlaceholders["appName"] = "SimPilot"
             signingConfig = signingConfigs.getByName("community")
         }
 
         create("nexus") {
             dimension = "version"
             applicationId = "io.github.wangskaa.esimroampilot.nexus"
-            manifestPlaceholders["appName"] = "eSIM-RoamPilot"
+            manifestPlaceholders["appName"] = "SimPilot"
             signingConfig = signingConfigs.getByName("community")
         }
         create("m") {
             dimension = "version"
             applicationId = "io.github.wangskaa.esimroampilot.multi"
-            manifestPlaceholders["appName"] = "eSIM-RoamPilot"
+            manifestPlaceholders["appName"] = "SimPilot"
             // Fall back to the tracked community keystore when 9eSIMCommunityKey.jks
             // is absent (e.g. isolated CI build job before the 3-cert apksigner step).
             signingConfig = signingConfigs.getByName(if (hasEsim9Keystore) "esim9" else "community")
@@ -114,7 +114,7 @@ android {
         create("privileged") {
             dimension = "version"
             applicationId = "io.github.wangskaa.esimroampilot.privileged"
-            manifestPlaceholders["appName"] = "NekokoLPA 2 Community Rooted"
+            manifestPlaceholders["appName"] = "SimPilot Root"
             signingConfig = signingConfigs.getByName("community")
         }
 

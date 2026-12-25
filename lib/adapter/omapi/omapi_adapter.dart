@@ -248,7 +248,17 @@ class OmapiAdapter extends BaseAdapter {
         log.info('Connected to OMAPI reader: $readerId');
       } on PlatformException catch (e) {
         if (isOmapiSessionCorruptedError(e)) rethrow;
-        log.severe('Failed to connect to OMAPI reader: $e');
+        final isRefreshing =
+            _profileSwitchInProgress ||
+            (refreshingUntil != null && DateTime.now().isBefore(refreshingUntil!));
+        final isTransientCardAbsence =
+            isRefreshing &&
+            (e.message ?? '').toLowerCase().contains('secure element is not present');
+        if (isTransientCardAbsence) {
+          log.warning('OMAPI reader temporarily resetting during switch: $e');
+        } else {
+          log.severe('Failed to connect to OMAPI reader: $e');
+        }
         if (e.code == 'SecurityException') {
           throw AppException(
             AppErrorCode.ERROR_OMAPI_SECURITYEXCEPTION,
@@ -786,6 +796,14 @@ class OmapiAdapter extends BaseAdapter {
         _log.warning('OMAPI Event error: $error');
       },
     );
+  }
+
+  @override
+  Future<void> proactiveRefresh() async {
+    invalidateReaderCache();
+    // Give the Android modem time to initiate the physical UICC power-cycle
+    // before openSession() probes for recovery.
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
   }
 
   @override

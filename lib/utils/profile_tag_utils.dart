@@ -15,6 +15,42 @@ class ProfileTagUtils {
     return s.replaceAll(internalSpace, ' ').replaceAll(internalColon, ':');
   }
 
+  /// Strips unprintable C0/C1 control characters, UTF-8 replacement chars
+  /// (`U+FFFD`), noncharacters (`U+FFFE`/`U+FFFF`), and unpaired UTF-16
+  /// surrogates left by legacy corrupted ASN.1 nickname bytes so they never
+  /// render as `.notdef` tofu boxes or break Android Accessibility JNI.
+  static String sanitizePrintableText(String input) {
+    if (input.isEmpty) return input;
+    final units = input.codeUnits;
+    final out = <int>[];
+    for (var i = 0; i < units.length; i++) {
+      final cu = units[i];
+      if (cu >= 0xD800 && cu <= 0xDBFF) {
+        if (i + 1 < units.length) {
+          final low = units[i + 1];
+          if (low >= 0xDC00 && low <= 0xDFFF) {
+            out.add(cu);
+            out.add(low);
+            i++;
+          }
+        }
+        continue;
+      }
+      if (cu >= 0xDC00 && cu <= 0xDFFF) {
+        continue;
+      }
+      if (cu <= 0x1F ||
+          (cu >= 0x7F && cu <= 0x9F) ||
+          cu == 0xFFFD ||
+          cu == 0xFFFE ||
+          cu == 0xFFFF) {
+        continue;
+      }
+      out.add(cu);
+    }
+    return String.fromCharCodes(out);
+  }
+
   // Parses nickname string, handling standard and legacy (space-separated) formats.
   static ParsedNickname parse(String? fullNickname, {String? regionCode}) {
     if (fullNickname == null || fullNickname.isEmpty) {
@@ -36,10 +72,9 @@ class ProfileTagUtils {
       }
     }
 
-    String name = fullNickname
-        .replaceAll(regex, '')
-        .replaceAll(tagSeparator, '')
-        .trim();
+    String name = sanitizePrintableText(
+      fullNickname.replaceAll(regex, '').replaceAll(tagSeparator, ''),
+    ).trim();
     // Collapse multiple spaces if any were left by removing tags
     name = name.replaceAll(RegExp(r'\s+'), ' ');
 

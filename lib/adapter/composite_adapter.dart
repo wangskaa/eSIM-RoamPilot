@@ -862,6 +862,7 @@ class CompositeAdapter extends BaseAdapter {
   }
 
   bool _switchInProgress = false;
+  bool get isProfileSwitchInProgress => _switchInProgress;
 
   @override
   Future<void> setProfileSwitchInProgress(bool value) async {

@@ -1,12 +1,85 @@
 /**
- * eSIM-RoamPilot Cloudflare Worker End-to-End Encrypted SMS Tunnel & Live Web Dashboard
+ * Multi-Project Cloudflare Worker End-to-End Encrypted SMS Tunnel & Web Console (sms-kv.758777.xyz)
  *
- * Zero-Knowledge Architecture:
- * - Phone encrypts SMS payload locally with AES-256-GCM.
- * - Cloudflare Worker only relays and caches ciphertext.
- * - Browser decrypts client-side using the secret in URL fragment (#key=...).
- * - The encryption key never reaches Cloudflare's servers.
+ * =============================================================================
+ * [IMPORTANT] DUAL-PROJECT COMPATIBILITY CONTRACT — DO NOT OVERWRITE OR REMOVE
+ * 重要架构约束：本 Worker 与 SMS_KV 命名空间同时服务「原并行项目」与「eSIM-RoamPilot」两个项目！
+ * 后续任何迭代或部署时，严禁破坏以下双项目兼容契约，且 wrangler.jsonc 必须保留 keep_vars: true：
+ *
+ * 1. API 路由双路径与存储兼容（零 kv.list 免费配额安全架构）：
+ *    - 同时接受根路径 /api/{push,heartbeat,poll,stream,health}
+ *      与命名空间子路径 /roampilot/api/{push,heartbeat,poll,stream,health}；
+ *    - 两个项目的 App 按各自 X-Channel-Id 在 SMS_KV 中独立存储为 auth:<ch> 与 feed:<ch>，
+ *      互不覆盖；且必须永久保留旧版 m2:<ch>:* / msgs:<ch> / hb:<ch> 自动单次迁移逻辑。
+ *
+ * 2. Web 门户双品牌与无损切换（零源码旧标识泄露）：
+ *    - GET|HEAD /roampilot (或 ?app=roampilot) -> 固定渲染 eSIM-RoamPilot 品牌与「通信接码」引导；
+ *    - GET|HEAD /、/legacy 及原项目短路径     -> 优先读取云端环境变量 env.ROOT_APP_NAME 或
+ *      env.ROOT_UPSTREAM_REPO 渲染原项目品牌与兼容引导（未配置环境变量时默认回退 eSIM-RoamPilot）；
+ *    - 顶栏提供一键切换另一项目门户入口，切换时前端自动保留 ?channel=...#key=... 本地密钥片段。
+ * =============================================================================
  */
+
+const ROAMPILOT_APP_NAME = 'eSIM-RoamPilot';
+const VALID_REPO_SLUG_RE = /^[A-Za-z0-9_.-]{1,64}\/[A-Za-z0-9_.-]{1,100}$/;
+const VALID_APP_NAME_RE = /^[A-Za-z0-9_.-]{2,64}$/;
+
+function escapeHtmlServer(value) {
+  return String(value).replace(/[&<>"']/g, (ch) => {
+    switch (ch) {
+      case '&':
+        return '&amp;';
+      case '<':
+        return '&lt;';
+      case '>':
+        return '&gt;';
+      case '"':
+        return '&quot;';
+      default:
+        return '&#39;';
+    }
+  });
+}
+
+function resolveRootAppName(env) {
+  const direct =
+    env && typeof env.ROOT_APP_NAME === 'string' ? env.ROOT_APP_NAME.trim() : '';
+  if (VALID_APP_NAME_RE.test(direct)) return direct;
+  const repo =
+    env && typeof env.ROOT_UPSTREAM_REPO === 'string' ? env.ROOT_UPSTREAM_REPO.trim() : '';
+  if (VALID_REPO_SLUG_RE.test(repo)) {
+    return repo.split('/')[1] || ROAMPILOT_APP_NAME;
+  }
+  return ROAMPILOT_APP_NAME;
+}
+
+function resolveSmsPortalTarget(url, env) {
+  const rawPath = url.pathname;
+  const clean = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : rawPath;
+  const appParam = (url.searchParams.get('app') || '').trim().toLowerCase();
+  const rootAppName = resolveRootAppName(env);
+  const hasDistinctRootApp = rootAppName !== ROAMPILOT_APP_NAME;
+  const rootLower = rootAppName.toLowerCase();
+  const rootShort = rootLower.replace(/^esim[-_]?/, '');
+  const rootAliasPath = rootShort ? `/${rootShort}` : '/legacy';
+
+  if (clean === '/roampilot' || appParam === 'roampilot') {
+    return {
+      appName: ROAMPILOT_APP_NAME,
+      menuGuidePath: '通信接码 → CF 加密隧道',
+      siblingLabel: hasDistinctRootApp ? rootAppName : '',
+      siblingPath: hasDistinctRootApp ? rootAliasPath : '',
+    };
+  }
+  return {
+    appName: rootAppName,
+    menuGuidePath: hasDistinctRootApp
+      ? '短信转发 / 通信接码 → CF 加密隧道'
+      : '通信接码 → CF 加密隧道',
+    siblingLabel: hasDistinctRootApp ? ROAMPILOT_APP_NAME : '',
+    siblingPath: hasDistinctRootApp ? '/roampilot' : '',
+  };
+}
 
 const AUTH_REFRESH_INTERVAL_MS = 86400 * 1000;
 const MAX_STORED_MESSAGES = 35;
@@ -47,12 +120,16 @@ export default {
 async function handleRequest(request, env, ctx) {
   const kv = env && env.SMS_KV ? env.SMS_KV : null;
   const url = new URL(request.url);
-  const path = url.pathname;
+  const rawPath = url.pathname;
+  // Support both root `/api/*` and namespaced `/roampilot/api/*` identically
+  // so either project or custom endpoint path works seamlessly.
+  const apiPath = rawPath.startsWith('/roampilot/api/')
+    ? rawPath.slice('/roampilot'.length)
+    : rawPath;
 
-  // CORS Headers
   const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, X-Channel-Id, X-Channel-Token',
   };
 
@@ -61,20 +138,31 @@ async function handleRequest(request, env, ctx) {
   }
 
   try {
-    if (path === '/api/push' && request.method === 'POST') {
+    if (apiPath === '/api/push' && request.method === 'POST') {
       return await handlePush(request, kv, corsHeaders, ctx);
     }
-    if (path === '/api/heartbeat' && request.method === 'POST') {
+    if (apiPath === '/api/heartbeat' && request.method === 'POST') {
       return await handleHeartbeat(request, kv, corsHeaders, ctx);
     }
-    if (path === '/api/poll' && request.method === 'GET') {
+    if (apiPath === '/api/poll' && request.method === 'GET') {
       return await handlePoll(request, url, kv, corsHeaders, ctx);
     }
-    if (path === '/api/stream' && request.method === 'GET') {
+    if (apiPath === '/api/stream' && request.method === 'GET') {
       return await handleStream(request, url, kv);
     }
-    if (path === '/api/health') {
-      return new Response(JSON.stringify({ status: 'ok', time: Date.now() }), {
+    if (apiPath === '/api/health' && (request.method === 'GET' || request.method === 'HEAD')) {
+      const isRoamPilotHealth = rawPath.startsWith('/roampilot/');
+      const appName = isRoamPilotHealth ? ROAMPILOT_APP_NAME : resolveRootAppName(env);
+      const body =
+        request.method === 'HEAD'
+          ? null
+          : JSON.stringify({
+              status: 'ok',
+              service: `${appName.toLowerCase()}-sms-tunnel`,
+              app: appName,
+              time: Date.now(),
+            });
+      return new Response(body, {
         headers: {
           'Content-Type': 'application/json',
           'Cache-Control': 'no-store',
@@ -83,15 +171,28 @@ async function handleRequest(request, env, ctx) {
       });
     }
 
-    // Default: Serve Web Dashboard
-    return new Response(renderDashboardHtml(), {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return new Response(JSON.stringify({ error: 'method_not_allowed' }), {
+        status: 405,
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'no-store',
+          ...corsHeaders,
+        },
+      });
+    }
+
+    // Serve V3 Multi-Theme Web Console (CSP allows Telegram Mini App framing only)
+    const portal = resolveSmsPortalTarget(url, env);
+    const htmlBody = request.method === 'HEAD' ? null : renderDashboardHtml(portal);
+    return new Response(htmlBody, {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'no-cache, no-store',
-        'X-Frame-Options': 'DENY',
         'X-Content-Type-Options': 'nosniff',
         'Referrer-Policy': 'no-referrer',
-        'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+        'Content-Security-Policy':
+          "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self' https://web.telegram.org https://*.telegram.org; base-uri 'none'",
       },
     });
   } catch (_) {
@@ -107,7 +208,7 @@ async function handleRequest(request, env, ctx) {
 }
 
 // -----------------------------------------------------------------------------
-// API Handlers
+// API Handlers (Zero kv.list Quota-Safe Architecture)
 // -----------------------------------------------------------------------------
 
 function constantTimeEqual(a, b) {
@@ -147,9 +248,10 @@ async function verifyAuth(kv, channelId, token, { allowCreate = true } = {}) {
   if (typeof kv.getWithMetadata === 'function') {
     const res = await kv.getWithMetadata(authKey);
     stored = res ? res.value : null;
-    refreshedAt = res && res.metadata && typeof res.metadata.refreshedAt === 'number'
-      ? res.metadata.refreshedAt
-      : 0;
+    refreshedAt =
+      res && res.metadata && typeof res.metadata.refreshedAt === 'number'
+        ? res.metadata.refreshedAt
+        : 0;
   } else {
     stored = await kv.get(authKey);
   }
@@ -252,14 +354,6 @@ async function writeFeedCaches(channelId, doc, ctx) {
   }
 }
 
-/**
- * Loads the single aggregated channel feed key (`feed:<channelId>`).
- *
- * Eliminates recurring `kv.list()` calls (Workers KV Free Tier allows only
- * 1,000 list operations/day vs 100,000 reads/day) and eliminates Not-Found
- * reads on separate `msgs:` / `hb:` keys. Legacy `m2:` / `msgs:` / `hb:` keys
- * are migrated once when `feed:<channelId>` does not exist yet.
- */
 async function loadChannelFeed(kv, channelId, ctx, { bypassCache = false } = {}) {
   const now = Date.now();
   if (!bypassCache) {
@@ -290,7 +384,6 @@ async function loadChannelFeed(kv, channelId, ctx, { bypassCache = false } = {})
     return { doc, source: 'KV' };
   }
 
-  // One-time transparent migration from legacy per-message keys (`m2:*`, `msgs:*`, `hb:*`)
   const byId = new Map();
   if (typeof kv.list === 'function') {
     const listed = await kv.list({
@@ -340,10 +433,8 @@ function enqueueChannelWrite(channelId, task) {
 
 async function persistChannelFeed(kv, channelId, doc, ctx) {
   const normalized = normalizeFeedDoc(doc, Date.now());
-  // Update memory & Edge Cache immediately so concurrent polls see the new SMS in 0ms.
   await writeFeedCaches(channelId, normalized, ctx);
 
-  // Respect Workers KV's 1 write/sec/key rate limit during multi-SMS bursts.
   const lastPut = channelLastKvPutAt.get(channelId) || 0;
   const elapsed = Date.now() - lastPut;
   if (elapsed < KV_MIN_WRITE_INTERVAL_MS) {
@@ -353,7 +444,6 @@ async function persistChannelFeed(kv, channelId, doc, ctx) {
   try {
     await kv.put(`feed:${channelId}`, payload, { expirationTtl: 86400 * 30 });
   } catch (_) {
-    // Retry once after 1.1s if another PoP wrote to the same key within 1s.
     await sleepMs(1100);
     await kv.put(`feed:${channelId}`, payload, { expirationTtl: 86400 * 30 });
   }
@@ -366,7 +456,6 @@ async function mutateChannelFeed(kv, channelId, ctx, mutator) {
   return enqueueChannelWrite(channelId, async () => {
     const memEntry = feedMemCache.get(channelId);
     const { doc: kvDoc } = await loadChannelFeed(kv, channelId, ctx, { bypassCache: true });
-    // Union in-memory items with KV items so same-second bursts never lose an item.
     const combinedItems = [
       ...(memEntry && memEntry.doc && Array.isArray(memEntry.doc.items) ? memEntry.doc.items : []),
       ...kvDoc.items,
@@ -413,17 +502,17 @@ async function handlePush(request, kv, corsHeaders, ctx) {
       headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders },
     });
   }
-  const rawId = typeof body.id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(body.id)
-    ? body.id
-    : null;
+  const rawId =
+    typeof body.id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(body.id) ? body.id : null;
   const id = rawId || `msg_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
   const item = {
-    id: id,
+    id,
     iv: body.iv,
     ciphertext: body.ciphertext,
-    timestamp: typeof body.timestamp === 'number' && Number.isFinite(body.timestamp)
-      ? body.timestamp
-      : Date.now(),
+    timestamp:
+      typeof body.timestamp === 'number' && Number.isFinite(body.timestamp)
+        ? body.timestamp
+        : Date.now(),
   };
 
   if (!isValidCipherField(item.iv, 128) || !isValidCipherField(item.ciphertext, 32768)) {
@@ -485,9 +574,10 @@ async function handleHeartbeat(request, kv, corsHeaders, ctx) {
   const hbData = {
     iv: payload.iv,
     ciphertext: payload.ciphertext,
-    timestamp: typeof payload.timestamp === 'number' && Number.isFinite(payload.timestamp)
-      ? payload.timestamp
-      : Date.now(),
+    timestamp:
+      typeof payload.timestamp === 'number' && Number.isFinite(payload.timestamp)
+        ? payload.timestamp
+        : Date.now(),
   };
 
   await mutateChannelFeed(kv, channelId, ctx, (doc) => ({
@@ -528,21 +618,17 @@ async function handlePoll(request, url, kv, corsHeaders, ctx) {
   }
 
   const { doc, source } = await loadChannelFeed(kv, channelId, ctx, { bypassCache: false });
-  const items = since > 0
-    ? doc.items.filter((msg) => msg && (msg.timestamp || 0) > since)
-    : doc.items;
+  const items =
+    since > 0 ? doc.items.filter((msg) => msg && (msg.timestamp || 0) > since) : doc.items;
 
-  return new Response(
-    JSON.stringify({ success: true, items, heartbeat: doc.heartbeat || null }),
-    {
-      headers: {
-        'Content-Type': 'application/json',
-        'Cache-Control': 'no-store',
-        'X-Feed-Cache': source,
-        ...corsHeaders,
-      },
+  return new Response(JSON.stringify({ success: true, items, heartbeat: doc.heartbeat || null }), {
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+      'X-Feed-Cache': source,
+      ...corsHeaders,
     },
-  );
+  });
 }
 
 async function handleStream(request, url, kv) {
@@ -562,8 +648,6 @@ async function handleStream(request, url, kv) {
     return new Response('unauthorized_channel', { status: 403 });
   }
 
-  // Keep SSE purely within this request's context (Cloudflare Workers forbids
-  // cross-request stream writes); live SMS sync runs via /api/poll.
   const encoder = new TextEncoder();
   let pingTimer = null;
   const readable = new ReadableStream({
@@ -580,7 +664,9 @@ async function handleStream(request, url, kv) {
       }, 25000);
       request.signal.addEventListener('abort', () => {
         if (pingTimer) clearInterval(pingTimer);
-        try { controller.close(); } catch (_) {}
+        try {
+          controller.close();
+        } catch (_) {}
       });
     },
     cancel() {
@@ -599,447 +685,1161 @@ async function handleStream(request, url, kv) {
 }
 
 // -----------------------------------------------------------------------------
-// Web Dashboard HTML & Client-Side E2EE Decryptor
+// V3 Pro Max Web Console HTML & Client-Side E2EE Decryptor
+// - 4 Signature Industrial Themes (Tactical, Bento Swiss, Spatial Aurora, Nomad)
+// - 100% Zero-Emoji 1.75px Vector SVG Iconography
+// - 3-3 Dimensional Split Keycap OTP Cabin + 10m Freshness Decay Bar
+// - Full Share-Link Auto-Split Key Modal + Persistent Inline role="alert" Guides
 // -----------------------------------------------------------------------------
 
-function renderDashboardHtml() {
+function renderDashboardHtml(portal = {}) {
+  const appName = portal.appName || ROAMPILOT_APP_NAME;
+  const safeAppName = escapeHtmlServer(appName);
+  const menuGuidePath = portal.menuGuidePath || '通信接码 → CF 加密隧道';
+  const siblingSwitchHtml =
+    portal.siblingLabel && portal.siblingPath
+      ? `<a id="btnSwitchPortal" class="btn-ctrl" style="text-decoration:none;" href="${escapeHtmlServer(portal.siblingPath)}" data-portal-path="${escapeHtmlServer(portal.siblingPath)}" title="切换至另一并行项目门户（自动保留当前通道与本地密钥）"><span>切换至 ${escapeHtmlServer(portal.siblingLabel)}</span></a>`
+      : '';
+  const faviconSvg = encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none"><rect x="3" y="5" width="26" height="22" rx="5" fill="#0F172A" stroke="#3B82F6" stroke-width="2"/><rect x="9" y="10" width="14" height="12" rx="2.5" stroke="#10B981" stroke-width="1.75"/><path d="M13 10v12M19 10v12M9 16h14" stroke="#10B981" stroke-width="1.5"/></svg>',
+  );
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="bento" data-mode="dark">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>eSIM-RoamPilot 实时接码看板</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚡</text></svg>">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>${safeAppName} 零知识接码中枢</title>
+  <link rel="icon" href="data:image/svg+xml,${faviconSvg}">
   <style>
     :root {
-      --bg: #0b0d13;
-      --card-bg: rgba(22, 27, 38, 0.88);
-      --card-border: rgba(56, 189, 248, 0.16);
-      --card-hover: rgba(56, 189, 248, 0.3);
-      --text-main: #f1f5f9;
-      --text-muted: #94a3b8;
-      --accent: #38bdf8;
-      --accent-glow: rgba(56, 189, 248, 0.35);
-      --emerald: #10b981;
-      --emerald-glow: rgba(16, 185, 129, 0.3);
-      --amber: #f59e0b;
-      --rose: #f43f5e;
-      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", Helvetica, Arial, sans-serif;
+      --font-sans: "Inter", "Outfit", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      --font-mono: "IBM Plex Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --radius-card: 20px;
+      --radius-sm: 12px;
+      --blur-amount: 0px;
+      --bg: #0B1120;
+      --bg-pattern: none;
+      --surface: #141D30;
+      --surface-elevated: #1A2640;
+      --surface-active: #172554;
+      --text-primary: #F8FAFC;
+      --text-secondary: #94A3B8;
+      --border: #25334D;
+      --border-active: #3B82F6;
+      --primary: #3B82F6;
+      --on-primary: #FFFFFF;
+      --secondary: #10B981;
+      --warning: #F59E0B;
+      --danger: #EF4444;
+      --keycap-bg: #0F172A;
+      --keycap-border: #334155;
+      --keycap-shadow: 0 3px 0 #020617, inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      --card-shadow: 0 10px 28px rgba(2, 6, 23, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.07);
     }
+
+    /* 02 · Bento Precision Swiss (Light) */
+    html[data-theme="bento"][data-mode="light"] {
+      --bg: #F4F6FA;
+      --surface: #FFFFFF;
+      --surface-elevated: #F8FAFC;
+      --surface-active: #EFF6FF;
+      --text-primary: #0F172A;
+      --text-secondary: #475569;
+      --border: #E2E8F0;
+      --border-active: #2563EB;
+      --primary: #2563EB;
+      --on-primary: #FFFFFF;
+      --secondary: #15803D;
+      --warning: #B45309;
+      --danger: #DC2626;
+      --keycap-bg: #F8FAFC;
+      --keycap-border: #CBD5E1;
+      --keycap-shadow: 0 3px 0 #CBD5E1, inset 0 1px 0 #FFFFFF;
+      --card-shadow: 0 2px 6px rgba(15, 23, 42, 0.04), 0 12px 28px rgba(15, 23, 42, 0.06);
+    }
+
+    /* 01 · Tactical Matrix OLED (Hardware Spectrum) */
+    html[data-theme="tactical"] {
+      --radius-card: 12px;
+      --radius-sm: 8px;
+      --bg: #030712;
+      --bg-pattern: radial-gradient(rgba(16, 185, 129, 0.16) 1px, transparent 1px);
+      --surface: #0B1220;
+      --surface-elevated: #111C2E;
+      --surface-active: #091E1A;
+      --text-primary: #F1F5F9;
+      --text-secondary: #94A3B8;
+      --border: #1E293B;
+      --border-active: #10B981;
+      --primary: #10B981;
+      --on-primary: #022C22;
+      --secondary: #06B6D4;
+      --warning: #F59E0B;
+      --danger: #EF4444;
+      --keycap-bg: #050B14;
+      --keycap-border: #1E3A34;
+      --keycap-shadow: 0 3px 0 #020617, 0 0 12px rgba(16, 185, 129, 0.14);
+      --card-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+    }
+    html[data-theme="tactical"][data-mode="light"] {
+      --bg: #F1F5F4;
+      --bg-pattern: radial-gradient(rgba(5, 150, 105, 0.18) 1px, transparent 1px);
+      --surface: #FFFFFF;
+      --surface-elevated: #F0FDF4;
+      --surface-active: #ECFDF5;
+      --text-primary: #0F172A;
+      --text-secondary: #334155;
+      --border: #CBD5E1;
+      --border-active: #059669;
+      --primary: #059669;
+      --on-primary: #FFFFFF;
+      --secondary: #0E7490;
+      --keycap-bg: #F0FDF4;
+      --keycap-border: #86EFAC;
+      --keycap-shadow: 0 3px 0 #BBF7D0;
+      --card-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+    }
+
+    /* 03 · Spatial Aurora Glass 2.0 */
+    html[data-theme="aurora"] {
+      --radius-card: 24px;
+      --radius-sm: 14px;
+      --blur-amount: 16px;
+      --bg: #060814;
+      --bg-pattern:
+        radial-gradient(circle at 12% 16%, rgba(56, 189, 248, 0.18) 0%, transparent 42%),
+        radial-gradient(circle at 86% 24%, rgba(168, 85, 247, 0.16) 0%, transparent 45%),
+        radial-gradient(circle at 50% 92%, rgba(16, 185, 129, 0.12) 0%, transparent 45%);
+      --surface: rgba(15, 23, 42, 0.78);
+      --surface-elevated: rgba(30, 41, 59, 0.84);
+      --surface-active: rgba(30, 41, 59, 0.90);
+      --text-primary: #F8FAFC;
+      --text-secondary: #CBD5E1;
+      --border: rgba(255, 255, 255, 0.16);
+      --border-active: #38BDF8;
+      --primary: #38BDF8;
+      --on-primary: #082F49;
+      --secondary: #C084FC;
+      --keycap-bg: rgba(8, 15, 32, 0.88);
+      --keycap-border: rgba(56, 189, 248, 0.38);
+      --keycap-shadow: 0 3px 0 rgba(2, 6, 23, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      --card-shadow: 0 14px 36px rgba(2, 6, 23, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+    }
+    html[data-theme="aurora"][data-mode="light"] {
+      --bg: #EEF2FF;
+      --bg-pattern:
+        radial-gradient(circle at 14% 16%, rgba(56, 189, 248, 0.22) 0%, transparent 42%),
+        radial-gradient(circle at 86% 22%, rgba(168, 85, 247, 0.18) 0%, transparent 44%);
+      --surface: rgba(255, 255, 255, 0.88);
+      --surface-elevated: rgba(248, 250, 252, 0.94);
+      --surface-active: rgba(240, 249, 255, 0.95);
+      --text-primary: #0F172A;
+      --text-secondary: #334155;
+      --border: rgba(15, 23, 42, 0.12);
+      --border-active: #0284C7;
+      --primary: #0284C7;
+      --on-primary: #FFFFFF;
+      --secondary: #7E22CE;
+      --keycap-bg: #FFFFFF;
+      --keycap-border: #BAE6FD;
+      --keycap-shadow: 0 3px 0 #BAE6FD;
+      --card-shadow: 0 8px 28px rgba(15, 23, 42, 0.08);
+    }
+
+    /* 04 · Nomad Passport Vault */
+    html[data-theme="nomad"] {
+      --radius-card: 18px;
+      --radius-sm: 10px;
+      --bg: #0B101B;
+      --surface: #151E30;
+      --surface-elevated: #1C263B;
+      --surface-active: #222E47;
+      --text-primary: #FAF8F5;
+      --text-secondary: #A8B3C7;
+      --border: #28354E;
+      --border-active: #F59E0B;
+      --primary: #F59E0B;
+      --on-primary: #1C1917;
+      --secondary: #38BDF8;
+      --keycap-bg: #0F1624;
+      --keycap-border: #4A3B22;
+      --keycap-shadow: 0 3px 0 #060911, inset 0 1px 0 rgba(245, 158, 11, 0.16);
+      --card-shadow: 0 10px 28px rgba(3, 7, 18, 0.48), inset 0 1px 0 rgba(245, 158, 11, 0.08);
+    }
+    html[data-theme="nomad"][data-mode="light"] {
+      --bg: #F6F3EC;
+      --surface: #FFFFFF;
+      --surface-elevated: #FAF7F0;
+      --surface-active: #FEF3C7;
+      --text-primary: #1C1917;
+      --text-secondary: #57534E;
+      --border: #E7E0D3;
+      --border-active: #B45309;
+      --primary: #B45309;
+      --on-primary: #FFFFFF;
+      --secondary: #0369A1;
+      --keycap-bg: #FFFBEB;
+      --keycap-border: #FCD34D;
+      --keycap-shadow: 0 3px 0 #FDE68A;
+      --card-shadow: 0 6px 20px rgba(28, 25, 23, 0.06);
+    }
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       background-color: var(--bg);
-      background-image:
-        radial-gradient(circle at 15% 15%, rgba(56, 189, 248, 0.08) 0%, transparent 40%),
-        radial-gradient(circle at 85% 85%, rgba(16, 185, 129, 0.06) 0%, transparent 40%);
-      color: var(--text-main);
+      background-image: var(--bg-pattern);
+      background-size: 20px 20px;
+      color: var(--text-primary);
       font-family: var(--font-sans);
-      min-height: 100vh;
+      font-size: 16px;
+      line-height: 1.55;
+      min-height: 100dvh;
       display: flex;
       flex-direction: column;
       align-items: center;
-      padding: 20px 16px 48px;
+      padding: max(16px, env(safe-area-inset-top)) 16px max(48px, env(safe-area-inset-bottom));
+      transition: background-color 0.2s ease, color 0.2s ease;
     }
-    .container { width: 100%; max-width: 760px; }
+    html[data-theme="aurora"] body { background-size: 100% 100%; background-attachment: fixed; }
 
-    /* Top Bar */
+    .tabular {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+    .svg-icon {
+      width: 18px;
+      height: 18px;
+      stroke: currentColor;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      fill: none;
+      flex-shrink: 0;
+    }
+    .svg-icon.sm { width: 15px; height: 15px; }
+    .svg-icon.lg { width: 22px; height: 22px; }
+
+    button, input {
+      font: inherit;
+      touch-action: manipulation;
+    }
+    button { cursor: pointer; }
+    :focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    .container { width: 100%; max-width: 820px; }
+
+    /* Surface Base & Theme Industrial Geometry */
+    .surface-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-card);
+      box-shadow: var(--card-shadow);
+      backdrop-filter: blur(var(--blur-amount));
+      -webkit-backdrop-filter: blur(var(--blur-amount));
+      position: relative;
+    }
+    body.is-scrolling .surface-card {
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+
+    /* Tactical corner reticles on OTP cards */
+    html[data-theme="tactical"] .sms-card.has-otp::before,
+    html[data-theme="tactical"] .sms-card.has-otp::after {
+      content: "";
+      position: absolute;
+      width: 10px;
+      height: 10px;
+      border-color: var(--primary);
+      border-style: solid;
+      pointer-events: none;
+    }
+    html[data-theme="tactical"] .sms-card.has-otp::before {
+      top: 6px; left: 6px; border-width: 2px 0 0 2px;
+    }
+    html[data-theme="tactical"] .sms-card.has-otp::after {
+      bottom: 6px; right: 6px; border-width: 0 2px 2px 0;
+    }
+
+    /* Bento SIM bevel corner on OTP cards */
+    html[data-theme="bento"] .sms-card.has-otp {
+      background-image: linear-gradient(225deg, rgba(59, 130, 246, 0.12) 0%, transparent 72px);
+    }
+
+    /* Nomad boarding-pass perforation notch */
+    html[data-theme="nomad"] .otp-cabin {
+      border-bottom: 1.5px dashed var(--border-active);
+      border-bottom-left-radius: 4px;
+      border-bottom-right-radius: 4px;
+    }
+
+    /* Header */
     .header {
+      padding: 16px 20px;
+      margin-bottom: 12px;
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 12px;
       flex-wrap: wrap;
-      padding: 16px 20px;
-      background: var(--card-bg);
-      backdrop-filter: blur(12px);
-      border: 1px solid var(--card-border);
-      border-radius: 16px;
-      margin-bottom: 14px;
-      box-shadow: 0 4px 24px rgba(0,0,0,0.4);
     }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.15rem; letter-spacing: -0.02em; }
-    .brand-icon {
-      width: 34px; height: 34px; border-radius: 10px;
-      background: linear-gradient(135deg, var(--accent), var(--emerald));
-      display: flex; align-items: center; justify-content: center;
-      color: #000; font-weight: 900; font-size: 1.2rem;
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
     }
-    .status-badge {
-      display: flex; align-items: center; gap: 6px; font-size: 0.82rem; font-weight: 600;
-      padding: 5px 11px; border-radius: 999px; background: rgba(16, 185, 129, 0.12);
-      border: 1px solid rgba(16, 185, 129, 0.32); color: var(--emerald);
-      transition: all 0.2s;
+    .euicc-chip-mark {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-active);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--primary);
     }
-    .status-badge.warn {
-      background: rgba(245, 158, 11, 0.12); border-color: rgba(245, 158, 11, 0.35); color: #fbbf24;
-    }
-    .status-badge.offline {
-      background: rgba(244, 63, 94, 0.12); border-color: rgba(244, 63, 94, 0.32); color: var(--rose);
-    }
-    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; flex-shrink: 0; }
+    .brand-title { font-weight: 700; font-size: 1.1rem; letter-spacing: -0.02em; }
+    .brand-sub { font-size: 0.76rem; color: var(--text-secondary); }
 
-    /* Meta strip */
-    .meta-bar {
-      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
-      margin-bottom: 14px; padding: 0 2px; font-size: 0.82rem; color: var(--text-muted);
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
     }
-    .chip {
-      background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
-      padding: 5px 10px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px;
-      cursor: pointer; transition: all 0.2s;
+    .theme-pills {
+      display: inline-flex;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 3px;
+      gap: 2px;
     }
-    .chip:hover { border-color: var(--accent); color: var(--text-main); }
-    .controls { display: flex; flex-wrap: wrap; gap: 6px; }
+    .theme-pill {
+      background: transparent;
+      border: none;
+      color: var(--text-secondary);
+      padding: 6px 11px;
+      min-height: 36px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      transition: background-color 0.16s ease, color 0.16s ease;
+    }
+    .theme-pill[aria-pressed="true"] {
+      background: var(--primary);
+      color: var(--on-primary);
+    }
+    .icon-btn {
+      min-width: 44px;
+      min-height: 44px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text-primary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 10px;
+      gap: 6px;
+      transition: border-color 0.16s ease, background-color 0.16s ease;
+    }
+    .icon-btn:hover { border-color: var(--primary); }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      min-height: 38px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.38);
+      color: var(--secondary);
+    }
+    html[data-mode="light"] .status-badge { color: #047857; background: #ECFDF5; border-color: #6EE7B7; }
+    .status-badge.warn {
+      background: rgba(245, 158, 11, 0.14);
+      border-color: rgba(245, 158, 11, 0.42);
+      color: var(--warning);
+    }
+    html[data-mode="light"] .status-badge.warn { color: #92400E; background: #FFFBEB; border-color: #FCD34D; }
+    .status-badge.offline {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.42);
+      color: var(--danger);
+    }
+    html[data-mode="light"] .status-badge.offline { color: #B91C1C; background: #FEF2F2; border-color: #FCA5A5; }
+    .status-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: currentColor;
+      flex-shrink: 0;
+    }
+
+    /* Action & Channel Strip */
+    .control-strip {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .channel-btn {
+      min-height: 44px;
+      padding: 8px 14px;
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-primary);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.83rem;
+      transition: border-color 0.16s ease;
+    }
+    .channel-btn:hover { border-color: var(--primary); }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; }
     .btn-ctrl {
-      background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.12);
-      color: var(--text-muted); padding: 5px 10px; border-radius: 8px;
-      cursor: pointer; font-size: 0.79rem; display: inline-flex; align-items: center; gap: 4px;
-      transition: all 0.2s;
+      min-height: 44px;
+      padding: 8px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      font-size: 0.81rem;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease;
     }
-    .btn-ctrl:hover, .btn-ctrl.active { border-color: var(--accent); color: var(--accent); background: rgba(56, 189, 248, 0.08); }
-    .btn-ctrl.spinning .spin-icon { display: inline-block; animation: spin 0.7s linear infinite; }
+    .btn-ctrl:hover, .btn-ctrl[aria-pressed="true"] {
+      border-color: var(--primary);
+      color: var(--primary);
+      background: var(--surface-elevated);
+    }
+    .btn-ctrl.spinning .spin-icon { animation: spin 0.75s linear infinite; }
     @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 
-    /* Security banner */
-    .sec-banner {
-      background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25);
-      border-radius: 12px; padding: 10px 14px; margin-bottom: 14px; font-size: 0.82rem;
-      display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #a7f3d0;
+    /* Persistent Security & Guide Banners (Zero blocking dialogs) */
+    .guide-banner {
+      border-radius: var(--radius-sm);
+      padding: 12px 16px;
+      margin-bottom: 12px;
+      font-size: 0.84rem;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      background: rgba(16, 185, 129, 0.10);
+      color: var(--text-primary);
     }
-    .sec-banner.warn {
-      background: rgba(245, 158, 11, 0.08); border-color: rgba(245, 158, 11, 0.3); color: #fde68a;
+    .guide-banner.warn {
+      border-color: rgba(245, 158, 11, 0.45);
+      background: rgba(245, 158, 11, 0.12);
     }
-    .btn-link { background: none; border: none; color: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; flex-shrink: 0; }
+    .guide-banner.error {
+      border-color: rgba(239, 68, 68, 0.48);
+      background: rgba(239, 68, 68, 0.12);
+    }
+    .guide-lead { display: flex; align-items: flex-start; gap: 10px; }
+    .guide-action {
+      background: transparent;
+      border: 1px solid currentColor;
+      color: var(--primary);
+      font-weight: 700;
+      font-size: 0.8rem;
+      padding: 6px 12px;
+      min-height: 36px;
+      border-radius: 8px;
+      flex-shrink: 0;
+    }
 
     /* Search & Filter Toolbar */
     .toolbar {
-      background: var(--card-bg);
-      border: 1px solid var(--card-border);
-      border-radius: 14px;
-      padding: 12px 14px;
+      padding: 14px 16px;
       margin-bottom: 16px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 12px;
     }
-    .search-row { display: flex; gap: 8px; align-items: center; }
-    .search-wrap { position: relative; flex: 1; }
+    .search-wrap { position: relative; width: 100%; }
+    .search-icon {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-secondary);
+      pointer-events: none;
+    }
     .search-input {
       width: 100%;
-      padding: 8px 32px 8px 34px;
-      background: rgba(11, 13, 19, 0.8);
-      border: 1px solid rgba(255,255,255,0.12);
-      border-radius: 10px;
-      color: var(--text-main);
-      font-size: 0.85rem;
-      outline: none;
-      transition: border-color 0.2s;
+      min-height: 44px;
+      padding: 10px 42px 10px 40px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text-primary);
+      font-size: 1rem;
+      transition: border-color 0.16s ease;
     }
-    .search-input:focus { border-color: var(--accent); }
-    .search-input::placeholder { color: #64748b; }
-    .search-icon {
-      position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
-      font-size: 0.85rem; color: var(--text-muted); pointer-events: none;
-    }
+    .search-input::placeholder { color: var(--text-secondary); opacity: 0.85; }
+    .search-input:focus { outline: none; border-color: var(--primary); }
     .search-clear {
-      position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
-      background: transparent; border: none; color: var(--text-muted);
-      cursor: pointer; font-size: 0.9rem; padding: 2px 6px; display: none;
+      position: absolute;
+      right: 4px;
+      top: 50%;
+      transform: translateY(-50%);
+      min-width: 38px;
+      min-height: 38px;
+      background: transparent;
+      border: none;
+      color: var(--text-secondary);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      border-radius: 8px;
     }
-    .search-clear.show { display: inline-block; }
-    .search-clear:hover { color: #fff; }
+    .search-clear.show { display: inline-flex; }
+
     .filter-row {
-      display: flex; align-items: center; justify-content: space-between;
-      flex-wrap: wrap; gap: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
     }
-    .filter-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .filter-chips { display: flex; flex-wrap: wrap; gap: 8px; }
     .filter-chip {
-      background: rgba(255,255,255,0.04);
-      border: 1px solid rgba(255,255,255,0.1);
-      color: var(--text-muted);
-      padding: 4px 10px;
+      min-height: 38px;
+      padding: 6px 13px;
       border-radius: 999px;
-      font-size: 0.77rem;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-    .filter-chip:hover { border-color: var(--accent); color: var(--text-main); }
-    .filter-chip.active {
-      background: rgba(56, 189, 248, 0.16);
-      border-color: var(--accent);
-      color: var(--accent);
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text-secondary);
+      font-size: 0.8rem;
       font-weight: 600;
+      transition: all 0.16s ease;
+    }
+    .filter-chip:hover { border-color: var(--primary); color: var(--text-primary); }
+    .filter-chip.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: var(--on-primary);
     }
     .toolbar-meta {
-      font-size: 0.76rem; color: var(--text-muted);
-      display: flex; align-items: center; gap: 8px;
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 10px;
     }
 
-    /* SMS Card */
+    /* SMS Cards & 3-3 Split Keycap OTP Cabin */
     .sms-list { display: flex; flex-direction: column; gap: 14px; }
-    .card {
-      background: var(--card-bg);
-      border: 1px solid var(--card-border);
-      border-radius: 16px;
+    .sms-card {
       padding: 18px 20px;
-      backdrop-filter: blur(12px);
-      box-shadow: 0 4px 20px rgba(0,0,0,0.3);
-      position: relative;
-      transition: transform 0.2s, border-color 0.2s;
-      animation: fadeIn 0.25s ease-out;
+      transition: border-color 0.18s ease;
+      animation: cardEnter 0.22s ease-out;
     }
-    .card:hover { border-color: var(--card-hover); }
-    @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(-6px); }
+    .sms-card:hover { border-color: var(--border-active); }
+    @keyframes cardEnter {
+      from { opacity: 0; transform: translateY(-4px); }
       to { opacity: 1; transform: translateY(0); }
     }
     .card-head {
-      display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
       margin-bottom: 12px;
     }
     .sender-group { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-    .sender { font-size: 1.02rem; font-weight: 700; color: #fff; }
+    .iso-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 30px;
+      height: 22px;
+      padding: 0 6px;
+      border-radius: 6px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      background: var(--surface-active);
+      border: 1px solid var(--border-active);
+      color: var(--primary);
+    }
+    .sender { font-size: 1rem; font-weight: 700; color: var(--text-primary); }
     .slot-tag {
-      font-size: 0.72rem; padding: 2px 7px; border-radius: 5px;
-      background: rgba(56, 189, 248, 0.14); color: var(--accent); border: 1px solid rgba(56, 189, 248, 0.3);
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--surface-elevated);
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
     }
     .card-head-right { display: flex; align-items: center; gap: 8px; }
-    .time { font-size: 0.78rem; color: var(--text-muted); }
+    .time { font-size: 0.8rem; color: var(--text-secondary); }
     .btn-copy-body {
-      background: rgba(255,255,255,0.04);
-      border: 1px solid rgba(255,255,255,0.12);
-      color: var(--text-muted);
-      padding: 3px 8px;
-      border-radius: 6px;
-      font-size: 0.74rem;
-      cursor: pointer;
-      transition: all 0.2s;
+      min-height: 38px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      font-size: 0.78rem;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
     }
-    .btn-copy-body:hover { border-color: var(--accent); color: var(--accent); }
-    .btn-copy-body.copied { border-color: var(--emerald); color: var(--emerald); }
+    .btn-copy-body:hover { border-color: var(--primary); color: var(--primary); }
+    .btn-copy-body.copied { border-color: var(--secondary); color: var(--secondary); }
 
-    /* Big OTP Highlight Box */
-    .otp-box {
-      background: rgba(15, 23, 42, 0.78);
-      border: 1px dashed rgba(56, 189, 248, 0.42);
-      border-radius: 12px;
-      padding: 13px 16px;
+    /* 3-3 Split Keycaps + 10-Min Freshness Decay Bar */
+    .otp-cabin {
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 14px 16px 12px;
       margin-bottom: 12px;
+    }
+    .otp-top {
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 12px;
+      flex-wrap: wrap;
     }
-    .otp-code {
-      font-family: var(--font-mono);
-      font-size: 1.8rem;
-      font-weight: 800;
-      letter-spacing: 0.16em;
-      color: #38bdf8;
-      text-shadow: 0 0 16px var(--accent-glow);
-      user-select: all;
-    }
-    .btn-copy {
-      background: linear-gradient(135deg, #0284c7, #0ea5e9);
-      color: #fff;
-      border: none;
-      padding: 8px 16px;
-      border-radius: 8px;
-      font-weight: 700;
-      font-size: 0.86rem;
-      cursor: pointer;
+    .keycap-row {
       display: inline-flex;
       align-items: center;
+      flex-wrap: wrap;
       gap: 6px;
-      flex-shrink: 0;
-      box-shadow: 0 2px 10px rgba(14, 165, 233, 0.3);
-      transition: all 0.2s;
+      user-select: all;
     }
-    .btn-copy:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(14, 165, 233, 0.5); }
-    .btn-copy.copied {
-      background: linear-gradient(135deg, #059669, #10b981);
-      box-shadow: 0 2px 10px rgba(16, 185, 129, 0.4);
+    .keycap {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 38px;
+      height: 44px;
+      border-radius: 9px;
+      background: var(--keycap-bg);
+      border: 1px solid var(--keycap-border);
+      box-shadow: var(--keycap-shadow);
+      color: var(--primary);
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 1.38rem;
+      font-weight: 800;
     }
+    .keycap-sep {
+      color: var(--text-secondary);
+      font-weight: 800;
+      padding: 0 3px;
+      user-select: none;
+    }
+    .btn-copy-otp {
+      min-height: 44px;
+      padding: 10px 18px;
+      border-radius: 10px;
+      border: none;
+      background: var(--primary);
+      color: var(--on-primary);
+      font-weight: 700;
+      font-size: 0.88rem;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition: opacity 0.16s ease;
+    }
+    .btn-copy-otp:hover { opacity: 0.92; }
+    .btn-copy-otp.copied { background: var(--secondary); color: #FFFFFF; }
+
+    .freshness-wrap {
+      margin-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .freshness-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.74rem;
+      color: var(--text-secondary);
+    }
+    .freshness-track {
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.18);
+      overflow: hidden;
+    }
+    .freshness-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--secondary);
+      transition: width 0.5s linear, background-color 0.3s ease;
+    }
+    .freshness-fill.aging { background: var(--warning); }
+    .freshness-fill.expired { background: #64748B; }
 
     .sms-body {
-      color: #cbd5e1;
-      font-size: 0.92rem;
-      line-height: 1.6;
-      word-break: break-word;
+      color: var(--text-primary);
+      font-size: 0.93rem;
+      line-height: 1.62;
+      overflow-wrap: anywhere;
       white-space: pre-wrap;
-      background: rgba(0,0,0,0.2);
-      padding: 10px 12px;
-      border-radius: 8px;
-      border-left: 3px solid rgba(56, 189, 248, 0.4);
+      background: rgba(15, 23, 42, 0.14);
+      padding: 11px 13px;
+      border-radius: 10px;
+      border-left: 3px solid var(--primary);
     }
+    html[data-mode="light"] .sms-body { background: rgba(15, 23, 42, 0.04); }
     .highlight-otp {
-      background: rgba(56, 189, 248, 0.25);
-      color: #38bdf8;
+      background: rgba(59, 130, 246, 0.20);
+      color: var(--primary);
+      font-family: var(--font-mono);
       font-weight: 700;
-      padding: 1px 4px;
+      padding: 1px 5px;
       border-radius: 4px;
     }
 
-    /* Empty state */
+    /* Empty State */
     .empty-state {
       text-align: center;
-      padding: 56px 20px;
-      color: var(--text-muted);
+      padding: 54px 20px;
+      color: var(--text-secondary);
     }
-    .pulse-ring {
-      width: 56px; height: 56px; border-radius: 50%;
-      border: 2px solid var(--accent); margin: 0 auto 16px;
-      animation: pulse 2s infinite cubic-bezier(0.4, 0, 0.6, 1);
-      display: flex; align-items: center; justify-content: center;
-      color: var(--accent); font-size: 1.5rem;
+    .radar-ring {
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      border: 2px solid var(--primary);
+      margin: 0 auto 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--primary);
+      animation: radarPulse 2.4s infinite ease-in-out;
     }
-    @keyframes pulse {
-      0%, 100% { transform: scale(1); opacity: 0.6; }
-      50% { transform: scale(1.15); opacity: 1; }
+    @keyframes radarPulse {
+      0%, 100% { transform: scale(1); opacity: 0.72; }
+      50% { transform: scale(1.08); opacity: 1; }
     }
 
     .footer-hints {
       margin-top: 22px;
       text-align: center;
-      font-size: 0.74rem;
-      color: #64748b;
+      font-size: 0.76rem;
+      color: var(--text-secondary);
+    }
+    .footer-hints code {
+      font-family: var(--font-mono);
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: var(--surface);
+      border: 1px solid var(--border);
     }
 
     /* Modal */
     .modal-backdrop {
-      position: fixed; inset: 0; background: rgba(0,0,0,0.7);
-      backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center;
-      padding: 16px; z-index: 100;
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.72);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 100;
     }
     .modal-backdrop.show { display: flex; }
     .modal {
-      background: #181d28; border: 1px solid var(--card-border); border-radius: 18px;
-      max-width: 480px; width: 100%; padding: 24px; box-shadow: 0 10px 40px rgba(0,0,0,0.6);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-card);
+      max-width: 500px;
+      width: 100%;
+      padding: 24px;
+      box-shadow: 0 20px 48px rgba(0, 0, 0, 0.55);
     }
-    .modal h3 { margin-bottom: 12px; font-size: 1.15rem; color: #fff; }
-    .modal p { font-size: 0.88rem; color: var(--text-muted); line-height: 1.5; margin-bottom: 16px; }
-    .input-group { margin-bottom: 16px; }
-    .input-group label { display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 6px; font-weight: 600; }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .modal h2 { font-size: 1.12rem; color: var(--text-primary); }
+    .modal-desc { font-size: 0.86rem; color: var(--text-secondary); margin-bottom: 16px; }
+    .input-group { margin-bottom: 14px; }
+    .input-group label {
+      display: block;
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+      font-weight: 600;
+    }
+    .secret-field-wrap { position: relative; }
     .input-control {
-      width: 100%; padding: 10px 12px; background: #0c0e14; border: 1px solid rgba(255,255,255,0.15);
-      border-radius: 8px; color: #fff; font-family: var(--font-mono); font-size: 0.88rem;
+      width: 100%;
+      min-height: 46px;
+      padding: 10px 44px 10px 12px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 0.92rem;
     }
-    .input-control:focus { outline: none; border-color: var(--accent); }
-    .modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
-    .btn-secondary { background: rgba(255,255,255,0.08); color: #cbd5e1; border: none; padding: 8px 14px; border-radius: 8px; cursor: pointer; }
-    .btn-primary { background: var(--accent); color: #000; font-weight: 700; border: none; padding: 8px 18px; border-radius: 8px; cursor: pointer; }
+    .input-control:focus { outline: none; border-color: var(--primary); }
+    .input-control[aria-invalid="true"] { border-color: var(--danger); }
+    .eye-toggle {
+      position: absolute;
+      right: 4px;
+      top: 50%;
+      transform: translateY(-50%);
+      min-width: 38px;
+      min-height: 38px;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 8px;
+    }
+    .inline-alert {
+      display: none;
+      margin-top: 8px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      background: rgba(239, 68, 68, 0.12);
+      color: var(--text-primary);
+    }
+    .inline-alert.ok {
+      border-color: rgba(16, 185, 129, 0.45);
+      background: rgba(16, 185, 129, 0.12);
+    }
+    .inline-alert.show { display: block; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+    .btn-secondary {
+      min-height: 44px;
+      padding: 8px 16px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+    .btn-primary {
+      min-height: 44px;
+      padding: 8px 20px;
+      border-radius: 10px;
+      border: none;
+      background: var(--primary);
+      color: var(--on-primary);
+      font-weight: 700;
+    }
 
-    /* Toast */
+    /* Non-critical confirmation toast */
     .toast {
-      position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(100px);
-      background: #10b981; color: #000; font-weight: 700; padding: 10px 20px; border-radius: 999px;
-      box-shadow: 0 4px 20px var(--emerald-glow); opacity: 0; transition: all 0.3s cubic-bezier(0.18, 0.89, 0.32, 1.28);
-      z-index: 999; pointer-events: none;
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(96px);
+      background: var(--secondary);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 0.86rem;
+      padding: 10px 20px;
+      border-radius: 999px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      opacity: 0;
+      transition: transform 0.24s ease, opacity 0.24s ease;
+      z-index: 999;
+      pointer-events: none;
     }
     .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+
+    @media (max-width: 600px) {
+      .header { padding: 14px; }
+      .sms-card { padding: 15px; }
+      .keycap { width: 34px; height: 40px; font-size: 1.2rem; }
+      .btn-ctrl span.lbl { display: none; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+      .surface-card {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+      }
+    }
   </style>
 </head>
 <body>
+  <!-- Inline SVG Sprite Definitions (1.75px stroke, zero external requests) -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+    <symbol id="ic-chip" viewBox="0 0 24 24">
+      <rect x="3" y="5" width="18" height="14" rx="3"/>
+      <rect x="7.5" y="8.5" width="9" height="7" rx="1.5"/>
+      <path d="M10.5 8.5v7M13.5 8.5v7M7.5 12h9"/>
+    </symbol>
+    <symbol id="ic-link" viewBox="0 0 24 24">
+      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+    </symbol>
+    <symbol id="ic-refresh" viewBox="0 0 24 24">
+      <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+      <path d="M21 3v6h-6"/>
+    </symbol>
+    <symbol id="ic-bolt" viewBox="0 0 24 24">
+      <path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>
+    </symbol>
+    <symbol id="ic-volume" viewBox="0 0 24 24">
+      <path d="M11 5 6 9H2v6h4l5 4V5z"/>
+      <path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/>
+    </symbol>
+    <symbol id="ic-mute" viewBox="0 0 24 24">
+      <path d="M11 5 6 9H2v6h4l5 4V5z"/>
+      <path d="m22 9-6 6M16 9l6 6"/>
+    </symbol>
+    <symbol id="ic-bell" viewBox="0 0 24 24">
+      <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>
+      <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
+    </symbol>
+    <symbol id="ic-eraser" viewBox="0 0 24 24">
+      <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/>
+      <path d="M22 21H7M5 11l9 9"/>
+    </symbol>
+    <symbol id="ic-key" viewBox="0 0 24 24">
+      <circle cx="7.5" cy="15.5" r="4.5"/>
+      <path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/>
+    </symbol>
+    <symbol id="ic-shield" viewBox="0 0 24 24">
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+      <path d="m9 12 2 2 4-4"/>
+    </symbol>
+    <symbol id="ic-alert" viewBox="0 0 24 24">
+      <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/>
+      <path d="M12 9v4M12 17h.01"/>
+    </symbol>
+    <symbol id="ic-search" viewBox="0 0 24 24">
+      <circle cx="11" cy="11" r="7"/>
+      <path d="m21 21-4.35-4.35"/>
+    </symbol>
+    <symbol id="ic-close" viewBox="0 0 24 24">
+      <path d="M18 6 6 18M6 6l12 12"/>
+    </symbol>
+    <symbol id="ic-copy" viewBox="0 0 24 24">
+      <rect x="9" y="9" width="13" height="13" rx="2"/>
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+    </symbol>
+    <symbol id="ic-check" viewBox="0 0 24 24">
+      <path d="M20 6 9 17l-5-5"/>
+    </symbol>
+    <symbol id="ic-radar" viewBox="0 0 24 24">
+      <path d="M19.07 4.93A10 10 0 0 0 6.99 3.34M4 6h.01M2.29 9.62A10 10 0 1 0 21.31 8.35"/>
+      <path d="M16.24 7.76A6 6 0 1 0 8.23 16.67M12 18h.01M17.99 11.66A6 6 0 0 1 15.77 16.67"/>
+      <circle cx="12" cy="12" r="2"/>
+      <path d="m13.41 10.59 5.66-5.66"/>
+    </symbol>
+    <symbol id="ic-sun" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="4"/>
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+    </symbol>
+    <symbol id="ic-moon" viewBox="0 0 24 24">
+      <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+    </symbol>
+    <symbol id="ic-eye" viewBox="0 0 24 24">
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
+      <circle cx="12" cy="12" r="3"/>
+    </symbol>
+  </svg>
+
   <div class="container">
-    <!-- Header -->
-    <header class="header">
+    <!-- Top Header -->
+    <header class="header surface-card">
       <div class="brand">
-        <div class="brand-icon">⚡</div>
-        <span>eSIM-RoamPilot</span>
+        <div class="euicc-chip-mark" aria-hidden="true">
+          <svg class="svg-icon lg"><use href="#ic-chip"></use></svg>
+        </div>
+        <div>
+          <div class="brand-title">${safeAppName}</div>
+          <div class="brand-sub">AES-256-GCM 零知识接码中枢</div>
+        </div>
       </div>
-      <div id="deviceStatus" class="status-badge warn" title="通道实时连接状态">
-        <span class="status-dot"></span>
-        <span id="deviceStatusText">正在连接...</span>
+
+      <div class="header-right">
+        ${siblingSwitchHtml}
+        <div class="theme-pills" role="group" aria-label="视觉主题切换">
+          <button type="button" class="theme-pill" data-set-theme="tactical" aria-pressed="false">战术</button>
+          <button type="button" class="theme-pill" data-set-theme="bento" aria-pressed="true">精工</button>
+          <button type="button" class="theme-pill" data-set-theme="aurora" aria-pressed="false">极光</button>
+          <button type="button" class="theme-pill" data-set-theme="nomad" aria-pressed="false">护照</button>
+        </div>
+        <button type="button" id="btnModeToggle" class="icon-btn" aria-label="切换明暗外观模式" title="切换明暗模式">
+          <svg class="svg-icon" id="modeIcon"><use href="#ic-sun"></use></svg>
+        </button>
+        <div id="deviceStatus" class="status-badge warn" role="status" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="deviceStatusText" class="tabular">正在连接...</span>
+        </div>
       </div>
     </header>
 
-    <!-- Meta / Controls Bar -->
-    <div class="meta-bar">
-      <div class="chip" id="channelChip" title="点击复制完整专属接码链接">
-        <span>🔗 通道:</span>
-        <strong id="channelName">未配置</strong>
-      </div>
+    <!-- Channel & Quick Controls -->
+    <div class="control-strip">
+      <button type="button" class="channel-btn" id="channelChip" title="点击复制带解密密钥的完整专属链接">
+        <svg class="svg-icon sm" aria-hidden="true"><use href="#ic-link"></use></svg>
+        <span>通道:</span>
+        <strong id="channelName" class="tabular">未配置</strong>
+      </button>
       <div class="controls">
-        <button id="btnRefresh" class="btn-ctrl" title="立即刷新 (快捷键 R)"><span class="spin-icon">🔄</span> 刷新</button>
-        <button id="btnAutoCopy" class="btn-ctrl" title="新验证码到达时自动复制到剪贴板">⚡ 自动复制</button>
-        <button id="btnSound" class="btn-ctrl active" title="新短信提示音">🔊 声音</button>
-        <button id="btnNotify" class="btn-ctrl" title="浏览器桌面通知">🔔 桌面提醒</button>
-        <button id="btnClearView" class="btn-ctrl" title="仅清空当前界面视图（不删云端记录）">🧹 清屏</button>
-        <button id="btnKey" class="btn-ctrl" title="配置解密密钥">🔑 密钥</button>
+        <button type="button" id="btnRefresh" class="btn-ctrl" title="立即同步最新短信 (快捷键 R)">
+          <svg class="svg-icon sm spin-icon" aria-hidden="true"><use href="#ic-refresh"></use></svg>
+          <span class="lbl">刷新</span>
+        </button>
+        <button type="button" id="btnAutoCopy" class="btn-ctrl" aria-pressed="false" title="新验证码到达时自动写入剪贴板">
+          <svg class="svg-icon sm" aria-hidden="true"><use href="#ic-bolt"></use></svg>
+          <span class="lbl">自动复制</span>
+        </button>
+        <button type="button" id="btnSound" class="btn-ctrl" aria-pressed="true" title="新短信合成提示音">
+          <svg class="svg-icon sm" id="soundIcon" aria-hidden="true"><use href="#ic-volume"></use></svg>
+          <span class="lbl" id="soundLabel">声音</span>
+        </button>
+        <button type="button" id="btnNotify" class="btn-ctrl" aria-pressed="false" title="浏览器系统桌面通知">
+          <svg class="svg-icon sm" aria-hidden="true"><use href="#ic-bell"></use></svg>
+          <span class="lbl">桌面提醒</span>
+        </button>
+        <button type="button" id="btnClearView" class="btn-ctrl" title="仅隐藏当前已显短信（不删除云端密文）">
+          <svg class="svg-icon sm" aria-hidden="true"><use href="#ic-eraser"></use></svg>
+          <span class="lbl">清屏</span>
+        </button>
+        <button type="button" id="btnKey" class="btn-ctrl" title="配置通道 ID 与解密密钥">
+          <svg class="svg-icon sm" aria-hidden="true"><use href="#ic-key"></use></svg>
+          <span class="lbl">密钥</span>
+        </button>
       </div>
     </div>
 
-    <!-- Security Banner -->
-    <div id="secBanner" class="sec-banner">
-      <div style="display:flex;align-items:center;gap:6px;">
-        <span>🔒</span>
-        <span id="secBannerText">端到端零知识解密已激活 (AES-256-GCM)</span>
+    <!-- Persistent Security / Onboarding / Error Alert Banner -->
+    <div id="secBanner" class="guide-banner" role="status" aria-live="polite">
+      <div class="guide-lead">
+        <svg class="svg-icon" id="secBannerIcon" aria-hidden="true"><use href="#ic-shield"></use></svg>
+        <span id="secBannerText">端到端零知识解密已激活 (AES-256-GCM · 密钥仅驻留本地浏览器)</span>
       </div>
-      <button class="btn-link" id="btnChangeKey">更换</button>
+      <button type="button" class="guide-action" id="btnChangeKey">配置密钥</button>
+    </div>
+
+    <div id="pageAlert" class="guide-banner warn" role="alert" style="display:none;">
+      <div class="guide-lead">
+        <svg class="svg-icon" aria-hidden="true"><use href="#ic-alert"></use></svg>
+        <span id="pageAlertText"></span>
+      </div>
+      <button type="button" class="guide-action" id="btnDismissAlert">知道了</button>
     </div>
 
     <!-- Search & Filter Toolbar -->
-    <section class="toolbar" aria-label="搜索与筛选">
-      <div class="search-row">
-        <div class="search-wrap">
-          <span class="search-icon">🔍</span>
-          <input type="text" id="searchInput" class="search-input" placeholder="搜索号码、验证码、运营商或短信内容... (按 / 聚焦)" autocomplete="off">
-          <button type="button" id="btnSearchClear" class="search-clear" title="清除搜索">✕</button>
-        </div>
+    <section class="toolbar surface-card" aria-label="短信搜索与卡槽筛选">
+      <div class="search-wrap">
+        <svg class="svg-icon search-icon" aria-hidden="true"><use href="#ic-search"></use></svg>
+        <input type="search" id="searchInput" class="search-input" aria-label="搜索号码、验证码、运营商或短信正文" placeholder="搜索号码、验证码、运营商或短信内容... (按 / 聚焦)" autocomplete="off">
+        <button type="button" id="btnSearchClear" class="search-clear" aria-label="清除搜索词" title="清除搜索">
+          <svg class="svg-icon sm" aria-hidden="true"><use href="#ic-close"></use></svg>
+        </button>
       </div>
       <div class="filter-row">
-        <div class="filter-chips" id="filterChips"></div>
+        <div class="filter-chips" id="filterChips" role="group" aria-label="短信分类筛选"></div>
         <div class="toolbar-meta">
-          <span id="msgCountMeta">共 0 条</span>
-          <button type="button" class="btn-link" id="btnRestoreView" style="display:none;color:var(--accent);font-size:0.76rem;">恢复全部</button>
+          <span id="msgCountMeta" class="tabular">共 0 条</span>
+          <button type="button" class="guide-action" id="btnRestoreView" style="display:none;">恢复全部</button>
         </div>
       </div>
     </section>
 
-    <!-- Live SMS Cards -->
+    <!-- Live SMS Stream -->
     <main class="sms-list" id="smsContainer">
-      <div class="empty-state" id="emptyState">
-        <div class="pulse-ring">📡</div>
-        <p><strong id="emptyTitle">等待新短信送达...</strong></p>
-        <p id="emptyDesc" style="font-size:0.82rem;margin-top:6px;">当手机收到新短信或来电时，将通过加密隧道自动推送并在此实时解密</p>
+      <div class="empty-state surface-card" id="emptyState">
+        <div class="radar-ring" aria-hidden="true">
+          <svg class="svg-icon lg"><use href="#ic-radar"></use></svg>
+        </div>
+        <p><strong id="emptyTitle">等待加密短信送达...</strong></p>
+        <p id="emptyDesc" style="font-size:0.84rem;margin-top:6px;">手机收到短信或来电提醒后，将经零知识加密通道实时推送并在本页本地解密</p>
       </div>
     </main>
 
-    <div class="footer-hints">
-      快捷键：<code>/</code> 搜索 · <code>R</code> 刷新 · <code>Esc</code> 清除/关闭 · 端到端加密，密钥仅保存在本地浏览器
-    </div>
+    <footer class="footer-hints">
+      快捷键：<code>/</code> 搜索 · <code>R</code> 立即同步 · <code>Esc</code> 清除/关闭 · 零知识架构，密钥永不离开本地设备
+    </footer>
   </div>
 
-  <!-- Key Setup Modal -->
-  <div class="modal-backdrop" id="keyModal">
+  <!-- Key & Full Share Link Modal -->
+  <div class="modal-backdrop" id="keyModal" role="dialog" aria-modal="true" aria-labelledby="keyModalTitle">
     <div class="modal">
-      <h3>🔑 配置隧道解密密钥</h3>
-      <p>
-        根据零知识架构，CF Worker 云端只存储不可读的密文。请从 App 中复制并输入本通道的解密密钥（支持 64 位 Hex 或 Base64）：
-      </p>
-      <div class="input-group">
-        <label for="inputKey">Channel Secret (AES-256 密钥)</label>
-        <input type="password" id="inputKey" class="input-control" placeholder="如: 7f8a9b... 或 Base64" autocomplete="off">
+      <div class="modal-head">
+        <svg class="svg-icon lg" style="color:var(--primary)" aria-hidden="true"><use href="#ic-key"></use></svg>
+        <h2 id="keyModalTitle">配置加密接码通道与密钥</h2>
       </div>
-      <p style="font-size:0.75rem;color:#64748b;">
-        * 该密钥仅保留在您当前浏览器的内存/Hash中，绝对不会发送到 Cloudflare 服务器。
+      <p class="modal-desc">
+        支持<strong>直接粘贴 App 复制的整条分享链接</strong>（含 <code>?channel=...#key=...</code>），系统将自动拆解通道 ID 与 256-bit 解密密钥。
       </p>
+
+      <div class="input-group">
+        <label for="inputChannel">通道 ID (Channel ID)</label>
+        <input type="text" id="inputChannel" class="input-control tabular" style="padding-right:12px;" placeholder="如: ch_roam_01（粘贴完整链接可自动提取）" autocomplete="off">
+      </div>
+
+      <div class="input-group">
+        <label for="inputKey">AES-256 解密密钥（64 位 Hex / 32 字节 Base64 / 完整分享链接）</label>
+        <div class="secret-field-wrap">
+          <input type="password" id="inputKey" class="input-control tabular" aria-describedby="modalAlert" placeholder="粘贴完整链接或 64 位 Hex 密钥" autocomplete="off">
+          <button type="button" id="btnToggleKeyVis" class="eye-toggle" aria-label="显示或隐藏密钥">
+            <svg class="svg-icon sm" aria-hidden="true"><use href="#ic-eye"></use></svg>
+          </button>
+        </div>
+        <div id="modalAlert" class="inline-alert" role="alert" aria-live="assertive"></div>
+      </div>
+
+      <p style="font-size:0.76rem;color:var(--text-secondary);">
+        安全承诺：解密密钥仅写入本地 URL Fragment (<code>#key=...</code>)，浏览器发起任何网络请求时均不会携带该片段。
+      </p>
+
       <div class="modal-actions">
-        <button class="btn-secondary" id="btnCancelModal">取消</button>
-        <button class="btn-primary" id="btnSaveKey">保存并解密</button>
+        <button type="button" class="btn-secondary" id="btnCancelModal">取消</button>
+        <button type="button" class="btn-primary" id="btnSaveKey">保存并激活解密</button>
       </div>
     </div>
   </div>
 
-  <div class="toast" id="toast">已复制到剪贴板</div>
+  <div class="toast" id="toast" role="status" aria-live="polite">已复制到剪贴板</div>
 
   <script>
-    // -------------------------------------------------------------------------
-    // Client-side E2EE Core, Real-time Polling, Search/Filter & UX Helpers
-    // -------------------------------------------------------------------------
-    const BASE_TITLE = 'eSIM-RoamPilot 实时接码看板';
-    const PREF_KEY = 'esim_roampilot_sms_prefs_v1';
+    const APP_BRAND_NAME = ${JSON.stringify(appName)};
+    const APP_MENU_GUIDE = ${JSON.stringify(menuGuidePath)};
+    const BASE_TITLE = APP_BRAND_NAME + ' 零知识接码中枢';
+    const PREF_KEY = 'esim_roampilot_sms_prefs_v3';
+    const OTP_FRESH_WINDOW_MS = 10 * 60 * 1000;
 
     function loadPrefs() {
       try {
@@ -1056,14 +1856,21 @@ function renderDashboardHtml() {
     }
 
     const savedPrefs = loadPrefs();
+    const tgWebApp = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+
     const state = {
+      theme: savedPrefs.theme || 'bento',
+      mode: savedPrefs.mode || (tgWebApp && tgWebApp.colorScheme ? tgWebApp.colorScheme : 'dark'),
       channel: '',
       keyRaw: '',
       cryptoKey: null,
       tokenHex: '',
       soundEnabled: savedPrefs.soundEnabled !== false,
       autoCopyOtp: savedPrefs.autoCopyOtp === true,
-      notifyEnabled: savedPrefs.notifyEnabled === true && 'Notification' in window && Notification.permission === 'granted',
+      notifyEnabled:
+        savedPrefs.notifyEnabled === true &&
+        'Notification' in window &&
+        Notification.permission === 'granted',
       onlyOtp: false,
       slotFilter: 'all',
       searchQuery: '',
@@ -1077,6 +1884,7 @@ function renderDashboardHtml() {
       initialPollDone: false,
       pollInFlight: false,
       consecutiveFailures: 0,
+      authPending403: false,
       lastPollOkAt: 0,
       lastHeartbeat: null,
       lastHeartbeatMeta: null,
@@ -1086,14 +1894,20 @@ function renderDashboardHtml() {
       backgroundPaused: false,
     };
 
-    // DOM Elements
     const dom = {
+      html: document.documentElement,
+      modeIcon: document.getElementById('modeIcon'),
+      btnModeToggle: document.getElementById('btnModeToggle'),
       channelName: document.getElementById('channelName'),
       channelChip: document.getElementById('channelChip'),
       deviceStatus: document.getElementById('deviceStatus'),
       deviceStatusText: document.getElementById('deviceStatusText'),
       secBanner: document.getElementById('secBanner'),
+      secBannerIcon: document.getElementById('secBannerIcon'),
       secBannerText: document.getElementById('secBannerText'),
+      pageAlert: document.getElementById('pageAlert'),
+      pageAlertText: document.getElementById('pageAlertText'),
+      btnDismissAlert: document.getElementById('btnDismissAlert'),
       smsContainer: document.getElementById('smsContainer'),
       emptyState: document.getElementById('emptyState'),
       emptyTitle: document.getElementById('emptyTitle'),
@@ -1106,18 +1920,98 @@ function renderDashboardHtml() {
       btnRefresh: document.getElementById('btnRefresh'),
       btnAutoCopy: document.getElementById('btnAutoCopy'),
       btnSound: document.getElementById('btnSound'),
+      soundIcon: document.getElementById('soundIcon'),
+      soundLabel: document.getElementById('soundLabel'),
       btnNotify: document.getElementById('btnNotify'),
       btnClearView: document.getElementById('btnClearView'),
       btnKey: document.getElementById('btnKey'),
       btnChangeKey: document.getElementById('btnChangeKey'),
       keyModal: document.getElementById('keyModal'),
+      inputChannel: document.getElementById('inputChannel'),
       inputKey: document.getElementById('inputKey'),
+      btnToggleKeyVis: document.getElementById('btnToggleKeyVis'),
+      modalAlert: document.getElementById('modalAlert'),
       btnCancelModal: document.getElementById('btnCancelModal'),
       btnSaveKey: document.getElementById('btnSaveKey'),
       toast: document.getElementById('toast'),
     };
 
-    // Synthesized Audio chime (reuse single AudioContext to avoid browser limit exhaustion)
+    function applyThemeAndMode(theme, mode) {
+      const validThemes = ['tactical', 'bento', 'aurora', 'nomad'];
+      state.theme = validThemes.includes(theme) ? theme : 'bento';
+      state.mode = mode === 'light' ? 'light' : 'dark';
+      dom.html.setAttribute('data-theme', state.theme);
+      dom.html.setAttribute('data-mode', state.mode);
+      dom.modeIcon.innerHTML =
+        state.mode === 'dark' ? '<use href="#ic-sun"></use>' : '<use href="#ic-moon"></use>';
+      document.querySelectorAll('[data-set-theme]').forEach((btn) => {
+        btn.setAttribute(
+          'aria-pressed',
+          btn.getAttribute('data-set-theme') === state.theme ? 'true' : 'false',
+        );
+      });
+      savePrefs({ theme: state.theme, mode: state.mode });
+    }
+
+    function showPageAlert(message) {
+      dom.pageAlertText.textContent = message;
+      dom.pageAlert.style.display = 'flex';
+    }
+
+    function setModalAlert(message, isOk = false) {
+      if (!message) {
+        dom.modalAlert.textContent = '';
+        dom.modalAlert.className = 'inline-alert';
+        dom.inputKey.removeAttribute('aria-invalid');
+        return;
+      }
+      dom.modalAlert.textContent = message;
+      dom.modalAlert.className = isOk ? 'inline-alert ok show' : 'inline-alert show';
+      if (isOk) {
+        dom.inputKey.removeAttribute('aria-invalid');
+      } else {
+        dom.inputKey.setAttribute('aria-invalid', 'true');
+      }
+    }
+
+    // Parse full share URL (?channel=...#key=...) OR raw secret key
+    function tryExtractShareUrl(rawInput) {
+      const text = String(rawInput || '').trim();
+      if (!text) return null;
+      const lower = text.toLowerCase();
+      if (
+        text.includes('channel=') ||
+        text.includes('#key=') ||
+        lower.startsWith('https://') ||
+        lower.startsWith('http://')
+      ) {
+        try {
+          const parsed = new URL(text, window.location.origin);
+          const ch = (parsed.searchParams.get('channel') || '').trim();
+          let hash = parsed.hash.replace(/^#/, '').trim();
+          if (hash.startsWith('key=')) hash = decodeURIComponent(hash.slice(4));
+          const qKey = (parsed.searchParams.get('key') || '').trim();
+          const keyCandidate = hash || qKey;
+          if (ch || keyCandidate) {
+            return { channel: ch, key: keyCandidate };
+          }
+        } catch (_) {}
+      }
+      const inlineMatch = /(?:[?&]channel=([a-zA-Z0-9_-]{4,64}))?[^#]*#(?:key=)?([A-Za-z0-9+/=_-]{32,96})/.exec(text);
+      if (inlineMatch) {
+        return { channel: inlineMatch[1] || '', key: inlineMatch[2] || '' };
+      }
+      return null;
+    }
+
+    function triggerHapticSuccess() {
+      try {
+        if (tgWebApp && tgWebApp.HapticFeedback && typeof tgWebApp.HapticFeedback.notificationOccurred === 'function') {
+          tgWebApp.HapticFeedback.notificationOccurred('success');
+        }
+      } catch (_) {}
+    }
+
     let sharedAudioCtx = null;
     function playChime() {
       if (!state.soundEnabled) return;
@@ -1136,7 +2030,7 @@ function renderDashboardHtml() {
         osc.type = 'sine';
         osc.frequency.setValueAtTime(587.33, ctx.currentTime);
         osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.12);
-        gain.gain.setValueAtTime(0.2, ctx.currentTime);
+        gain.gain.setValueAtTime(0.18, ctx.currentTime);
         gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
         osc.connect(gain);
         gain.connect(ctx.destination);
@@ -1150,13 +2044,14 @@ function renderDashboardHtml() {
       dom.toast.textContent = text;
       dom.toast.classList.add('show');
       if (toastTimer) clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => dom.toast.classList.remove('show'), 2200);
+      toastTimer = setTimeout(() => dom.toast.classList.remove('show'), 2400);
     }
 
     async function copyText(text) {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         try {
           await navigator.clipboard.writeText(text);
+          triggerHapticSuccess();
           return true;
         } catch (_) {}
       }
@@ -1170,27 +2065,31 @@ function renderDashboardHtml() {
         ta.select();
         const ok = document.execCommand('copy');
         document.body.removeChild(ta);
+        if (ok) triggerHapticSuccess();
         return ok;
       } catch (_) {
         return false;
       }
     }
 
-    // WebCrypto Helpers
     async function sha256Hex(buffer) {
       const digest = await crypto.subtle.digest('SHA-256', buffer);
-      return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+      return Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
     }
 
     function parseKeyBytes(str) {
-      const clean = str.trim();
+      const clean = String(str || '').trim();
       if (/^[a-fA-F0-9]{64}$/.test(clean)) {
         const arr = new Uint8Array(32);
         for (let i = 0; i < 32; i++) arr[i] = parseInt(clean.substr(i * 2, 2), 16);
         return arr;
       }
       try {
-        const bin = atob(clean);
+        const normalized = clean.replace(/-/g, '+').replace(/_/g, '/');
+        const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+        const bin = atob(padded);
         if (bin.length === 32) {
           const arr = new Uint8Array(32);
           for (let i = 0; i < 32; i++) arr[i] = bin.charCodeAt(i);
@@ -1208,54 +2107,90 @@ function renderDashboardHtml() {
     }
 
     async function initCryptoKey(keyBytes) {
-      return await crypto.subtle.importKey(
-        'raw',
-        keyBytes,
-        { name: 'AES-GCM' },
-        false,
-        ['decrypt']
-      );
+      return await crypto.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['decrypt']);
     }
 
     async function decryptPayload(ivBase64, ciphertextBase64) {
       if (!state.cryptoKey) throw new Error('no_key');
       const iv = base64ToUint8(ivBase64);
       const data = base64ToUint8(ciphertextBase64);
-      const decrypted = await crypto.subtle.decrypt(
-        { name: 'AES-GCM', iv },
-        state.cryptoKey,
-        data
-      );
-      const text = new TextDecoder('utf-8').decode(decrypted);
-      return JSON.parse(text);
+      const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, state.cryptoKey, data);
+      return JSON.parse(new TextDecoder('utf-8').decode(decrypted));
     }
 
-    // Regular Expression for 4-8 digit OTP
     function extractOtp(body) {
       if (!body) return null;
-      // Keywords check (apply ASCII word boundary only to Latin keywords; double-escaped inside template literal)
-      const kw = /(?:验证码|校验码|动态码|(?:code|otp|verification|pin)\\b)[^0-9]{0,12}([0-9]{4,8})\\b/i.exec(body);
+      const kw = /(?:验证码|校验码|动态码|安全码|(?:code|otp|verification|passcode|pin)\\b)[^0-9]{0,14}([0-9]{4,8})\\b/i.exec(body);
       if (kw && kw[1]) return kw[1];
-      // Standalone numbers
       const stand = /(?<![0-9+-])([0-9]{4,8})(?![0-9])/g;
       let match;
       while ((match = stand.exec(body)) !== null) {
-        if (!/(?:19[0-9]{2}|20[0-2][0-9])/.test(match[1])) {
+        if (!/^(?:19[0-9]{2}|20[0-3][0-9])$/.test(match[1])) {
           return match[1];
         }
       }
       return null;
     }
 
+    function inferIsoBadge(sender, carrier) {
+      const s = String(sender || '').trim();
+      const c = String(carrier || '').toUpperCase();
+      if (s.startsWith('+44') || /UK|VODAFONE|VOXI|GIFFGAFF|THREE|EE|O2/.test(c)) return 'GB';
+      if (s.startsWith('+1') || /US|T-MOBILE|AT&T|VERIZON/.test(c)) return 'US';
+      if (s.startsWith('+852') || /HK|CSL|3HK|CMHK|CLUB/.test(c)) return 'HK';
+      if (s.startsWith('+81') || /JP|DOCOMO|KDDI|SOFTBANK|RAKUTEN/.test(c)) return 'JP';
+      if (s.startsWith('+65') || /SG|SINGTEL|STARHUB|ESKIMO/.test(c)) return 'SG';
+      if (s.startsWith('+86') || /CN|UNICOM|CMCC|TELECOM/.test(c)) return 'CN';
+      if (s.startsWith('+49') || /DE|TELEKOM/.test(c)) return 'DE';
+      if (s.startsWith('+33') || /FR|ORANGE|FREE/.test(c)) return 'FR';
+      return 'SIM';
+    }
+
     function formatTime(epoch) {
       if (!epoch) return '';
-      const diff = Math.floor((Date.now() - epoch) / 1000);
+      const diff = Math.max(0, Math.floor((Date.now() - epoch) / 1000));
       if (diff < 15) return '刚刚';
-      if (diff < 60) return diff + '秒前';
-      if (diff < 3600) return Math.floor(diff / 60) + '分钟前';
-      if (diff < 86400) return Math.floor(diff / 3600) + '小时前';
+      if (diff < 60) return diff + 's 前';
+      if (diff < 3600) return Math.floor(diff / 60) + 'm 前';
+      if (diff < 86400) return Math.floor(diff / 3600) + 'h 前';
       const d = new Date(epoch);
-      return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      return (
+        String(d.getMonth() + 1).padStart(2, '0') +
+        '-' +
+        String(d.getDate()).padStart(2, '0') +
+        ' ' +
+        d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+      );
+    }
+
+    function computeFreshness(ts) {
+      const elapsed = Math.max(0, Date.now() - (Number(ts) || 0));
+      if (elapsed >= OTP_FRESH_WINDOW_MS) {
+        return { pct: 0, label: '已超 10m 有效期', cls: 'expired' };
+      }
+      const remainMs = OTP_FRESH_WINDOW_MS - elapsed;
+      const pct = Math.max(2, Math.min(100, Math.round((remainMs / OTP_FRESH_WINDOW_MS) * 100)));
+      const totalSec = Math.ceil(remainMs / 1000);
+      const mm = String(Math.floor(totalSec / 60)).padStart(2, '0');
+      const ss = String(totalSec % 60).padStart(2, '0');
+      return {
+        pct,
+        label: '鲜活余量 ' + mm + ':' + ss,
+        cls: pct < 35 ? 'aging' : '',
+      };
+    }
+
+    function renderSplitKeycaps(otp) {
+      const digits = String(otp || '').split('');
+      const mid = digits.length >= 4 ? Math.ceil(digits.length / 2) : digits.length;
+      const out = [];
+      for (let i = 0; i < digits.length; i++) {
+        if (i === mid && digits.length >= 4) {
+          out.push('<span class="keycap-sep" aria-hidden="true">&bull;</span>');
+        }
+        out.push('<kbd class="keycap">' + escapeHtml(digits[i]) + '</kbd>');
+      }
+      return out.join('');
     }
 
     function escapeHtml(str) {
@@ -1268,55 +2203,80 @@ function renderDashboardHtml() {
     }
 
     function getSlotLabel(msg) {
-      const slotStr = msg.slot ? \`SIM \${msg.slot}\` : '';
-      const carrierStr = msg.carrier ? \` · \${msg.carrier}\` : '';
+      const slotStr = msg.slot ? 'SIM ' + msg.slot : '';
+      const carrierStr = msg.carrier ? (slotStr ? ' · ' : '') + msg.carrier : '';
       return (slotStr + carrierStr).trim();
     }
 
     function updateDocumentTitle() {
       if (state.unreadCount > 0) {
-        const otpHint = state.latestOtp ? \` 验证码 \${state.latestOtp}\` : ' 新短信';
-        document.title = \`(\${state.unreadCount})\${otpHint} - eSIM-RoamPilot\`;
+        const otpHint = state.latestOtp ? ' 验证码 ' + state.latestOtp : ' 新短信';
+        document.title = '(' + state.unreadCount + ')' + otpHint + ' - ' + APP_BRAND_NAME;
       } else {
         document.title = BASE_TITLE;
       }
     }
 
+    function setSecBanner(kind, text) {
+      dom.secBanner.className =
+        kind === 'ok' ? 'guide-banner' : kind === 'warn' ? 'guide-banner warn' : 'guide-banner error';
+      dom.secBanner.setAttribute('role', kind === 'ok' ? 'status' : 'alert');
+      dom.secBannerIcon.innerHTML =
+        kind === 'ok' ? '<use href="#ic-shield"></use>' : '<use href="#ic-alert"></use>';
+      dom.secBannerText.textContent = text;
+    }
+
     function updateStatusBadge(kind, text, tooltip) {
-      dom.deviceStatus.className = kind === 'ok'
-        ? 'status-badge'
-        : kind === 'warn'
-          ? 'status-badge warn'
-          : 'status-badge offline';
+      dom.deviceStatus.className =
+        kind === 'ok'
+          ? 'status-badge'
+          : kind === 'warn'
+            ? 'status-badge warn'
+            : 'status-badge offline';
       dom.deviceStatusText.textContent = text;
       if (tooltip) dom.deviceStatus.title = tooltip;
     }
 
     function refreshLiveStatus() {
       if (!state.cryptoKey) {
-        updateStatusBadge('warn', '未配置密钥', '请先配置通道 AES-256 解密密钥');
+        updateStatusBadge('warn', '待配置密钥', '请先粘贴接码分享链接或解密密钥');
         return;
       }
+      if (state.authPending403) {
+        if (state.items.length === 0) {
+          updateStatusBadge('warn', '等待首推激活', '云端尚未收到手机首次握手推送');
+          setSecBanner(
+            'warn',
+            '通道待手机首推激活 (HTTP 403)：请在手机 App「' +
+              APP_MENU_GUIDE +
+              '」点击一次『发送测试短信』建立鉴权，或核对通道 ID 与密钥。',
+          );
+        } else {
+          updateStatusBadge('offline', '密钥不匹配 (403)', '当前密钥与云端通道不一致');
+          setSecBanner(
+            'error',
+            '鉴权未通过 (HTTP 403)：当前浏览器密钥与云端通道不一致，请点击右侧『配置密钥』重新粘贴完整分享链接。',
+          );
+        }
+        return;
+      }
+      setSecBanner('ok', '端到端零知识解密已激活 (AES-256-GCM · 密钥仅驻留本地浏览器)');
       if (state.consecutiveFailures >= 2) {
-        updateStatusBadge('offline', '连接异常 · 重试中', '轮询云端通道失败，正在自动重连');
+        updateStatusBadge('offline', '链路重试中', '轮询云端通道暂时超时，正在自动重连');
         return;
       }
-      if (state.lastHeartbeat && (Date.now() - (state.lastHeartbeat.timestamp || 0)) < 90000) {
-        let detail = '备用机在线';
+      if (state.lastHeartbeat && Date.now() - (state.lastHeartbeat.timestamp || 0) < 90000) {
+        let detail = '终端在线';
         const meta = state.lastHeartbeatMeta;
-        if (meta && meta.battery) detail += \` · \${meta.battery}%\`;
-        if (meta && meta.carrier) detail += \` · \${meta.carrier}\`;
-        updateStatusBadge('ok', detail, '已收到设备实时心跳');
+        if (meta && meta.battery) detail += ' · ' + meta.battery + '%';
+        if (meta && meta.carrier) detail += ' · ' + meta.carrier;
+        updateStatusBadge('ok', detail, '已收到手机加密实时心跳');
         return;
       }
       if (state.lastPollOkAt > 0) {
         const newestTs = state.items.length > 0 ? state.items[0].timestamp : 0;
-        const activeHint = newestTs ? \` · \${formatTime(newestTs)}收信\` : '';
-        updateStatusBadge(
-          'ok',
-          \`实时监听中\${activeHint}\`,
-          \`上次同步：\${new Date(state.lastPollOkAt).toLocaleTimeString()}\`
-        );
+        const activeHint = newestTs ? ' · ' + formatTime(newestTs) : '';
+        updateStatusBadge('ok', '加密监听中' + activeHint, '通道同步正常');
       }
     }
 
@@ -1327,7 +2287,15 @@ function renderDashboardHtml() {
         if (state.onlyOtp && !msg._otp) return false;
         if (state.slotFilter !== 'all' && msg._slotLabel !== state.slotFilter) return false;
         if (q) {
-          const hay = \`\${msg.sender || ''} \${msg.body || ''} \${msg._otp || ''} \${msg._slotLabel || ''}\`.toLowerCase();
+          const hay = (
+            (msg.sender || '') +
+            ' ' +
+            (msg.body || '') +
+            ' ' +
+            (msg._otp || '') +
+            ' ' +
+            (msg._slotLabel || '')
+          ).toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -1335,7 +2303,9 @@ function renderDashboardHtml() {
     }
 
     function renderFilterChips() {
-      const nonCleared = state.items.filter((m) => !state.clearedBefore || (m.timestamp || 0) > state.clearedBefore);
+      const nonCleared = state.items.filter(
+        (m) => !state.clearedBefore || (m.timestamp || 0) > state.clearedBefore,
+      );
       const otpCount = nonCleared.filter((m) => Boolean(m._otp)).length;
       const slotCounts = new Map();
       for (const m of nonCleared) {
@@ -1348,11 +2318,33 @@ function renderDashboardHtml() {
       }
 
       const parts = [];
-      parts.push(\`<button type="button" class="filter-chip \${!state.onlyOtp && state.slotFilter === 'all' ? 'active' : ''}" data-filter-type="reset">全部 (\${nonCleared.length})</button>\`);
-      parts.push(\`<button type="button" class="filter-chip \${state.onlyOtp ? 'active' : ''}" data-filter-type="otp">仅验证码 (\${otpCount})</button>\`);
+      parts.push(
+        '<button type="button" class="filter-chip tabular ' +
+          (!state.onlyOtp && state.slotFilter === 'all' ? 'active' : '') +
+          '" data-filter-type="reset">全部 (' +
+          nonCleared.length +
+          ')</button>',
+      );
+      parts.push(
+        '<button type="button" class="filter-chip tabular ' +
+          (state.onlyOtp ? 'active' : '') +
+          '" data-filter-type="otp">仅验证码 (' +
+          otpCount +
+          ')</button>',
+      );
       for (const [slotLabel, count] of slotCounts.entries()) {
         const active = state.slotFilter === slotLabel ? 'active' : '';
-        parts.push(\`<button type="button" class="filter-chip \${active}" data-filter-type="slot" data-slot="\${escapeHtml(slotLabel)}">\${escapeHtml(slotLabel)} (\${count})</button>\`);
+        parts.push(
+          '<button type="button" class="filter-chip tabular ' +
+            active +
+            '" data-filter-type="slot" data-slot="' +
+            escapeHtml(slotLabel) +
+            '">' +
+            escapeHtml(slotLabel) +
+            ' (' +
+            count +
+            ')</button>',
+        );
       }
       dom.filterChips.innerHTML = parts.join('');
     }
@@ -1362,62 +2354,115 @@ function renderDashboardHtml() {
       let bodyHtml = escapeHtml(msg.body);
       if (otp) {
         const escapedOtp = escapeHtml(otp);
-        bodyHtml = bodyHtml.split(escapedOtp).join('<span class="highlight-otp">' + escapedOtp + '</span>');
+        bodyHtml = bodyHtml
+          .split(escapedOtp)
+          .join('<span class="highlight-otp">' + escapedOtp + '</span>');
       }
+      const ts = Number(msg.timestamp) || Date.now();
+      const fresh = otp ? computeFreshness(ts) : null;
       const otpHtml = otp
-        ? \`
-          <div class="otp-box">
-            <span class="otp-code">\${escapeHtml(otp.split('').join(' '))}</span>
-            <button class="btn-copy" type="button" data-action="copy-otp" data-otp="\${escapeHtml(otp)}">
-              <span>📋</span> 复制
-            </button>
-          </div>
-        \`
+        ? '<div class="otp-cabin">' +
+          '<div class="otp-top">' +
+          '<div class="keycap-row" aria-label="验证码 ' +
+          escapeHtml(otp) +
+          '">' +
+          renderSplitKeycaps(otp) +
+          '</div>' +
+          '<button class="btn-copy-otp" type="button" data-action="copy-otp" data-otp="' +
+          escapeHtml(otp) +
+          '">' +
+          '<svg class="svg-icon sm" aria-hidden="true"><use href="#ic-copy"></use></svg>' +
+          '<span>复制验证码</span>' +
+          '</button>' +
+          '</div>' +
+          '<div class="freshness-wrap" data-fresh-ts="' +
+          ts +
+          '">' +
+          '<div class="freshness-meta">' +
+          '<span>10 分钟验证码鲜活度</span>' +
+          '<span class="freshness-label tabular">' +
+          escapeHtml(fresh.label) +
+          '</span>' +
+          '</div>' +
+          '<div class="freshness-track"><div class="freshness-fill ' +
+          fresh.cls +
+          '" style="width:' +
+          fresh.pct +
+          '%"></div></div>' +
+          '</div>' +
+          '</div>'
         : '';
       const slotTag = msg._slotLabel
-        ? \`<span class="slot-tag">\${escapeHtml(msg._slotLabel)}</span>\`
+        ? '<span class="slot-tag">' + escapeHtml(msg._slotLabel) + '</span>'
         : '';
-      const timeTitle = escapeHtml(new Date(msg.timestamp).toLocaleString());
+      const iso = inferIsoBadge(msg.sender, msg.carrier);
+      const timeTitle = escapeHtml(new Date(ts).toLocaleString());
 
-      return \`
-        <article class="card" data-id="\${escapeHtml(msg.id)}">
-          <div class="card-head">
-            <div class="sender-group">
-              <span class="sender">\${escapeHtml(msg.sender || '未知号码')}</span>
-              \${slotTag}
-            </div>
-            <div class="card-head-right">
-              <span class="time" data-ts="\${Number(msg.timestamp) || 0}" title="\${timeTitle}">\${escapeHtml(formatTime(msg.timestamp))}</span>
-              <button class="btn-copy-body" type="button" data-action="copy-body" data-id="\${escapeHtml(msg.id)}" title="复制整条短信内容">📄 复制全文</button>
-            </div>
-          </div>
-          \${otpHtml}
-          <div class="sms-body">\${bodyHtml}</div>
-        </article>
-      \`;
+      return (
+        '<article class="sms-card surface-card ' +
+        (otp ? 'has-otp' : '') +
+        '" data-id="' +
+        escapeHtml(msg.id) +
+        '">' +
+        '<div class="card-head">' +
+        '<div class="sender-group">' +
+        '<span class="iso-badge tabular">' +
+        escapeHtml(iso) +
+        '</span>' +
+        '<span class="sender tabular">' +
+        escapeHtml(msg.sender || '未知发送方') +
+        '</span>' +
+        slotTag +
+        '</div>' +
+        '<div class="card-head-right">' +
+        '<span class="time tabular" data-ts="' +
+        ts +
+        '" title="' +
+        timeTitle +
+        '">' +
+        escapeHtml(formatTime(ts)) +
+        '</span>' +
+        '<button class="btn-copy-body" type="button" data-action="copy-body" data-id="' +
+        escapeHtml(msg.id) +
+        '" title="复制整条短信原文">' +
+        '<svg class="svg-icon sm" aria-hidden="true"><use href="#ic-copy"></use></svg>' +
+        '<span>复制全文</span>' +
+        '</button>' +
+        '</div>' +
+        '</div>' +
+        otpHtml +
+        '<div class="sms-body">' +
+        bodyHtml +
+        '</div>' +
+        '</article>'
+      );
     }
 
     function renderList() {
       renderFilterChips();
       const visible = getVisibleItems();
-      const totalNonCleared = state.items.filter((m) => !state.clearedBefore || (m.timestamp || 0) > state.clearedBefore).length;
-      dom.msgCountMeta.textContent = visible.length === totalNonCleared
-        ? \`共 \${visible.length} 条\`
-        : \`显示 \${visible.length} / \${totalNonCleared} 条\`;
-      dom.btnRestoreView.style.display = state.clearedBefore > 0 ? 'inline' : 'none';
+      const totalNonCleared = state.items.filter(
+        (m) => !state.clearedBefore || (m.timestamp || 0) > state.clearedBefore,
+      ).length;
+      dom.msgCountMeta.textContent =
+        visible.length === totalNonCleared
+          ? '共 ' + visible.length + ' 条'
+          : '显示 ' + visible.length + ' / ' + totalNonCleared + ' 条';
+      dom.btnRestoreView.style.display = state.clearedBefore > 0 ? 'inline-flex' : 'none';
 
       if (visible.length === 0) {
-        const hasFilter = Boolean(state.searchQuery.trim()) || state.onlyOtp || state.slotFilter !== 'all';
+        const hasFilter =
+          Boolean(state.searchQuery.trim()) || state.onlyOtp || state.slotFilter !== 'all';
         dom.emptyTitle.textContent = hasFilter
           ? '没有匹配的短信记录'
           : state.clearedBefore > 0
             ? '当前视图已清空'
-            : '等待新短信送达...';
+            : '等待加密短信送达...';
         dom.emptyDesc.textContent = hasFilter
-          ? '尝试清空关键词或切换筛选条件'
+          ? '尝试清空搜索词或切换上方卡槽筛选条件'
           : state.clearedBefore > 0
-            ? '新到达的短信会继续实时显示，也可点击右上角「恢复全部」查看历史'
-            : '当手机收到新短信或来电时，将通过加密隧道自动推送并在此实时解密';
+            ? '新到达的短信将继续实时显示，也可点击右上角「恢复全部」查看历史'
+            : '手机收到短信或来电提醒后，将经零知识加密通道实时推送并在本页本地解密';
         dom.emptyState.style.display = '';
         dom.smsContainer.innerHTML = '';
         dom.smsContainer.appendChild(dom.emptyState);
@@ -1428,29 +2473,43 @@ function renderDashboardHtml() {
       dom.smsContainer.innerHTML = visible.map(buildCardHtml).join('');
     }
 
-    function refreshRelativeTimes() {
-      const nodes = dom.smsContainer.querySelectorAll('.time[data-ts]');
-      for (const el of nodes) {
+    function tickFreshnessAndTimes() {
+      if (document.hidden) return;
+      const freshNodes = dom.smsContainer.querySelectorAll('.freshness-wrap[data-fresh-ts]');
+      for (const wrap of freshNodes) {
+        const ts = Number(wrap.getAttribute('data-fresh-ts'));
+        const f = computeFreshness(ts);
+        const lbl = wrap.querySelector('.freshness-label');
+        const fill = wrap.querySelector('.freshness-fill');
+        if (lbl) lbl.textContent = f.label;
+        if (fill) {
+          fill.style.width = f.pct + '%';
+          fill.className = 'freshness-fill' + (f.cls ? ' ' + f.cls : '');
+        }
+      }
+      const timeNodes = dom.smsContainer.querySelectorAll('.time[data-ts]');
+      for (const el of timeNodes) {
         const ts = Number(el.getAttribute('data-ts'));
         if (ts > 0) el.textContent = formatTime(ts);
       }
-      refreshLiveStatus();
     }
 
     dom.smsContainer.addEventListener('click', async (event) => {
-      const btn = event.target && event.target.closest ? event.target.closest('button[data-action]') : null;
+      const btn =
+        event.target && event.target.closest ? event.target.closest('button[data-action]') : null;
       if (!btn) return;
       const action = btn.getAttribute('data-action');
       if (action === 'copy-otp') {
         const code = btn.getAttribute('data-otp');
         if (!code) return;
-        const ok = await copyText(code);
-        if (ok) {
-          btn.innerHTML = '<span>✓</span> 已复制';
+        if (await copyText(code)) {
+          btn.innerHTML =
+            '<svg class="svg-icon sm" aria-hidden="true"><use href="#ic-check"></use></svg><span>已复制</span>';
           btn.classList.add('copied');
           showToast('验证码 ' + code + ' 已复制');
           setTimeout(() => {
-            btn.innerHTML = '<span>📋</span> 复制';
+            btn.innerHTML =
+              '<svg class="svg-icon sm" aria-hidden="true"><use href="#ic-copy"></use></svg><span>复制验证码</span>';
             btn.classList.remove('copied');
           }, 2000);
         }
@@ -1458,13 +2517,14 @@ function renderDashboardHtml() {
         const id = btn.getAttribute('data-id');
         const msg = id ? state.byId.get(id) : null;
         if (!msg) return;
-        const ok = await copyText(msg.body || '');
-        if (ok) {
-          btn.textContent = '✓ 已复制';
+        if (await copyText(msg.body || '')) {
+          btn.innerHTML =
+            '<svg class="svg-icon sm" aria-hidden="true"><use href="#ic-check"></use></svg><span>已复制</span>';
           btn.classList.add('copied');
           showToast('已复制整条短信');
           setTimeout(() => {
-            btn.textContent = '📄 复制全文';
+            btn.innerHTML =
+              '<svg class="svg-icon sm" aria-hidden="true"><use href="#ic-copy"></use></svg><span>复制全文</span>';
             btn.classList.remove('copied');
           }, 1800);
         }
@@ -1472,7 +2532,8 @@ function renderDashboardHtml() {
     });
 
     dom.filterChips.addEventListener('click', (event) => {
-      const chip = event.target && event.target.closest ? event.target.closest('.filter-chip') : null;
+      const chip =
+        event.target && event.target.closest ? event.target.closest('.filter-chip') : null;
       if (!chip) return;
       const type = chip.getAttribute('data-filter-type');
       if (type === 'reset') {
@@ -1487,7 +2548,6 @@ function renderDashboardHtml() {
       renderList();
     });
 
-    // Ingest & Process Encrypted Item
     async function processEncryptedItem(item, isNewArrival = false) {
       if (!item || !item.id || state.seenIds.has(item.id)) return false;
       state.seenIds.add(item.id);
@@ -1511,13 +2571,16 @@ function renderDashboardHtml() {
             if (otp) state.latestOtp = otp;
             updateDocumentTitle();
           } else if (state.autoCopyOtp && otp) {
-            const copied = await copyText(otp);
-            if (copied) showToast('⚡ 已自动复制验证码 ' + otp);
+            if (await copyText(otp)) showToast('已自动复制验证码 ' + otp);
           }
-          if (state.notifyEnabled && 'Notification' in window && Notification.permission === 'granted') {
-            new Notification('⚡ 新验证码: ' + (otp || decrypted.sender || '新短信'), {
+          if (
+            state.notifyEnabled &&
+            'Notification' in window &&
+            Notification.permission === 'granted'
+          ) {
+            new Notification('新验证码: ' + (otp || decrypted.sender || '新短信'), {
               body: decrypted.body,
-              icon: 'data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚡</text></svg>'
+              icon: 'data:image/svg+xml,${faviconSvg}',
             });
           }
         }
@@ -1542,7 +2605,7 @@ function renderDashboardHtml() {
         if (!state.hiddenSince) state.hiddenSince = now;
         if (now - state.hiddenSince >= HIDDEN_SLEEP_AFTER_MS) {
           state.backgroundPaused = true;
-          updateStatusBadge('ok', '后台省流休眠', '切回标签页后将立即同步最新短信');
+          updateStatusBadge('ok', '后台省流休眠', '切回标签页后立即同步最新短信');
           return;
         }
         state.backgroundPaused = false;
@@ -1554,9 +2617,8 @@ function renderDashboardHtml() {
       }
       state.hiddenSince = 0;
       state.backgroundPaused = false;
-      const delayMs = (now - state.lastActivityAt >= IDLE_VISIBLE_AFTER_MS)
-        ? IDLE_VISIBLE_POLL_MS
-        : ACTIVE_POLL_MS;
+      const delayMs =
+        now - state.lastActivityAt >= IDLE_VISIBLE_AFTER_MS ? IDLE_VISIBLE_POLL_MS : ACTIVE_POLL_MS;
       state.pollTimer = setTimeout(async () => {
         await pollRecent(false);
         scheduleNextPoll();
@@ -1568,34 +2630,42 @@ function renderDashboardHtml() {
       state.pollInFlight = true;
       if (manual) dom.btnRefresh.classList.add('spinning');
       try {
-        const sinceParam = (!manual && state.initialPollDone && state.newestServerTs > 5000)
-          ? \`&since=\${Math.floor(state.newestServerTs - 5000)}\`
-          : '';
-        const resp = await fetch(\`/api/poll?channel=\${encodeURIComponent(state.channel)}&token=\${encodeURIComponent(state.tokenHex)}\${sinceParam}\`);
+        const sinceParam =
+          !manual && state.initialPollDone && state.newestServerTs > 5000
+            ? '&since=' + Math.floor(state.newestServerTs - 5000)
+            : '';
+        const resp = await fetch(
+          '/api/poll?channel=' +
+            encodeURIComponent(state.channel) +
+            '&token=' +
+            encodeURIComponent(state.tokenHex) +
+            sinceParam,
+        );
         if (resp.status === 403) {
           state.consecutiveFailures = 0;
-          if (state.items.length === 0) {
-            updateStatusBadge('warn', '等待首条短信激活', '尚未收到手机首次推送，或当前通道密钥不匹配');
-          } else {
-            updateStatusBadge('offline', '鉴权失败 (403)', '请核对通道 ID 与解密密钥');
-          }
-          if (manual) showToast('等待手机首次推送或请核对密钥');
+          state.authPending403 = true;
+          refreshLiveStatus();
           return;
         }
         if (!resp.ok) {
           state.consecutiveFailures += 1;
           refreshLiveStatus();
-          if (manual) showToast('刷新失败：HTTP ' + resp.status);
+          if (manual) showPageAlert('云端同步返回 HTTP ' + resp.status + '，请检查网络连接后点击刷新重试。');
           return;
         }
         const res = await resp.json();
+        state.authPending403 = false;
         state.consecutiveFailures = 0;
         state.lastPollOkAt = Date.now();
 
         let added = 0;
         if (res.items && Array.isArray(res.items)) {
           for (const rawItem of res.items) {
-            if (rawItem && typeof rawItem.timestamp === 'number' && rawItem.timestamp > state.newestServerTs) {
+            if (
+              rawItem &&
+              typeof rawItem.timestamp === 'number' &&
+              rawItem.timestamp > state.newestServerTs
+            ) {
               state.newestServerTs = rawItem.timestamp;
             }
           }
@@ -1610,7 +2680,10 @@ function renderDashboardHtml() {
         if (res.heartbeat) {
           state.lastHeartbeat = res.heartbeat;
           try {
-            state.lastHeartbeatMeta = await decryptPayload(res.heartbeat.iv, res.heartbeat.ciphertext);
+            state.lastHeartbeatMeta = await decryptPayload(
+              res.heartbeat.iv,
+              res.heartbeat.ciphertext,
+            );
           } catch (_) {
             state.lastHeartbeatMeta = null;
           }
@@ -1623,12 +2696,11 @@ function renderDashboardHtml() {
         }
         refreshLiveStatus();
         if (manual) {
-          showToast(added > 0 ? \`已同步 \${added} 条新短信\` : '已是最新');
+          showToast(added > 0 ? '已同步 ' + added + ' 条新短信' : '已是最新状态');
         }
       } catch (_) {
         state.consecutiveFailures += 1;
         refreshLiveStatus();
-        if (manual) showToast('网络异常，请稍后重试');
       } finally {
         state.pollInFlight = false;
         if (manual) dom.btnRefresh.classList.remove('spinning');
@@ -1636,48 +2708,130 @@ function renderDashboardHtml() {
     }
 
     function syncToggleButtons() {
-      dom.btnSound.classList.toggle('active', state.soundEnabled);
-      dom.btnSound.textContent = state.soundEnabled ? '🔊 声音' : '🔇 静音';
-      dom.btnAutoCopy.classList.toggle('active', state.autoCopyOtp);
-      dom.btnNotify.classList.toggle('active', state.notifyEnabled);
+      dom.btnSound.setAttribute('aria-pressed', state.soundEnabled ? 'true' : 'false');
+      dom.soundIcon.innerHTML = state.soundEnabled
+        ? '<use href="#ic-volume"></use>'
+        : '<use href="#ic-mute"></use>';
+      dom.soundLabel.textContent = state.soundEnabled ? '声音' : '静音';
+      dom.btnAutoCopy.setAttribute('aria-pressed', state.autoCopyOtp ? 'true' : 'false');
+      dom.btnNotify.setAttribute('aria-pressed', state.notifyEnabled ? 'true' : 'false');
     }
 
-    // Boot & URL Parser
-    async function boot() {
-      const url = new URL(window.location.href);
-      state.channel = url.searchParams.get('channel') || '';
+    function handleModalSmartInput(sourceEl) {
+      const extracted = tryExtractShareUrl(sourceEl.value);
+      if (extracted) {
+        if (extracted.channel) dom.inputChannel.value = extracted.channel;
+        if (extracted.key) dom.inputKey.value = extracted.key;
+        if (extracted.key && parseKeyBytes(extracted.key)) {
+          setModalAlert('已从分享链接自动识别通道 ID 与 256-bit 密钥', true);
+          return;
+        }
+      }
+      if (dom.inputKey.value.trim() && parseKeyBytes(dom.inputKey.value.trim())) {
+        setModalAlert('');
+      }
+    }
 
-      let hash = window.location.hash.substring(1).trim();
-      if (hash.startsWith('key=')) hash = hash.substring(4);
+    async function applyCredentials(channel, keyRaw, updateHistory = true) {
+      const cleanChannel = /^[a-zA-Z0-9_-]{4,64}$/.test(channel) ? channel : 'ch_default';
+      const keyBytes = parseKeyBytes(keyRaw);
+      if (!keyBytes) return false;
+
+      state.channel = cleanChannel;
+      state.keyRaw = keyRaw.trim();
+      dom.channelName.textContent = state.channel;
+      state.cryptoKey = await initCryptoKey(keyBytes);
+      state.tokenHex = await sha256Hex(keyBytes);
+      state.authPending403 = false;
+
+      if (updateHistory) {
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set('channel', state.channel);
+        nextUrl.hash = 'key=' + encodeURIComponent(state.keyRaw);
+        window.history.replaceState(null, '', nextUrl.toString());
+      }
+
+      state.seenIds.clear();
+      state.byId.clear();
+      state.items = [];
+      state.newestServerTs = 0;
+      state.initialPollDone = false;
+      renderList();
+      await pollRecent(false);
+      scheduleNextPoll();
+      return true;
+    }
+
+    async function boot() {
+      if (tgWebApp) {
+        try {
+          tgWebApp.ready();
+          if (typeof tgWebApp.expand === 'function') tgWebApp.expand();
+        } catch (_) {}
+      }
+
+      applyThemeAndMode(state.theme, state.mode);
+
+      document.querySelectorAll('[data-set-theme]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          applyThemeAndMode(btn.getAttribute('data-set-theme'), state.mode);
+        });
+      });
+      dom.btnModeToggle.addEventListener('click', () => {
+        applyThemeAndMode(state.theme, state.mode === 'dark' ? 'light' : 'dark');
+      });
+      dom.btnDismissAlert.addEventListener('click', () => {
+        dom.pageAlert.style.display = 'none';
+      });
+
+      // Scroll blur auto-degradation for smooth 60fps scrolling
+      let scrollTimer = null;
+      window.addEventListener(
+        'scroll',
+        () => {
+          document.body.classList.add('is-scrolling');
+          if (scrollTimer) clearTimeout(scrollTimer);
+          scrollTimer = setTimeout(() => document.body.classList.remove('is-scrolling'), 160);
+        },
+        { passive: true },
+      );
+
+      const switchPortalLink = document.getElementById('btnSwitchPortal');
+      if (switchPortalLink) {
+        switchPortalLink.addEventListener('click', (e) => {
+          const targetPath = switchPortalLink.getAttribute('data-portal-path');
+          if (!targetPath) return;
+          e.preventDefault();
+          window.location.href = targetPath + window.location.search + window.location.hash;
+        });
+      }
+
+      const url = new URL(window.location.href);
+      state.channel = url.searchParams.get('channel') || 'ch_default';
+      let hash = window.location.hash.replace(/^#/, '').trim();
+      if (hash.startsWith('key=')) hash = decodeURIComponent(hash.slice(4));
       state.keyRaw = hash;
 
-      if (!state.channel) {
-        state.channel = 'ch_default';
-      }
       dom.channelName.textContent = state.channel;
       syncToggleButtons();
 
       dom.channelChip.onclick = async () => {
-        if (await copyText(window.location.href)) showToast('已复制完整接码链接');
+        if (await copyText(window.location.href)) showToast('已复制带密钥的完整接码链接');
       };
 
       const keyBytes = parseKeyBytes(state.keyRaw);
       if (keyBytes) {
-        state.cryptoKey = await initCryptoKey(keyBytes);
-        state.tokenHex = await sha256Hex(keyBytes);
-        dom.secBanner.className = 'sec-banner';
-        dom.secBannerText.textContent = '端到端零知识解密已激活 (AES-256-GCM)';
-        await pollRecent(false);
-        scheduleNextPoll();
-        setInterval(refreshRelativeTimes, 15000);
+        await applyCredentials(state.channel, state.keyRaw, false);
       } else {
-        dom.secBanner.className = 'sec-banner warn';
-        dom.secBannerText.textContent = '尚未配置解密密钥，无法解密收到的验证码';
+        setSecBanner('warn', '尚未配置解密密钥：请粘贴手机 App 生成的专属接码链接或 256-bit 密钥以激活本地解密。');
         refreshLiveStatus();
+        dom.inputChannel.value = state.channel;
         dom.keyModal.classList.add('show');
       }
 
-      // Event listeners
+      setInterval(tickFreshnessAndTimes, 1000);
+      setInterval(refreshLiveStatus, 15000);
+
       dom.btnRefresh.onclick = () => pollRecent(true);
 
       dom.btnAutoCopy.onclick = () => {
@@ -1694,12 +2848,15 @@ function renderDashboardHtml() {
       };
 
       dom.btnNotify.onclick = async () => {
-        if (!('Notification' in window)) return alert('当前浏览器不支持桌面通知');
+        if (!('Notification' in window)) {
+          showPageAlert('当前浏览器或内嵌 WebView 不支持系统桌面通知 API，可改用页面声音提醒或 Telegram 机器人推送。');
+          return;
+        }
         if (state.notifyEnabled) {
           state.notifyEnabled = false;
           savePrefs({ notifyEnabled: false });
           syncToggleButtons();
-          showToast('桌面提醒已关闭');
+          showToast('桌面通知已关闭');
           return;
         }
         const perm = await Notification.requestPermission();
@@ -1707,19 +2864,21 @@ function renderDashboardHtml() {
           state.notifyEnabled = true;
           savePrefs({ notifyEnabled: true });
           syncToggleButtons();
-          showToast('桌面提醒已开启');
+          showToast('桌面通知已开启');
         } else {
           state.notifyEnabled = false;
           savePrefs({ notifyEnabled: false });
           syncToggleButtons();
+          showPageAlert('浏览器桌面通知权限被拒绝，请在浏览器地址栏站点权限中允许通知后再试。');
         }
       };
 
       dom.btnClearView.onclick = () => {
-        const newestTs = state.items.length > 0 ? (state.items[0].timestamp || Date.now()) : Date.now();
+        const newestTs =
+          state.items.length > 0 ? state.items[0].timestamp || Date.now() : Date.now();
         state.clearedBefore = newestTs;
         renderList();
-        showToast('已清空当前视图（云端保留）');
+        showToast('已隐藏当前列表（云端密文未删）');
       };
 
       dom.btnRestoreView.onclick = () => {
@@ -1742,20 +2901,44 @@ function renderDashboardHtml() {
         dom.searchInput.focus();
       };
 
-      dom.btnKey.onclick = dom.btnChangeKey.onclick = () => {
+      const openKeyModal = () => {
+        dom.inputChannel.value = state.channel;
         dom.inputKey.value = state.keyRaw;
+        setModalAlert('');
         dom.keyModal.classList.add('show');
+        setTimeout(() => dom.inputKey.focus(), 30);
       };
+      dom.btnKey.onclick = openKeyModal;
+      dom.btnChangeKey.onclick = openKeyModal;
       dom.btnCancelModal.onclick = () => dom.keyModal.classList.remove('show');
+
+      dom.btnToggleKeyVis.onclick = () => {
+        dom.inputKey.type = dom.inputKey.type === 'password' ? 'text' : 'password';
+      };
+
+      dom.inputChannel.addEventListener('input', () => handleModalSmartInput(dom.inputChannel));
+      dom.inputKey.addEventListener('input', () => handleModalSmartInput(dom.inputKey));
+
       dom.btnSaveKey.onclick = async () => {
-        const val = dom.inputKey.value.trim();
-        const b = parseKeyBytes(val);
-        if (!b) {
-          alert('密钥格式不正确！请输入 64 位 Hex 字符串或 32 字节 Base64。');
+        handleModalSmartInput(dom.inputKey);
+        handleModalSmartInput(dom.inputChannel);
+
+        const ch = dom.inputChannel.value.trim() || 'ch_default';
+        if (!/^[a-zA-Z0-9_-]{4,64}$/.test(ch)) {
+          setModalAlert('通道 ID 需为 4–64 位字母、数字、下划线或连字符。');
+          dom.inputChannel.focus();
           return;
         }
-        window.location.hash = 'key=' + val;
-        window.location.reload();
+        const keyCandidate = dom.inputKey.value.trim();
+        if (!parseKeyBytes(keyCandidate)) {
+          setModalAlert('密钥格式无效：请粘贴完整的分享链接，或输入 64 位 Hex / 32 字节 Base64 密钥。');
+          dom.inputKey.focus();
+          return;
+        }
+        setModalAlert('');
+        dom.keyModal.classList.remove('show');
+        await applyCredentials(ch, keyCandidate, true);
+        showToast('解密密钥已激活');
       };
 
       document.addEventListener('visibilitychange', () => {
@@ -1780,7 +2963,7 @@ function renderDashboardHtml() {
         if (wasIdle && !document.hidden) scheduleNextPoll();
       };
       window.addEventListener('focus', markUserActive, { passive: true });
-      document.addEventListener('pointerdown', markUserActive, { passive: true });
+      window.addEventListener('pointerdown', markUserActive, { passive: true });
 
       document.addEventListener('keydown', (e) => {
         const activeTag = document.activeElement ? document.activeElement.tagName : '';

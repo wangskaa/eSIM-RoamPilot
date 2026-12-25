@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart'
 import 'package:permission_handler/permission_handler.dart';
 import '../../settings/app_settings.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/common/pilot_visuals.dart';
 import '../../widgets/styled_header_scaffold.dart';
 import '../../l10n/app_localizations.dart';
 import '../../services/local_notification_service.dart';
@@ -186,10 +187,10 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
               ];
 
               return MasonryGridView.count(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
                 crossAxisCount: colCount,
-                mainAxisSpacing: 32,
-                crossAxisSpacing: 32,
+                mainAxisSpacing: 20,
+                crossAxisSpacing: 20,
                 itemCount: sections.length,
                 itemBuilder: (context, index) => sections[index],
               );
@@ -205,39 +206,31 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
     required String title,
     required List<Widget> children,
   }) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.only(left: 8, bottom: 12),
+          padding: const EdgeInsets.only(left: 4, bottom: 8),
           child: Text(
             title.toUpperCase(),
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w900,
-              color: theme.colorScheme.primary,
-              letterSpacing: 2.0,
+            style: AppTheme.defaultFont(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: tokens.textSecondary,
+              letterSpacing: 1.0,
             ),
           ),
         ),
         Container(
           decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(
-                  alpha: theme.brightness == Brightness.dark ? 0.3 : 0.04,
-                ),
-                blurRadius: 20,
-                offset: const Offset(0, 8),
-              ),
-            ],
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(tokens.cardRadius),
+            border: Border.all(color: tokens.border),
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(tokens.cardRadius),
             child: Column(
               children: [
                 for (int i = 0; i < children.length; i++) ...[
@@ -253,13 +246,11 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
   }
 
   Widget _buildDivider(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     return Divider(
       height: 1,
-      indent: 72,
-      color: theme.dividerColor.withValues(
-        alpha: theme.brightness == Brightness.dark ? 0.1 : 0.05,
-      ),
+      indent: 66,
+      color: tokens.border,
     );
   }
 
@@ -271,11 +262,20 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
     required Widget child,
     VoidCallback? onTap,
     EdgeInsetsGeometry padding = const EdgeInsets.symmetric(
-      horizontal: 20,
-      vertical: 20,
+      horizontal: 16,
+      vertical: 13,
     ),
   }) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
+    Widget normalizedIcon = icon;
+    if (icon is Container && icon.child is Icon) {
+      final inner = icon.child! as Icon;
+      normalizedIcon = PilotIconBox(
+        icon: inner.icon ?? Icons.label_outline_rounded,
+        size: 36,
+        iconSize: 18,
+      );
+    }
 
     return Material(
       color: Colors.transparent,
@@ -285,28 +285,32 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
           padding: padding,
           child: Row(
             children: [
-              icon,
-              const SizedBox(width: 16),
+              normalizedIcon,
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       title,
-                      style: TextStyle(
-                        fontSize: 16,
+                      style: AppTheme.defaultFont(
+                        fontSize: 14.5,
                         fontWeight: FontWeight.w600,
-                        color: theme.colorScheme.onSurface,
+                        letterSpacing: -0.15,
+                        color: tokens.textPrimary,
                       ),
                     ),
-                    if (subtitle != null)
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 2),
                       Text(
                         subtitle,
-                        style: TextStyle(
+                        style: AppTheme.defaultFont(
                           fontSize: 12,
-                          color: AppTheme.onSurfaceSubtle(context),
+                          height: 1.35,
+                          color: tokens.textSecondary,
                         ),
                       ),
+                    ],
                   ],
                 ),
               ),

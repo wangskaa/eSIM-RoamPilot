@@ -17,6 +17,7 @@ import '../version.dart';
 import '../config.dart';
 import 'build_capabilities.dart';
 import '../services/location_mapping_resolver.dart';
+import '../theme/pilot_theme_tokens.dart';
 import 'package:yaml/yaml.dart';
 
 class BrowserTabConfig {
@@ -154,10 +155,12 @@ class AppSettings extends ChangeNotifier {
   String get appName {
     final v = variant;
     if (v == 'esim9') return '9eSIM';
-    if (v == 'nexus' || v == 'm' || v == 'matrix' || v == 'roampilot') return 'eSIM-RoamPilot';
-    if (v == 'community') return 'NekokoLPA 2 Community';
-    if (v == 'community-rooted') return 'NekokoLPA 2 Community Rooted';
-    return 'eSIM-RoamPilot';
+    if (v == 'nexus' || v == 'm' || v == 'matrix' || v == 'roampilot') {
+      return 'SimPilot';
+    }
+    if (v == 'community') return 'SimPilot';
+    if (v == 'community-rooted') return 'SimPilot Root';
+    return 'SimPilot';
   }
 
   String get userAgent {
@@ -182,6 +185,12 @@ class AppSettings extends ChangeNotifier {
 
   AppThemeType _themeType = AppThemeType.custom;
   AppThemeType get themeType => _themeType;
+
+  RoamThemePreset _themePreset = RoamThemePreset.bento;
+  RoamThemePreset get themePreset => _themePreset;
+
+  bool _compactProfileCards = false;
+  bool get compactProfileCards => _compactProfileCards;
 
   bool _autoLoadProfiles = true;
   bool get autoLoadProfiles => _autoLoadProfiles;
@@ -877,6 +886,18 @@ class AppSettings extends ChangeNotifier {
         _prefs?.getBool('enableQrtrConnector') ?? await QrtrHost.isSupported();
     _enableSeHalConnector = _prefs?.getBool('enableSeHalConnector') ?? false;
     _enableGlassUi = _prefs?.getBool('enableGlassUi') ?? false;
+    final savedPreset = _prefs?.getString('themePreset');
+    if (savedPreset != null && savedPreset.isNotEmpty) {
+      _themePreset = RoamThemePreset.fromName(savedPreset);
+      if (_themePreset == RoamThemePreset.aurora) {
+        _enableGlassUi = true;
+      }
+    } else if (_enableGlassUi) {
+      _themePreset = RoamThemePreset.aurora;
+    } else {
+      _themePreset = RoamThemePreset.bento;
+    }
+    _compactProfileCards = _prefs?.getBool('compactProfileCards') ?? false;
     _glassIntensity = _prefs?.getString('glassIntensity') ?? 'normal';
     _glassDegradeOnScroll =
         _prefs?.getBool('glassDegradeOnScroll') ?? true;
@@ -1165,6 +1186,21 @@ class AppSettings extends ChangeNotifier {
   Future<void> setThemeType(AppThemeType value) async {
     _themeType = value;
     await _prefs?.setString('themeType', value.name);
+    notifyListeners();
+  }
+
+  Future<void> setThemePreset(RoamThemePreset preset) async {
+    _themePreset = preset;
+    _enableGlassUi = preset == RoamThemePreset.aurora;
+    await _prefs?.setString('themePreset', preset.name);
+    await _prefs?.setBool('enableGlassUi', _enableGlassUi);
+    notifyListeners();
+  }
+
+  Future<void> setCompactProfileCards(bool value) async {
+    if (_compactProfileCards == value) return;
+    _compactProfileCards = value;
+    await _prefs?.setBool('compactProfileCards', value);
     notifyListeners();
   }
 
@@ -1674,6 +1710,13 @@ class AppSettings extends ChangeNotifier {
 
   Future<void> setEnableGlassUi(bool value) async {
     _enableGlassUi = value;
+    if (value && _themePreset != RoamThemePreset.aurora) {
+      _themePreset = RoamThemePreset.aurora;
+      await _prefs?.setString('themePreset', _themePreset.name);
+    } else if (!value && _themePreset == RoamThemePreset.aurora) {
+      _themePreset = RoamThemePreset.bento;
+      await _prefs?.setString('themePreset', _themePreset.name);
+    }
     await _prefs?.setBool('enableGlassUi', value);
     notifyListeners();
   }

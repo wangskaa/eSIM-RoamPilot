@@ -74,3 +74,8 @@ signer/
 .wrangler/
 .dev.vars
 .kotlin/
+
+# Local AI agent workspace safety rules
+/AGENTS.md
+/.agents/
+

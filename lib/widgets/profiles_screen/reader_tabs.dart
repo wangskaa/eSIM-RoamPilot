@@ -18,24 +18,24 @@ class ReaderTabs extends StatelessWidget implements PreferredSizeWidget {
   });
 
   @override
-  Size get preferredSize => const Size.fromHeight(60);
+  Size get preferredSize => const Size.fromHeight(48);
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final isExtremelySmall = MediaQuery.of(context).size.width < 300;
-    final glass = AppSettings().enableGlassUi;
+    final glass = AppSettings().enableGlassUi || tokens.isGlass;
+    final outerRadius = tokens.smallRadius + 2;
+    final innerRadius = tokens.smallRadius;
 
     final tabContainer = Container(
-      padding: const EdgeInsets.all(4),
+      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: glass
-            ? Colors.white.withValues(alpha: 0.04)
-            : theme.colorScheme.onSurface.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(glass ? 16 : 25),
-        border: glass
-            ? Border.all(color: Colors.white.withValues(alpha: 0.20))
-            : null,
+            ? Colors.white.withValues(alpha: tokens.isDark ? 0.06 : 0.45)
+            : tokens.surfaceElevated,
+        borderRadius: BorderRadius.circular(outerRadius),
+        border: Border.all(color: tokens.border),
       ),
       child: TabBar(
         controller: tabController,
@@ -44,86 +44,88 @@ class ReaderTabs extends StatelessWidget implements PreferredSizeWidget {
         overlayColor: WidgetStateProperty.all(Colors.transparent),
         splashFactory: NoSplash.splashFactory,
         indicator: BoxDecoration(
-          borderRadius: BorderRadius.circular(glass ? 12 : 20),
+          borderRadius: BorderRadius.circular(innerRadius),
           color: glass
-              ? Colors.white.withValues(alpha: 0.16)
-              : theme.colorScheme.surface,
-          border: glass
-              ? Border.all(color: Colors.white.withValues(alpha: 0.25))
-              : null,
-          boxShadow: (theme.brightness == Brightness.dark || glass)
+              ? tokens.primary.withValues(alpha: tokens.isDark ? 0.24 : 0.14)
+              : tokens.surface,
+          border: Border.all(
+            color: tokens.primary.withValues(alpha: tokens.isDark ? 0.45 : 0.28),
+          ),
+          boxShadow: (tokens.isDark || glass)
               ? null
               : [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.08),
-                    blurRadius: 4,
-                    offset: const Offset(0, 2),
+                    color: Colors.black.withValues(alpha: 0.04),
+                    blurRadius: 6,
+                    offset: const Offset(0, 1),
                   ),
                 ],
         ),
-          labelColor: theme.colorScheme.primary,
-          unselectedLabelColor: AppTheme.onSurfaceSubtle(context),
-          labelStyle: TextStyle(
-            fontWeight: FontWeight.w600,
-            fontSize: isExtremelySmall ? 11 : 13,
-          ),
-          unselectedLabelStyle: TextStyle(
-            fontWeight: FontWeight.w600,
-            fontSize: isExtremelySmall ? 11 : 13,
-          ),
-          tabs: readers.map((r) {
-            final displayName = r.name;
-            final parts = displayName.split('|');
-            final isSelected = tabController.index == readers.indexOf(r);
+        labelColor: tokens.primary,
+        unselectedLabelColor: tokens.textSecondary,
+        labelStyle: AppTheme.defaultFont(
+          fontWeight: FontWeight.w700,
+          fontSize: isExtremelySmall ? 11 : 13,
+          letterSpacing: -0.1,
+        ),
+        unselectedLabelStyle: AppTheme.defaultFont(
+          fontWeight: FontWeight.w600,
+          fontSize: isExtremelySmall ? 11 : 13,
+          letterSpacing: -0.1,
+        ),
+        tabs: readers.map((r) {
+          final displayName = r.name;
+          final parts = displayName.split('|');
+          final isSelected = tabController.index == readers.indexOf(r);
 
-            return Tab(
-              height: 42,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (!isExtremelySmall) ...[
-                    _buildReaderIcon(context, r.id, isSelected),
-                    SizedBox(width: isExtremelySmall ? 3 : 6),
-                  ],
-                  Flexible(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+          return Tab(
+            height: 38,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!isExtremelySmall) ...[
+                  _buildReaderIcon(context, r.id, isSelected),
+                  SizedBox(width: isExtremelySmall ? 3 : 6),
+                ],
+                Flexible(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        parts[0].trim(),
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                      ),
+                      if (parts.length > 1)
                         Text(
-                          parts[0],
+                          parts[1].trim(),
+                          style: TextStyle(
+                            fontSize: isExtremelySmall ? 9 : 10,
+                            fontWeight: FontWeight.w500,
+                            color:
+                                (isSelected
+                                        ? tokens.primary
+                                        : tokens.textSecondary)
+                                    .withValues(alpha: 0.78),
+                          ),
                           overflow: TextOverflow.ellipsis,
                           maxLines: 1,
                         ),
-                        if (parts.length > 1)
-                          Text(
-                            parts[1],
-                            style: TextStyle(
-                              fontSize: isExtremelySmall ? 9 : 10,
-                              fontWeight: FontWeight.w400,
-                              color:
-                                  (isSelected
-                                          ? theme.colorScheme.primary
-                                          : AppTheme.onSurfaceSubtle(context))
-                                      .withValues(alpha: 0.7),
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                            maxLines: 1,
-                          ),
-                      ],
-                    ),
+                    ],
                   ),
-                ],
-              ),
-            );
-          }).toList(),
-        ),
-      );
+                ),
+              ],
+            ),
+          );
+        }).toList(),
+      ),
+    );
 
     if (glass) {
       return GlassSurface(
-        radius: 16,
+        radius: outerRadius,
         child: tabContainer,
       );
     }

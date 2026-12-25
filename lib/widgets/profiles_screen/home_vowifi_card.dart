@@ -8,10 +8,12 @@ import '../../adapter/euicc_adapter.dart';
 import '../../data/carrier_directory.dart';
 import '../../models/euicc_profile.dart';
 import '../../settings/app_settings.dart';
-import '../../utils/mcc_mapper.dart';
+import '../../theme/pilot_theme_tokens.dart';
 import '../../vowifi/session_owner.dart';
 import '../../vowifi/settings_store.dart';
 import '../../vowifi/vowifi_service.dart';
+import '../common/pilot_visuals.dart';
+import '../glass/glass_surface.dart';
 
 /// SIMHub-style inline Wi-Fi Calling control & status card embedded directly
 /// at the top of the Home (`管理`) profile list when the active reader supports
@@ -239,8 +241,8 @@ class _HomeVoWifiCardState extends State<HomeVoWifiCard> {
     if (!VoWifiService.supports(widget.reader)) {
       return const SizedBox.shrink();
     }
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
+    final tokens = PilotThemeTokens.of(context);
+    final isGlass = AppSettings().enableGlassUi || tokens.isGlass;
     final activeSvc = _activeServiceForThisReader;
     final lastSvc = _serviceForThisReader;
     final isOn = activeSvc != null || _toggling;
@@ -266,11 +268,6 @@ class _HomeVoWifiCardState extends State<HomeVoWifiCard> {
       carrierLabel,
       if (plmn.isNotEmpty) 'PLMN $plmn',
     ];
-    final flagEmoji = MccMapper.getFlagEmoji(
-      mcc.isEmpty ? null : mcc,
-      mnc: mnc.isEmpty ? null : mnc,
-      iccid: activeSvc?.lineKey ?? profile?.iccid,
-    );
     final cardAlias = profile?.displayName.trim() ??
         VoWifiSessionOwner.instance.aliasForIccid(activeSvc?.lineKey) ??
         '';
@@ -280,18 +277,16 @@ class _HomeVoWifiCardState extends State<HomeVoWifiCard> {
     final (completedStages, activeStageIdx) = _computeSixStages(activeSvc);
 
     String? statusPillText;
-    Color statusPillBg = const Color(0xFF34C759).withValues(alpha: 0.14);
-    Color statusPillFg = isDark
-        ? const Color(0xFF4ADE80)
-        : const Color(0xFF1E7E3E);
+    Color statusPillBg = tokens.secondary.withValues(alpha: 0.14);
+    Color statusPillFg = tokens.secondary;
 
     if (registered) {
       statusPillText = (activeSvc?.callReady == true)
           ? '已注册，可以收发短信与语音'
           : '已注册，可以收发短信';
     } else if (isOn) {
-      statusPillBg = theme.colorScheme.primary.withValues(alpha: 0.12);
-      statusPillFg = theme.colorScheme.primary;
+      statusPillBg = tokens.primary.withValues(alpha: 0.12);
+      statusPillFg = tokens.primary;
       statusPillText = switch (activeStageIdx) {
         0 => '正在读取 SIM 卡与解析 ePDG…',
         1 => '正在建立 IKEv2 安全关联…',
@@ -300,13 +295,16 @@ class _HomeVoWifiCardState extends State<HomeVoWifiCard> {
         _ => '正在拉起 Wi-Fi 通话…',
       };
     } else if (errorText != null && errorText.isNotEmpty) {
-      statusPillBg = theme.colorScheme.error.withValues(alpha: 0.12);
-      statusPillFg = theme.colorScheme.error;
+      statusPillBg = tokens.danger.withValues(alpha: 0.12);
+      statusPillFg = tokens.danger;
       statusPillText = errorText;
     }
 
-    final rawPhone =
-        activeSvc?.ownNumberDisplay ?? activeSvc?.ownPhoneNumber;
+    final rawPhoneCandidate =
+        activeSvc?.ownPhoneNumber ?? activeSvc?.ownNumberDisplay;
+    final rawPhone = rawPhoneCandidate
+        ?.replaceFirst(RegExp(r'^[^\d+]+\s*'), '')
+        .trim();
     final hidePhone =
         AppSettings().nicknameRedactionMode ==
         NicknameRedactionMode.redactPhoneNumbers;
@@ -315,380 +313,370 @@ class _HomeVoWifiCardState extends State<HomeVoWifiCard> {
         : (hidePhone ? rawPhone.replaceAll(RegExp(r'\d'), '•') : rawPhone);
 
     const stageLabels = ['解析', 'IKE', '认证', '隧道', 'IMS', '就绪'];
-    const greenActive = Color(0xFF2E9B4F);
+    final activeGreen = tokens.secondary;
 
-    return Container(
-      key: const ValueKey('home-inline-vowifi-card'),
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.fromLTRB(14, 13, 12, 13),
-      decoration: BoxDecoration(
-        color: isDark
-            ? theme.colorScheme.surfaceContainerHigh
-            : theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: registered
-              ? greenActive.withValues(alpha: 0.45)
-              : theme.dividerColor.withValues(alpha: 0.14),
-          width: registered ? 1.5 : 1.0,
+    final innerCard = ThemeIndustrialOverlay(
+      active: registered,
+      child: Container(
+        key: const ValueKey('home-inline-vowifi-card'),
+        padding: const EdgeInsets.fromLTRB(14, 13, 12, 13),
+        decoration: BoxDecoration(
+          color: isGlass
+              ? Colors.transparent
+              : (registered ? tokens.surfaceActive : tokens.surface),
+          borderRadius: BorderRadius.circular(tokens.cardRadius),
+          border: isGlass
+              ? null
+              : Border.all(
+                  color: registered ? activeGreen : tokens.border,
+                  width: registered ? 1.6 : 1.0,
+                ),
         ),
-        boxShadow: [
-          if (!isDark)
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.03),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: theme.colorScheme.surfaceContainerHighest.withValues(
-                    alpha: 0.65,
-                  ),
-                ),
-                child: Text(
-                  flagEmoji,
-                  style: const TextStyle(fontSize: 22, height: 1.0),
-                ),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () => widget.onOpenConsole(
-                    initialTab: 0,
-                    overrideIccid: profile?.iccid,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              'Wi-Fi 通话',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                color: theme.colorScheme.onSurface,
-                              ),
-                            ),
-                          ),
-                          if (cardAlias.isNotEmpty) ...[
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: theme.colorScheme.primary.withValues(
-                                    alpha: 0.10,
-                                  ),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  cardAlias,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: theme.colorScheme.primary,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitleParts.join(' · '),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: theme.colorScheme.onSurface.withValues(
-                            alpha: 0.62,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              PopupMenuButton<int>(
-                tooltip: 'Wi-Fi 通话菜单',
-                icon: Icon(
-                  Icons.more_horiz_rounded,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-                onSelected: (tab) => widget.onOpenConsole(
-                  initialTab: tab,
-                  overrideIccid: profile?.iccid,
-                ),
-                itemBuilder: (_) => const [
-                  PopupMenuItem(
-                    value: 0,
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.terminal_rounded, size: 20),
-                      title: Text('连接日志与详情'),
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 1,
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.sms_outlined, size: 20),
-                      title: Text('信息（收发短信）'),
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 2,
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.dialpad_rounded, size: 20),
-                      title: Text('拨号键盘 / USSD'),
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 3,
-                    child: ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.tune_rounded, size: 20),
-                      title: Text('查看 / 修改配置'),
-                    ),
-                  ),
-                ],
-              ),
-              Transform.scale(
-                scale: 0.92,
-                child: CupertinoSwitch(
-                  value: isOn,
-                  activeTrackColor: const Color(0xFF34C759),
-                  onChanged: (_toggling || widget.isSwitchingProfile)
-                      ? null
-                      : _handleToggle,
-                ),
-              ),
-            ],
-          ),
-          if (statusPillText != null) ...[
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: statusPillBg,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(
-                statusPillText,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: statusPillFg,
-                ),
-              ),
-            ),
-          ],
-          if (isOn || registered) ...[
-            const SizedBox(height: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             Row(
               children: [
-                for (var i = 0; i < stageLabels.length; i++) ...[
-                  Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 22,
-                        height: 22,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: i < completedStages
-                              ? greenActive
-                              : (i == activeStageIdx
-                                    ? theme.colorScheme.primary
-                                    : theme
-                                          .colorScheme
-                                          .surfaceContainerHighest),
-                        ),
-                        child: i < completedStages
-                            ? const Icon(
-                                Icons.check_rounded,
-                                size: 14,
-                                color: Colors.white,
-                              )
-                            : (i == activeStageIdx
-                                  ? const SizedBox(
-                                      width: 10,
-                                      height: 10,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 1.8,
-                                        color: Colors.white,
-                                      ),
-                                    )
-                                  : CircleAvatar(
-                                      radius: 3,
-                                      backgroundColor: theme
-                                          .colorScheme
-                                          .onSurfaceVariant
-                                          .withValues(alpha: 0.4),
-                                    )),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        stageLabels[i],
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: i < completedStages
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          color: i < completedStages
-                              ? greenActive
-                              : theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (i < stageLabels.length - 1)
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 16),
-                        child: Container(
-                          height: 2,
-                          color: (i + 1) < completedStages ||
-                                  (completedStages == stageLabels.length)
-                              ? greenActive
-                              : theme.colorScheme.surfaceContainerHighest,
-                        ),
-                      ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    EuiccGoldChipIcon(size: 28, active: isOn),
+                    const SizedBox(height: 4),
+                    IsoCountryBadge(
+                      mcc: mcc.isEmpty ? null : mcc,
+                      mnc: mnc.isEmpty ? null : mnc,
+                      iccid: activeSvc?.lineKey ?? profile?.iccid,
+                      carrierHint: carrierLabel,
+                      compact: true,
                     ),
-                ],
-              ],
-            ),
-          ],
-          if (registered) ...[
-            const SizedBox(height: 10),
-            Divider(
-              height: 1,
-              color: theme.dividerColor.withValues(alpha: 0.16),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                const Icon(
-                  Icons.call_rounded,
-                  size: 16,
-                  color: greenActive,
+                  ],
                 ),
-                const SizedBox(width: 5),
+                const SizedBox(width: 11),
                 Expanded(
-                  child: GestureDetector(
-                    onTap: rawPhone == null || rawPhone.isEmpty
-                        ? null
-                        : () {
-                            Clipboard.setData(ClipboardData(text: rawPhone));
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(content: Text('已复制本机号码')),
-                            );
-                          },
-                    child: Row(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () => widget.onOpenConsole(
+                      initialTab: 0,
+                      overrideIccid: profile?.iccid,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Flexible(
-                          child: Text(
-                            displayPhone ?? 'IMS 已就绪',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: theme.colorScheme.onSurface,
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                'Wi-Fi 通话',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  color: tokens.textPrimary,
+                                ),
+                              ),
                             ),
-                          ),
+                            if (cardAlias.isNotEmpty) ...[
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: tokens.primary.withValues(
+                                      alpha: 0.14,
+                                    ),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    cardAlias,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: tokens.primary,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
-                        const SizedBox(width: 10),
-                        Icon(
-                          Icons.access_time_rounded,
-                          size: 15,
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 3),
+                        const SizedBox(height: 2),
                         Text(
-                          _formatElapsed(activeSvc?.registeredSince),
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                            color: theme.colorScheme.onSurfaceVariant,
-                            fontWeight: FontWeight.w600,
+                          subtitleParts.join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tokens.tabularStyle(
+                            fontSize: 11.5,
+                            color: tokens.textSecondary,
                           ),
                         ),
                       ],
                     ),
                   ),
                 ),
-                InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () => widget.onOpenConsole(
-                    initialTab: 1,
+                PopupMenuButton<int>(
+                  tooltip: 'Wi-Fi 通话菜单',
+                  icon: Icon(
+                    Icons.more_horiz_rounded,
+                    color: tokens.textSecondary,
+                  ),
+                  onSelected: (tab) => widget.onOpenConsole(
+                    initialTab: tab,
                     overrideIccid: profile?.iccid,
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(
+                      value: 0,
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.terminal_rounded, size: 20),
+                        title: Text('连接日志与详情'),
+                      ),
                     ),
-                    child: Icon(
-                      Icons.sms_outlined,
-                      size: 19,
-                      color: theme.colorScheme.primary,
+                    PopupMenuItem(
+                      value: 1,
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.sms_outlined, size: 20),
+                        title: Text('信息（收发短信）'),
+                      ),
                     ),
-                  ),
+                    PopupMenuItem(
+                      value: 2,
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.dialpad_rounded, size: 20),
+                        title: Text('拨号键盘 / USSD'),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 3,
+                      child: ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.tune_rounded, size: 20),
+                        title: Text('查看 / 修改配置'),
+                      ),
+                    ),
+                  ],
                 ),
-                InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () => widget.onOpenConsole(
-                    initialTab: 2,
-                    overrideIccid: profile?.iccid,
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    child: Icon(
-                      Icons.dialpad_rounded,
-                      size: 19,
-                      color: theme.colorScheme.primary,
-                    ),
+                Transform.scale(
+                  scale: 0.92,
+                  child: CupertinoSwitch(
+                    value: isOn,
+                    activeTrackColor: activeGreen,
+                    onChanged: (_toggling || widget.isSwitchingProfile)
+                        ? null
+                        : _handleToggle,
                   ),
                 ),
               ],
             ),
+            if (statusPillText != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: statusPillBg,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  statusPillText,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: statusPillFg,
+                  ),
+                ),
+              ),
+            ],
+            if (isOn || registered) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  for (var i = 0; i < stageLabels.length; i++) ...[
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 22,
+                          height: 22,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: i < completedStages
+                                ? activeGreen
+                                : (i == activeStageIdx
+                                      ? tokens.primary
+                                      : tokens.surfaceElevated),
+                          ),
+                          child: i < completedStages
+                              ? const Icon(
+                                  Icons.check_rounded,
+                                  size: 14,
+                                  color: Colors.white,
+                                )
+                              : (i == activeStageIdx
+                                    ? const SizedBox(
+                                        width: 10,
+                                        height: 10,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 1.8,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : CircleAvatar(
+                                        radius: 3,
+                                        backgroundColor: tokens.textSecondary
+                                            .withValues(alpha: 0.4),
+                                      )),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          stageLabels[i],
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: i < completedStages
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                            color: i < completedStages
+                                ? activeGreen
+                                : tokens.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (i < stageLabels.length - 1)
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 16),
+                          child: Container(
+                            height: 2,
+                            color: (i + 1) < completedStages ||
+                                    (completedStages == stageLabels.length)
+                                ? activeGreen
+                                : tokens.border,
+                          ),
+                        ),
+                      ),
+                  ],
+                ],
+              ),
+            ],
+            if (registered) ...[
+              const SizedBox(height: 10),
+              Divider(height: 1, color: tokens.border),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Icon(Icons.call_rounded, size: 16, color: activeGreen),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: rawPhone == null || rawPhone.isEmpty
+                          ? null
+                          : () {
+                              Clipboard.setData(ClipboardData(text: rawPhone));
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('已复制本机号码')),
+                              );
+                            },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                displayPhone ?? 'IMS 已就绪',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: tokens.tabularStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: tokens.textPrimary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Icon(
+                              Icons.access_time_rounded,
+                              size: 14,
+                              color: tokens.textSecondary,
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              _formatElapsed(activeSvc?.registeredSince),
+                              style: tokens.tabularStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: tokens.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '打开 VoWiFi 短信',
+                    onPressed: () => widget.onOpenConsole(
+                      initialTab: 1,
+                      overrideIccid: profile?.iccid,
+                    ),
+                    icon: Icon(
+                      Icons.sms_outlined,
+                      size: 19,
+                      color: tokens.primary,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '打开拨号键盘与 USSD',
+                    onPressed: () => widget.onOpenConsole(
+                      initialTab: 2,
+                      overrideIccid: profile?.iccid,
+                    ),
+                    icon: Icon(
+                      Icons.dialpad_rounded,
+                      size: 19,
+                      color: tokens.primary,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
-        ],
+        ),
       ),
+    );
+
+    if (isGlass) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: GlassSurface(
+          radius: tokens.cardRadius,
+          accentColor: registered ? activeGreen : null,
+          child: innerCard,
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: innerCard,
     );
   }
 }

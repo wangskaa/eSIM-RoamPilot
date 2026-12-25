@@ -17,7 +17,9 @@ import '../services/proxy_linkage_service.dart';
 import '../services/remote_gateway_service.dart';
 import '../services/sim_pin_service.dart';
 import '../settings/app_settings.dart';
+import '../theme/app_theme.dart';
 import '../utils/platform_adapter.dart';
+import '../widgets/common/pilot_visuals.dart';
 import '../widgets/profiles_screen/ble_scan_dialog.dart';
 import '../widgets/sim_pin_dialog.dart';
 import 'call_history_page.dart';
@@ -1256,14 +1258,14 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
     };
   }
 
-  Color _statusBadgeColor(ThemeData theme) {
+  Color _statusBadgeColor(PilotThemeTokens tokens) {
     final s = _service;
     if (s == null || (!s.active && !s.busy)) {
-      return theme.colorScheme.outline;
+      return tokens.textSecondary;
     }
-    if (s.registered) return Colors.green.shade700;
-    if (s.phase == 'failed' || s.error != null) return theme.colorScheme.error;
-    return Colors.orange.shade800;
+    if (s.registered) return tokens.secondary;
+    if (s.phase == 'failed' || s.error != null) return tokens.danger;
+    return tokens.warning;
   }
 
   String _readerKindLabel(Reader reader) {
@@ -1293,34 +1295,44 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final statusColor = _statusBadgeColor(theme);
+    final tokens = PilotThemeTokens.of(context);
+    final statusColor = _statusBadgeColor(tokens);
     final unreadMsgCount = _allMessages
         .where((m) => m['direction'] == 'incoming' && m['is_read'] == 0)
         .length;
 
     return Scaffold(
+      backgroundColor: tokens.background,
       appBar: AppBar(
+        backgroundColor: tokens.surface,
         automaticallyImplyLeading: !widget.embeddedInMainTab,
         titleSpacing: widget.embeddedInMainTab ? 16 : 0,
         title: Row(
           children: [
-            const Flexible(
+            Flexible(
               child: Text(
                 'Wi-Fi 通话',
                 overflow: TextOverflow.ellipsis,
+                style: AppTheme.defaultFont(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.25,
+                  color: tokens.textPrimary,
+                ),
               ),
             ),
             const SizedBox(width: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
-                color: statusColor.withValues(alpha: 0.14),
+                color: statusColor.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: statusColor.withValues(alpha: 0.45)),
+                border: Border.all(color: statusColor.withValues(alpha: 0.38)),
               ),
               child: Text(
                 _statusBadgeLabel(),
-                style: theme.textTheme.labelSmall?.copyWith(
+                style: tokens.tabularStyle(
+                  fontSize: 10.5,
                   color: statusColor,
                   fontWeight: FontWeight.w700,
                 ),
@@ -1332,17 +1344,19 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
           IconButton(
             key: const ValueKey('vowifi-console-privacy-toggle'),
             tooltip: _privacyMasked ? '显示号码与短信明文' : '开启截图打码',
-            color: _privacyMasked ? theme.colorScheme.primary : null,
+            color: _privacyMasked ? tokens.primary : tokens.textSecondary,
             onPressed: () =>
                 setState(() => _privacyMasked = !_privacyMasked),
             icon: Icon(
               _privacyMasked
                   ? Icons.visibility_off_outlined
                   : Icons.visibility_outlined,
+              size: 20,
             ),
           ),
           IconButton(
             tooltip: '刷新读卡器',
+            color: tokens.textSecondary,
             onPressed: _loadingReaders ? null : () => _refreshReaders(force: true),
             icon: _loadingReaders
                 ? const SizedBox(
@@ -1350,13 +1364,14 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                     height: 18,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Icon(Icons.refresh),
+                : const Icon(Icons.refresh_rounded, size: 20),
           ),
           if (!PlatformX.isLinux && AppSettings().enableBleConnector)
             IconButton(
               tooltip: '扫描蓝牙读卡器',
+              color: tokens.textSecondary,
               onPressed: _scanBluetooth,
-              icon: const Icon(Icons.bluetooth_searching),
+              icon: const Icon(Icons.bluetooth_searching_rounded, size: 20),
             ),
         ],
         bottom: TabBar(
@@ -1366,7 +1381,7 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
           tabs: [
             const Tab(
               key: ValueKey('vowifi-console-tab-connect'),
-              icon: Icon(Icons.wifi_calling_3, size: 20),
+              icon: Icon(Icons.graphic_eq_rounded, size: 19),
               text: '连接日志',
             ),
             Tab(
@@ -1374,18 +1389,18 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
               icon: Badge(
                 isLabelVisible: unreadMsgCount > 0,
                 label: Text('$unreadMsgCount'),
-                child: const Icon(Icons.sms_outlined, size: 20),
+                child: const Icon(Icons.chat_bubble_outline_rounded, size: 19),
               ),
               text: '信息',
             ),
             const Tab(
               key: ValueKey('vowifi-console-tab-dialer'),
-              icon: Icon(Icons.dialpad_rounded, size: 20),
+              icon: Icon(Icons.dialpad_rounded, size: 19),
               text: '拨号键盘',
             ),
             const Tab(
               key: ValueKey('vowifi-console-tab-config'),
-              icon: Icon(Icons.tune_rounded, size: 20),
+              icon: Icon(Icons.tune_rounded, size: 19),
               text: '配置',
             ),
           ],
@@ -1506,6 +1521,7 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                     children: [
                       for (final reader in _readers)
                         ChoiceChip(
+                          showCheckmark: false,
                           avatar: Icon(_readerKindIcon(reader), size: 16),
                           label: Text(
                             '${reader.name.split('|').first.trim()} · ${_readerKindLabel(reader)}',
@@ -1591,28 +1607,28 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                       Icons.bolt_rounded,
                       '代理: $proxyMode',
                       color: _proxyCtrl.text.trim().isEmpty
-                          ? Colors.teal
-                          : Colors.indigo,
+                          ? PilotThemeTokens.of(context).secondary
+                          : PilotThemeTokens.of(context).primary,
                     ),
                     _miniTag(
                       theme,
                       Icons.dns_outlined,
                       'ePDG: $epdgHost',
-                      color: theme.colorScheme.primary,
+                      color: PilotThemeTokens.of(context).primary,
                     ),
                     if (_effectiveProfileIccid != null)
                       _miniTag(
                         theme,
                         Icons.credit_card_rounded,
                         '当前卡: ${_effectiveCardAlias != null && _effectiveCardAlias!.isNotEmpty ? '$_effectiveCardAlias · ' : ''}${VoWifiLogStore.maskTail(_effectiveProfileIccid!)}',
-                        color: Colors.blueGrey,
+                        color: PilotThemeTokens.of(context).textSecondary,
                       ),
                     if ((service?.status['carrier']?.toString() ?? '').isNotEmpty)
                       _miniTag(
                         theme,
                         Icons.cell_tower_rounded,
                         '模板: ${service!.status['carrier']}',
-                        color: Colors.deepPurple,
+                        color: PilotThemeTokens.of(context).primary,
                       ),
                   ],
                 ),
@@ -1804,7 +1820,7 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                             error.toLowerCase().contains('ike')) ...[
                           const SizedBox(height: 6),
                           Text(
-                            '提示：若手机开启了 Clash / VPN 的 Fake-IP 全局 TUN，会导致直连 ePDG 解析到虚拟 IP 超时；请将 eSIM-RoamPilot 加入代理分流绕过（VOXI / Three UK 直连），或在「配置」页填入本地 SOCKS5 代理。',
+                            '提示：若手机开启了 Clash / VPN 的 Fake-IP 全局 TUN，会导致直连 ePDG 解析到虚拟 IP 超时；请将 SimPilot 加入代理分流绕过（VOXI / Three UK 直连），或在「配置」页填入本地 SOCKS5 代理。',
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: theme.colorScheme.onErrorContainer
                                   .withValues(alpha: 0.85),
@@ -2418,12 +2434,10 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
             overflow: TextOverflow.ellipsis,
           ),
           if (otp != null && !_privacyMasked) ...[
-            const SizedBox(height: 4),
-            ActionChip(
-              avatar: const Icon(Icons.copy_rounded, size: 14),
-              label: Text('复制验证码 $otp'),
-              visualDensity: VisualDensity.compact,
-              onPressed: () => _copyText(otp, '已复制验证码 $otp'),
+            const SizedBox(height: 6),
+            SplitKeycapOtpCabin(
+              otp: otp,
+              onCopied: () => _copyText(otp, '已复制验证码 $otp'),
             ),
           ],
         ],

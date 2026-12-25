@@ -82,7 +82,7 @@ jobs:
           set -euo pipefail
           flutter pub get
           dart analyze
-          flutter test
+          flutter test --concurrency=1
 
   kotlin-unit-tests:
     name: Android & OTBridge Kotlin Unit Tests

@@ -83,7 +83,7 @@ class _ReaderDiagnosticsViewState extends State<ReaderDiagnosticsView> {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text(
-          '✅ 完整诊断报告已复制到剪贴板！可直接粘贴发送给开发者做排查。',
+          '完整诊断报告已复制到剪贴板，可直接粘贴发送给开发者排查',
         ),
         duration: Duration(seconds: 4),
       ),
@@ -364,19 +364,20 @@ class _ReaderDiagnosticsViewState extends State<ReaderDiagnosticsView> {
   }
 
   Widget _buildHintCard(BuildContext context, DiagnosticHint hint) {
-    final color = switch (hint.severity) {
-      DiagnosticSeverity.error => Colors.red,
-      DiagnosticSeverity.warning => Colors.orange,
-      DiagnosticSeverity.info => Colors.blue,
+    final tokens = PilotThemeTokens.of(context);
+    final (color, iconData) = switch (hint.severity) {
+      DiagnosticSeverity.error => (tokens.danger, Icons.error_outline_rounded),
+      DiagnosticSeverity.warning => (tokens.warning, Icons.warning_amber_rounded),
+      DiagnosticSeverity.info => (tokens.primary, Icons.info_outline_rounded),
     };
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
+        color: color.withValues(alpha: tokens.isDark ? 0.14 : 0.08),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -384,10 +385,7 @@ class _ReaderDiagnosticsViewState extends State<ReaderDiagnosticsView> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                hint.severityEmoji,
-                style: const TextStyle(fontSize: 16),
-              ),
+              Icon(iconData, size: 18, color: color),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -395,7 +393,7 @@ class _ReaderDiagnosticsViewState extends State<ReaderDiagnosticsView> {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.bold,
-                    color: color.shade800,
+                    color: tokens.textPrimary,
                   ),
                 ),
               ),
@@ -405,7 +403,11 @@ class _ReaderDiagnosticsViewState extends State<ReaderDiagnosticsView> {
             const SizedBox(height: 6),
             Text(
               hint.detailZh ?? hint.detailEn!,
-              style: const TextStyle(fontSize: 12, height: 1.4),
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.4,
+                color: tokens.textSecondary,
+              ),
             ),
           ],
           if (hint.actionZh != null) ...[
@@ -413,15 +415,15 @@ class _ReaderDiagnosticsViewState extends State<ReaderDiagnosticsView> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.15),
+                color: color.withValues(alpha: tokens.isDark ? 0.22 : 0.14),
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Text(
-                '👉 解决建议: ${hint.actionZh}',
+                '解决建议: ${hint.actionZh}',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: color.shade900,
+                  color: tokens.textPrimary,
                 ),
               ),
             ),

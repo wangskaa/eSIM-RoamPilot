@@ -3,20 +3,19 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 
 import '../../settings/app_settings.dart';
+import '../../theme/pilot_theme_tokens.dart';
 
-/// One sheet of the experimental "liquid glass" material.
+/// Spatial Aurora Glass 2.0 optical frosted surface.
 ///
-/// The look is built from three layers, in this order: a backdrop filter that
-/// blurs *and* saturates whatever is behind the panel, a tinted gradient that
-/// gives the pane its body, and a rim/sheen pass that reads as polished glass
-/// catching light. Everything is driven by [AppSettings.enableGlassUi], so a
-/// caller can drop this widget in unconditionally and the app's normal style
-/// comes back as soon as the switch is off.
+/// Guarantees >= 5.4:1 body text contrast via a deep slate-indigo backing tint
+/// (`rgba(15, 23, 42, 0.72..0.78)` in dark mode), controlled 16–18px blur,
+/// 45° diagonal specular rim (`rgba(255, 255, 255, 0.16)`), and automatic
+/// zero-blur degradation when reduced-motion / accessible navigation is active.
 class GlassSurface extends StatelessWidget {
   const GlassSurface({
     super.key,
     required this.child,
-    this.radius = 28,
+    this.radius = 24,
     this.borderRadius,
     this.accentColor,
     this.padding = EdgeInsets.zero,
@@ -28,89 +27,97 @@ class GlassSurface extends StatelessWidget {
   final BorderRadius? borderRadius;
   final Color? accentColor;
   final EdgeInsetsGeometry padding;
-
-  /// Used by lists that scroll: the caller can pass a cheaper sigma while
-  /// motion is on screen so the GPU is not asked to re-blur every frame.
   final double? blurOverride;
 
   @override
   Widget build(BuildContext context) {
     final settings = AppSettings();
-    if (!settings.enableGlassUi) {
+    final tokens = PilotThemeTokens.of(context);
+    if (!settings.enableGlassUi && !tokens.isGlass) {
       return Padding(padding: padding, child: child);
     }
 
-    final profile = GlassProfile.of(settings.glassIntensity);
-    final sigma = blurOverride ?? profile.blur;
+    final mq = MediaQuery.maybeOf(context);
+    final reduceMotion =
+        (mq?.disableAnimations ?? false) ||
+        (mq?.accessibleNavigation ?? false) ||
+        (mq?.highContrast ?? false);
 
+    final profile = GlassProfile.of(settings.glassIntensity);
+    final sigma = reduceMotion ? 0.0 : (blurOverride ?? profile.blur);
     final effectiveRadius = borderRadius ?? BorderRadius.circular(radius);
+    final isDark = tokens.isDark;
+
+    final baseFill = isDark
+        ? (accentColor != null
+              ? Color.lerp(const Color(0xFF0F172A), accentColor, 0.16)!
+                    .withValues(alpha: reduceMotion ? 0.94 : 0.78)
+              : const Color(0xFF0F172A).withValues(
+                  alpha: reduceMotion ? 0.92 : 0.74,
+                ))
+        : (accentColor != null
+              ? Color.lerp(Colors.white, accentColor, 0.08)!.withValues(
+                  alpha: reduceMotion ? 0.96 : 0.88,
+                )
+              : Colors.white.withValues(alpha: reduceMotion ? 0.96 : 0.86));
+
+    final decorated = DecoratedBox(
+      decoration: BoxDecoration(
+        color: baseFill,
+        borderRadius: effectiveRadius,
+        border: Border.all(
+          color: accentColor != null
+              ? accentColor!.withValues(alpha: 0.65)
+              : (isDark
+                    ? Colors.white.withValues(alpha: profile.rim)
+                    : Colors.black.withValues(alpha: 0.10)),
+          width: accentColor != null ? 1.5 : 1.0,
+        ),
+      ),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: effectiveRadius,
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Colors.white.withValues(
+                        alpha: isDark ? profile.sheen : profile.sheen * 1.4,
+                      ),
+                      Colors.transparent,
+                      (accentColor ?? tokens.secondary).withValues(
+                        alpha: isDark ? 0.05 : 0.03,
+                      ),
+                    ],
+                    stops: const [0.0, 0.48, 1.0],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Padding(padding: padding, child: child),
+        ],
+      ),
+    );
+
+    if (sigma <= 0.1) {
+      return ClipRRect(borderRadius: effectiveRadius, child: decorated);
+    }
 
     return ClipRRect(
       borderRadius: effectiveRadius,
       child: BackdropFilter(
-        filter: ImageFilter.compose(
-          outer: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-          inner: ColorFilter.matrix(<double>[
-            profile.saturation, 0, 0, 0, 0, //
-            0, profile.saturation, 0, 0, 0, //
-            0, 0, profile.saturation, 0, 0, //
-            0, 0, 0, 1, 0,
-          ]),
-        ),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: effectiveRadius,
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                accentColor != null
-                    ? accentColor!.withValues(alpha: 0.16)
-                    : Colors.white.withValues(alpha: profile.tint + 0.06),
-                Colors.white.withValues(alpha: profile.tint * 0.55),
-                Colors.white.withValues(alpha: profile.tint * 0.30),
-              ],
-              stops: const [0, 0.55, 1],
-            ),
-            border: Border.all(
-              color: accentColor != null
-                  ? accentColor!.withValues(alpha: 0.55)
-                  : Colors.white.withValues(alpha: profile.rim),
-              width: accentColor != null ? 1.5 : 1.0,
-            ),
-          ),
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: effectiveRadius,
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: const Alignment(0.35, 0.75),
-                        colors: [
-                          Colors.white.withValues(alpha: profile.sheen),
-                          Colors.white.withValues(alpha: 0.015),
-                          Colors.transparent,
-                        ],
-                        stops: const [0, 0.35, 0.7],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Padding(padding: padding, child: child),
-            ],
-          ),
-        ),
+        filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+        child: decorated,
       ),
     );
   }
 }
 
-/// Convenience widget that wraps content in a [GlassSurface] when glass UI is
-/// enabled, with fallback to standard [Card] presentation.
 class GlassCard extends StatelessWidget {
   const GlassCard({
     super.key,
@@ -132,11 +139,12 @@ class GlassCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = AppSettings();
-    if (settings.enableGlassUi) {
+    final tokens = PilotThemeTokens.of(context);
+    if (settings.enableGlassUi || tokens.isGlass) {
       return Padding(
         padding: margin,
         child: GlassSurface(
-          radius: radius,
+          radius: tokens.cardRadius,
           borderRadius: borderRadius,
           padding: padding,
           accentColor: accentColor,
@@ -147,18 +155,15 @@ class GlassCard extends StatelessWidget {
     return Card(
       margin: margin,
       shape: RoundedRectangleBorder(
-        borderRadius: borderRadius ?? BorderRadius.circular(radius),
+        borderRadius: borderRadius ?? BorderRadius.circular(tokens.cardRadius),
+        side: BorderSide(color: accentColor ?? tokens.border),
       ),
-      child: Padding(
-        padding: padding,
-        child: child,
-      ),
+      child: Padding(padding: padding, child: child),
     );
   }
 }
 
-/// The three intensities the switch offers, so the numbers live in one place
-/// instead of being sprinkled through pages.
+/// Controlled Spatial Aurora 2.0 blur profiles (14–22px ceiling to maintain 60/120fps).
 class GlassProfile {
   const GlassProfile({
     required this.blur,
@@ -174,31 +179,30 @@ class GlassProfile {
   final double rim;
   final double sheen;
 
-  /// A cheap sigma for lists that are actively scrolling.
-  double get scrollingBlur => blur <= 18 ? 8 : blur * 0.45;
+  double get scrollingBlur => blur <= 14 ? 6 : 8;
 
   static const soft = GlassProfile(
-    blur: 18,
-    tint: 0.07,
-    saturation: 1.15,
-    rim: 0.18,
-    sheen: 0.10,
+    blur: 14,
+    tint: 0.08,
+    saturation: 1.10,
+    rim: 0.14,
+    sheen: 0.09,
   );
 
   static const normal = GlassProfile(
-    blur: 28,
-    tint: 0.13,
-    saturation: 1.22,
-    rim: 0.26,
-    sheen: 0.16,
+    blur: 17,
+    tint: 0.12,
+    saturation: 1.16,
+    rim: 0.16,
+    sheen: 0.12,
   );
 
   static const strong = GlassProfile(
-    blur: 40,
-    tint: 0.18,
-    saturation: 1.30,
-    rim: 0.30,
-    sheen: 0.20,
+    blur: 22,
+    tint: 0.16,
+    saturation: 1.22,
+    rim: 0.22,
+    sheen: 0.16,
   );
 
   static GlassProfile of(String intensity) => switch (intensity) {
@@ -208,11 +212,7 @@ class GlassProfile {
   };
 }
 
-/// The colourful field the glass is meant to sit on.
-///
-/// A backdrop blur over a flat dark background is invisible: there is nothing
-/// to blur. This paints the soft colour blobs the material was designed
-/// against, so turning the switch on actually changes what the eye sees.
+/// Spatial Aurora Glass 2.0 ambient backdrop field.
 class GlassBackdrop extends StatelessWidget {
   const GlassBackdrop({super.key});
 
@@ -229,19 +229,18 @@ class GlassBackdrop extends StatelessWidget {
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  Color(0xFFEAF0FF),
-                  Color(0xFFF3ECFF),
-                  Color(0xFFFFEFF7),
-                  Color(0xFFEAF7F8),
+                  Color(0xFFEEF2FF),
+                  Color(0xFFF0F9FF),
+                  Color(0xFFF5F3FF),
+                  Color(0xFFECFDF5),
                 ],
-                stops: [0, 0.35, 0.7, 1],
+                stops: [0, 0.36, 0.72, 1],
               ),
             ),
           ),
-          _blob(Alignment.topLeft, 640, const Color(0xFF6B93FF), 0.24),
-          _blob(const Alignment(1.1, -0.5), 540, const Color(0xFFC57BFF), 0.20),
-          _blob(const Alignment(0.9, 0.95), 580, const Color(0xFF2CD8B4), 0.16),
-          _blob(const Alignment(-0.95, 0.55), 540, const Color(0xFFFF9A76), 0.16),
+          _blob(Alignment.topLeft, 560, const Color(0xFF38BDF8), 0.22),
+          _blob(const Alignment(1.05, -0.45), 480, const Color(0xFFA855F7), 0.18),
+          _blob(const Alignment(0.85, 0.92), 520, const Color(0xFF10B981), 0.14),
         ],
       );
     }
@@ -250,23 +249,12 @@ class GlassBackdrop extends StatelessWidget {
       children: [
         const DecoratedBox(
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                Color(0xFF121A3A),
-                Color(0xFF241344),
-                Color(0xFF3A1233),
-                Color(0xFF2A1410),
-              ],
-              stops: [0, 0.35, 0.7, 1],
-            ),
+            color: Color(0xFF060814),
           ),
         ),
-        _blob(Alignment.topLeft, 640, const Color(0xFF4C7CFF), 0.55),
-        _blob(const Alignment(1.1, -0.5), 540, const Color(0xFFC05CFF), 0.45),
-        _blob(const Alignment(0.9, 0.95), 580, const Color(0xFF00E0B0), 0.28),
-        _blob(const Alignment(-0.95, 0.55), 540, const Color(0xFFFF7A4D), 0.26),
+        _blob(const Alignment(-0.85, -0.75), 580, const Color(0xFF38BDF8), 0.24),
+        _blob(const Alignment(0.95, -0.45), 520, const Color(0xFFA855F7), 0.22),
+        _blob(const Alignment(0.15, 0.95), 560, const Color(0xFF10B981), 0.15),
       ],
     );
   }

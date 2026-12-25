@@ -242,12 +242,12 @@ class _PlainSimInspectorPageState extends State<PlainSimInspectorPage> {
                           children: [
                             _capChip(
                               context,
-                              details.hasUsim ? 'USIM ✓' : 'GSM 2G SIM',
+                              details.hasUsim ? 'USIM 已就绪' : 'GSM 2G SIM',
                               details.hasUsim ? Colors.green : Colors.orange,
                             ),
                             _capChip(
                               context,
-                              details.hasIsim ? 'ISIM (原生 IMS/VoWiFi) ✓' : '无独立 ISIM（将走 USIM AKA）',
+                              details.hasIsim ? 'ISIM (原生 IMS/VoWiFi)' : '无独立 ISIM（将走 USIM AKA）',
                               details.hasIsim ? Colors.teal : Colors.blueGrey,
                             ),
                           ],

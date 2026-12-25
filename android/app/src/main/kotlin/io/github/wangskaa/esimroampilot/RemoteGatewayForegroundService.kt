@@ -44,6 +44,7 @@ internal class RemoteGatewayForegroundService : Service() {
         }
 
         fun stop(context: Context) {
+            GatewayWatchdogAlarm.cancel(context)
             context.stopService(Intent(context, RemoteGatewayForegroundService::class.java))
         }
     }
@@ -62,6 +63,15 @@ internal class RemoteGatewayForegroundService : Service() {
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
         initSmsInboxObserver()
+        GatewayWatchdogAlarm.scheduleHeartbeat(applicationContext)
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (GatewayBootReceiver.shouldStartBackgroundService(applicationContext)) {
+            val scheduled = GatewayWatchdogAlarm.scheduleTaskRemovedRevival(applicationContext)
+            Log.i(TAG, "Task removed from Recents; scheduled gateway self-revival=$scheduled")
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
@@ -76,6 +86,9 @@ internal class RemoteGatewayForegroundService : Service() {
             }
         }
         recoverWakeLock = null
+        if (GatewayBootReceiver.shouldStartBackgroundService(applicationContext)) {
+            GatewayWatchdogAlarm.scheduleTaskRemovedRevival(applicationContext)
+        }
         super.onDestroy()
     }
 
@@ -83,6 +96,7 @@ internal class RemoteGatewayForegroundService : Service() {
         if (smsObserver == null) {
             initSmsInboxObserver()
         }
+        GatewayWatchdogAlarm.scheduleHeartbeat(applicationContext)
         if (intent?.action == ACTION_RECOVER) {
             runCatching {
                 val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -236,7 +250,7 @@ internal class RemoteGatewayForegroundService : Service() {
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ID,
-                "eSIM-RoamPilot 常驻服务",
+                "SimPilot 常驻服务",
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
                 description = "保持私有 eSIM 远程切卡与短信转发服务常驻"
@@ -262,7 +276,7 @@ internal class RemoteGatewayForegroundService : Service() {
         }
         return builder
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setContentTitle("eSIM-RoamPilot 正在运行")
+            .setContentTitle("SimPilot 正在运行")
             .setContentText("短信实时转发与远程切卡网关已就绪")
             .setCategory(Notification.CATEGORY_SERVICE)
             .setOngoing(true)

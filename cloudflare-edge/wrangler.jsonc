@@ -1,8 +1,22 @@
 {
+  // ===========================================================================
+  // DUAL-PROJECT COMPATIBILITY CONTRACT (严禁覆盖或删除 keep_vars)
+  // ---------------------------------------------------------------------------
+  // 该 Worker (esim-cdn.758777.xyz) 同时承载两个独立生产项目的边缘加速与直装门户：
+  // 1. 根路由 (/、/legacy、/update_feed.json、/releases/download/*、/api/health)
+  //    默认绑定云端环境变量 ROOT_UPSTREAM_REPO 指向的原并行维护项目，确保老项目客户端
+  //    在线检查更新与扫码直装 100% 无感兼容、绝不串包；
+  // 2. 命名空间路由 (/roampilot、/roampilot/update_feed.json、
+  //    /roampilot/releases/download/*、/roampilot/api/health)
+  //    固定服务当前仓库 wangskaa/eSIM-RoamPilot。
+  //
+  // 必须永久保留 "keep_vars": true，否则执行 wrangler deploy 时会抹除云端已配置的
+  // ROOT_UPSTREAM_REPO 环境变量，导致根路径被覆盖！
+  // ===========================================================================
   "$schema": "https://unpkg.com/wrangler@4.177.0/config-schema.json",
   "name": "esim-cdn",
   "main": "edge_cdn_worker.js",
-  "compatibility_date": "2026-12-24",
+  "compatibility_date": "2026-12-25",
   "keep_vars": true,
   "routes": [
     {

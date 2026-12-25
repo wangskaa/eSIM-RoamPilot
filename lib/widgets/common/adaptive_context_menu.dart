@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../theme/app_theme.dart';
+import 'pilot_visuals.dart';
 
 class AdaptiveContextMenuItem {
   final String label;
@@ -27,23 +28,30 @@ class AdaptiveContextMenu {
     Offset? position,
     String? title,
   }) async {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
+    final opaqueBg = tokens.isDark
+        ? Color.alphaBlend(tokens.surface, tokens.background)
+        : Color.alphaBlend(tokens.surface, Colors.white);
     final isSmallScreen = MediaQuery.of(context).size.width < 600;
 
     if (isSmallScreen) {
       return showModalBottomSheet<T>(
         context: context,
-        backgroundColor: AppTheme.surface(context),
+        backgroundColor: opaqueBg,
         showDragHandle: true,
-        barrierColor: Colors.black.withValues(alpha: 0.5),
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        barrierColor: Colors.black.withValues(alpha: tokens.isDark ? 0.62 : 0.42),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(tokens.cardRadius + 4),
+          ),
+          side: BorderSide(color: tokens.border),
         ),
         isScrollControlled: true,
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.7,
+          maxHeight: MediaQuery.of(context).size.height * 0.74,
         ),
-        builder: (context) {
+        builder: (sheetCtx) {
+          final st = PilotThemeTokens.of(sheetCtx);
           return SafeArea(
             child: SingleChildScrollView(
               child: Column(
@@ -51,63 +59,55 @@ class AdaptiveContextMenu {
                 children: [
                   if (title != null) ...[
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                       child: Text(
                         title,
-                        style: TextStyle(
+                        style: AppTheme.defaultFont(
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
-                          color: theme.colorScheme.onSurface,
-                          letterSpacing: -0.5,
+                          color: st.textPrimary,
+                          letterSpacing: -0.2,
                         ),
                         textAlign: TextAlign.center,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    const Divider(height: 1),
+                    Divider(height: 1, color: st.border),
                   ],
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 6),
                   ...items.map((item) {
-                    final color =
-                        item.color ??
-                        (item.isDestructive
-                            ? Colors.red
-                            : theme.colorScheme.primary);
+                    final tone = !item.enabled
+                        ? st.textSecondary.withValues(alpha: 0.45)
+                        : (item.isDestructive
+                              ? st.danger
+                              : (item.color ?? st.primary));
                     return ListTile(
-                      dense: true,
                       enabled: item.enabled,
+                      minTileHeight: 48,
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 20,
-                        vertical: 2,
+                        vertical: 1,
                       ),
-                      leading: Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: item.enabled
-                              ? color.withValues(alpha: 0.1)
-                              : Colors.grey.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Icon(
-                          item.icon,
-                          color: item.enabled ? color : Colors.grey,
-                          size: 18,
-                        ),
+                      leading: PilotIconBox(
+                        icon: item.icon,
+                        tone: tone,
+                        size: 34,
+                        iconSize: 17,
                       ),
                       title: Text(
                         item.label,
-                        style: TextStyle(
+                        style: AppTheme.defaultFont(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
                           color: !item.enabled
-                              ? Colors.grey
+                              ? st.textSecondary.withValues(alpha: 0.45)
                               : (item.isDestructive
-                                    ? Colors.red
-                                    : theme.colorScheme.onSurface),
+                                    ? st.danger
+                                    : st.textPrimary),
                         ),
                       ),
-                      onTap: () => Navigator.pop(context, item.value as T),
+                      onTap: () => Navigator.pop(sheetCtx, item.value as T),
                     );
                   }),
                   const SizedBox(height: 12),
@@ -118,7 +118,6 @@ class AdaptiveContextMenu {
         },
       );
     } else {
-      // Large screen - use showMenu
       RelativeRect? popupPosition;
 
       if (anchorKey != null) {
@@ -148,18 +147,18 @@ class AdaptiveContextMenu {
       return showMenu<T>(
         context: context,
         position: popupPosition,
-        color: AppTheme.cardBackground(context),
-        elevation: 12,
+        color: opaqueBg,
+        elevation: 8,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: theme.dividerColor.withValues(alpha: 0.1)),
+          borderRadius: BorderRadius.circular(tokens.smallRadius + 4),
+          side: BorderSide(color: tokens.border),
         ),
         items: items
             .map(
               (item) => PopupMenuItem<T>(
                 value: item.value as T,
                 enabled: item.enabled,
-                height: 44,
+                height: 46,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -167,22 +166,22 @@ class AdaptiveContextMenu {
                       item.icon,
                       size: 18,
                       color: !item.enabled
-                          ? Colors.grey
-                          : (item.color ??
-                                (item.isDestructive
-                                    ? Colors.red
-                                    : theme.colorScheme.onSurfaceVariant)),
+                          ? tokens.textSecondary.withValues(alpha: 0.4)
+                          : (item.isDestructive
+                                ? tokens.danger
+                                : (item.color ?? tokens.primary)),
                     ),
                     const SizedBox(width: 12),
                     Text(
                       item.label,
-                      style: TextStyle(
-                        fontSize: 13,
+                      style: AppTheme.defaultFont(
+                        fontSize: 13.5,
                         fontWeight: FontWeight.w600,
                         color: !item.enabled
-                            ? Colors.grey
-                            : (item.color ??
-                                  (item.isDestructive ? Colors.red : null)),
+                            ? tokens.textSecondary.withValues(alpha: 0.4)
+                            : (item.isDestructive
+                                  ? tokens.danger
+                                  : tokens.textPrimary),
                       ),
                     ),
                   ],

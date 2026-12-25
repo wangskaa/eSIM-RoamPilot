@@ -305,6 +305,7 @@ class _AppSettingsScope extends StatefulWidget {
 class _AppSettingsScopeState extends State<_AppSettingsScope> {
   late ThemeMode _themeMode;
   late AppThemeType _themeType;
+  late RoamThemePreset _themePreset;
   late bool _enableGlassUi;
   String? _locale;
 
@@ -314,6 +315,7 @@ class _AppSettingsScopeState extends State<_AppSettingsScope> {
     final s = AppSettings();
     _themeMode = s.themeMode;
     _themeType = s.themeType;
+    _themePreset = s.themePreset;
     _enableGlassUi = s.enableGlassUi;
     _locale = s.locale;
     s.addListener(_onChange);
@@ -329,11 +331,13 @@ class _AppSettingsScopeState extends State<_AppSettingsScope> {
     final s = AppSettings();
     if (s.themeMode != _themeMode ||
         s.themeType != _themeType ||
+        s.themePreset != _themePreset ||
         s.enableGlassUi != _enableGlassUi ||
         s.locale != _locale) {
       setState(() {
         _themeMode = s.themeMode;
         _themeType = s.themeType;
+        _themePreset = s.themePreset;
         _enableGlassUi = s.enableGlassUi;
         _locale = s.locale;
       });

@@ -4,11 +4,15 @@ import '../services/location_mapping_resolver.dart';
 import '../services/mock_location_service.dart';
 import '../services/remote_gateway_service.dart';
 import '../settings/app_settings.dart';
+import '../theme/pilot_theme_tokens.dart';
+import '../widgets/common/pilot_visuals.dart';
 import '../widgets/glass/glass_surface.dart';
 import '../widgets/styled_header_scaffold.dart';
 
 class LocationConsolePage extends StatefulWidget {
-  const LocationConsolePage({super.key});
+  const LocationConsolePage({super.key, this.embeddedInHub = false});
+
+  final bool embeddedInHub;
 
   @override
   State<LocationConsolePage> createState() => _LocationConsolePageState();
@@ -124,7 +128,7 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              success ? '✅ 注入成功' : '❌ 注入失败：请检查上面的权限状态',
+              success ? '注入成功' : '注入失败：请检查上面的权限状态',
             ),
           ),
         );
@@ -137,7 +141,7 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('❌ 注入失败：请检查上面的权限状态')),
+          const SnackBar(content: Text('注入失败：请检查上面的权限状态')),
         );
       }
     } finally {
@@ -232,18 +236,10 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
-    return StyledHeaderScaffold(
-      showBackButton: ModalRoute.of(context)?.canPop ?? false,
-      title: '虚拟定位',
-      subtitle: '不切卡也能单独使用',
-      actions: [
-        IconButton(
-          icon: const Icon(Icons.refresh),
-          tooltip: '刷新状态',
-          onPressed: _loadingStatus ? null : _loadStatus,
-        ),
-      ],
-      body: SingleChildScrollView(
+    final scrollBody = RefreshIndicator(
+      onRefresh: _loadStatus,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -261,6 +257,24 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
           ],
         ),
       ),
+    );
+
+    if (widget.embeddedInHub) {
+      return scrollBody;
+    }
+
+    return StyledHeaderScaffold(
+      showBackButton: ModalRoute.of(context)?.canPop ?? false,
+      title: '虚拟定位',
+      subtitle: '不切卡也能单独使用',
+      actions: [
+        IconButton(
+          icon: const Icon(Icons.refresh),
+          tooltip: '刷新状态',
+          onPressed: _loadingStatus ? null : _loadStatus,
+        ),
+      ],
+      body: scrollBody,
     );
   }
 
@@ -299,13 +313,20 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
                   width: 14,
                   height: 14,
                   child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else if (widget.embeddedInHub)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.refresh, size: 20),
+                  tooltip: '刷新状态',
+                  onPressed: _loadStatus,
                 ),
             ],
           ),
           const SizedBox(height: 12),
           _buildStatusRow(
             '注入状态',
-            isMocking ? '🟢 正在注入' : '⚪ 未注入',
+            isMocking ? '正在注入' : '未注入',
             theme,
           ),
           const SizedBox(height: 8),
@@ -315,7 +336,7 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
           const SizedBox(height: 8),
           _buildStatusRow(
             '权限',
-            '系统模拟位置：${isMockApp ? '✅ 已授权' : '❌ 未授权'}\nShizuku：${isShizukuAvailable ? '✅ 可用' : '❌ 不可用'}',
+            '系统模拟位置：${isMockApp ? '已授权' : '未授权'}\nShizuku：${isShizukuAvailable ? '可用' : '不可用'}',
             theme,
           ),
           if (bothUnavailable) ...[
@@ -563,10 +584,7 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
                       ),
                       margin: const EdgeInsets.symmetric(vertical: 4),
                       child: ListTile(
-                        leading: Text(
-                          tpl.flagEmoji,
-                          style: const TextStyle(fontSize: 24),
-                        ),
+                        leading: IsoCountryBadge(isoCode: tpl.countryCode),
                         title: Text(
                           tpl.name,
                           style: TextStyle(
@@ -580,8 +598,7 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
                         ),
                         subtitle: Text(
                           '${tpl.latitude}, ${tpl.longitude}',
-                          style: TextStyle(
-                            fontFamily: 'monospace',
+                          style: PilotThemeTokens.of(context).tabularStyle(
                             fontSize: 12,
                             color: isSelected
                                 ? theme.colorScheme.onPrimaryContainer

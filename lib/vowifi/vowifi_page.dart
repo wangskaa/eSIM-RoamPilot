@@ -494,7 +494,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  '检测到本地端口 $detectedPort。VoWiFi IKEv2 隧道强依赖 UDP 转发，优先选择带「UDP ✓」标签的节点。'
+                  '检测到本地端口 $detectedPort。VoWiFi IKEv2 隧道强依赖 UDP 转发，优先选择带「UDP 可用」标签的节点。'
                   '${match.matched ? '\n推荐节点：${match.nodeName}' : ''}',
                   style: Theme.of(ctx).textTheme.bodySmall,
                 ),
@@ -529,7 +529,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
-                            node.udp ? 'UDP ✓' : '无 UDP ⚠️',
+                            node.udp ? 'UDP 可用' : '无 UDP',
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,

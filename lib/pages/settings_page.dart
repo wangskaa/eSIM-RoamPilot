@@ -3,6 +3,7 @@ import '../settings/app_settings.dart';
 import '../plugins/plugin_base.dart';
 import '../plugins/plugin_manager.dart';
 import '../theme/app_theme.dart';
+import '../widgets/common/pilot_visuals.dart';
 import '../widgets/styled_header_scaffold.dart';
 import '../widgets/glass/glass_surface.dart';
 import 'dart:io' as io;
@@ -133,6 +134,24 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
+  Widget _normalizeSettingIcon(BuildContext context, Widget rawIcon) {
+    final tokens = PilotThemeTokens.of(context);
+    if (rawIcon is Container && rawIcon.child is Icon) {
+      final inner = rawIcon.child! as Icon;
+      final isDanger = inner.color == Colors.red &&
+          (inner.icon == Icons.delete_forever ||
+              inner.icon == Icons.delete_outline ||
+              inner.icon == Icons.restore);
+      return PilotIconBox(
+        icon: inner.icon ?? Icons.tune_rounded,
+        tone: isDanger ? tokens.danger : tokens.primary,
+        size: 36,
+        iconSize: 18,
+      );
+    }
+    return rawIcon;
+  }
+
   Widget _buildResponsiveTile(
     BuildContext context, {
     required Widget icon,
@@ -142,13 +161,14 @@ class SettingsPage extends StatelessWidget {
     VoidCallback? onTap,
     required double screenWidth,
     EdgeInsetsGeometry padding = const EdgeInsets.symmetric(
-      horizontal: 20,
-      vertical: 20,
+      horizontal: 16,
+      vertical: 13,
     ),
   }) {
-    final theme = Theme.of(context);
-    final showIcon = screenWidth >= 400;
+    final tokens = PilotThemeTokens.of(context);
+    final showIcon = screenWidth >= 300;
     final isVertical = screenWidth < 300;
+    final styledIcon = _normalizeSettingIcon(context, icon);
 
     return Material(
       color: Colors.transparent,
@@ -162,63 +182,71 @@ class SettingsPage extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        if (showIcon) ...[icon, const SizedBox(width: 16)],
+                        if (showIcon) ...[styledIcon, const SizedBox(width: 14)],
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
                                 title,
-                                style: TextStyle(
-                                  fontSize: 16,
+                                style: AppTheme.defaultFont(
+                                  fontSize: 14.5,
                                   fontWeight: FontWeight.w600,
-                                  color: theme.colorScheme.onSurface,
+                                  letterSpacing: -0.15,
+                                  color: tokens.textPrimary,
                                 ),
                               ),
-                              if (subtitle != null)
+                              if (subtitle != null) ...[
+                                const SizedBox(height: 2),
                                 Text(
                                   subtitle,
-                                  style: TextStyle(
+                                  style: AppTheme.defaultFont(
                                     fontSize: 12,
-                                    color: AppTheme.onSurfaceSubtle(context),
+                                    height: 1.35,
+                                    color: tokens.textSecondary,
                                   ),
                                 ),
+                              ],
                             ],
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     Align(alignment: Alignment.centerRight, child: child),
                   ],
                 )
               : Row(
                   children: [
-                    if (showIcon) ...[icon, const SizedBox(width: 16)],
+                    if (showIcon) ...[styledIcon, const SizedBox(width: 14)],
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             title,
-                            style: TextStyle(
-                              fontSize: 16,
+                            style: AppTheme.defaultFont(
+                              fontSize: 14.5,
                               fontWeight: FontWeight.w600,
-                              color: theme.colorScheme.onSurface,
+                              letterSpacing: -0.15,
+                              color: tokens.textPrimary,
                             ),
                           ),
-                          if (subtitle != null)
+                          if (subtitle != null) ...[
+                            const SizedBox(height: 2),
                             Text(
                               subtitle,
-                              style: TextStyle(
+                              style: AppTheme.defaultFont(
                                 fontSize: 12,
-                                color: AppTheme.onSurfaceSubtle(context),
+                                height: 1.35,
+                                color: tokens.textSecondary,
                               ),
                             ),
+                          ],
                         ],
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 10),
                     child,
                   ],
                 ),
@@ -387,10 +415,10 @@ class SettingsPage extends StatelessWidget {
               ];
 
               return MasonryGridView.count(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
                 crossAxisCount: colCount,
-                mainAxisSpacing: 32,
-                crossAxisSpacing: 32,
+                mainAxisSpacing: 20,
+                crossAxisSpacing: 20,
                 itemCount: allSections.length,
                 itemBuilder: (context, index) {
                   return allSections[index];
@@ -408,28 +436,16 @@ class SettingsPage extends StatelessWidget {
     required String title,
     required List<Widget> children,
   }) {
-    final theme = Theme.of(context);
-    final isGlass = AppSettings().enableGlassUi;
+    final tokens = PilotThemeTokens.of(context);
+    final isGlass = AppSettings().enableGlassUi || tokens.isGlass;
     final content = Container(
       decoration: BoxDecoration(
-        color: isGlass
-            ? Colors.white.withValues(alpha: 0.04)
-            : theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: isGlass
-            ? null
-            : [
-                BoxShadow(
-                  color: Colors.black.withValues(
-                    alpha: theme.brightness == Brightness.dark ? 0.3 : 0.04,
-                  ),
-                  blurRadius: 20,
-                  offset: const Offset(0, 8),
-                ),
-              ],
+        color: isGlass ? Colors.transparent : tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: isGlass ? null : Border.all(color: tokens.border),
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
         child: Column(
           children: [
             for (int i = 0; i < children.length; i++) ...[
@@ -446,19 +462,19 @@ class SettingsPage extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.only(left: 8, bottom: 12),
+            padding: const EdgeInsets.only(left: 4, bottom: 8),
             child: Text(
               title.toUpperCase(),
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w900,
-                color: theme.colorScheme.primary,
-                letterSpacing: 2.0,
+              style: AppTheme.defaultFont(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: tokens.textSecondary,
+                letterSpacing: 1.0,
               ),
             ),
           ),
           if (isGlass)
-            GlassSurface(radius: 20, child: content)
+            GlassSurface(radius: tokens.cardRadius, child: content)
           else
             content,
         ],

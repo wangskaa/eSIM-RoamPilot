@@ -132,6 +132,21 @@ class ProfileRedaction {
     return source;
   }
 
+  static String countryCode(EuiccProfile profile) {
+    final settings = AppSettings();
+    if (settings.revealSensitiveProfileData) {
+      return profile.flag;
+    }
+    final shuffledPlaceholder = _shuffledPlaceholder(profile);
+    if (shuffledPlaceholder != null) {
+      return shuffledPlaceholder.countryCode;
+    }
+    if (settings.flagRedactionMode == FlagRedactionMode.shuffledFlags) {
+      return _shuffledCountryCode(profile.iccid);
+    }
+    return profile.flag;
+  }
+
   static String flagUrl(EuiccProfile profile) {
     final settings = AppSettings();
     if (settings.revealSensitiveProfileData) {

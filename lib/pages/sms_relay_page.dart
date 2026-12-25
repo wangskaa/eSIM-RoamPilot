@@ -11,10 +11,14 @@ import '../services/remote_gateway_service.dart';
 import '../settings/app_settings.dart';
 import 'location_console_page.dart';
 import 'proxy_console_page.dart';
+import '../theme/pilot_theme_tokens.dart';
+import '../widgets/common/pilot_visuals.dart';
 import '../widgets/glass/glass_surface.dart';
 import '../widgets/styled_header_scaffold.dart';
 class SmsRelayPage extends StatefulWidget {
-  const SmsRelayPage({super.key});
+  const SmsRelayPage({super.key, this.embeddedInHub = false});
+
+  final bool embeddedInHub;
 
   @override
   State<SmsRelayPage> createState() => _SmsRelayPageState();
@@ -61,6 +65,9 @@ class _SmsRelayPageState extends State<SmsRelayPage>
   bool _downloadingProfile = false;
   bool _runningCardOp = false;
   String? _remoteOpStatus;
+  bool _ignoringBatteryOptimizations = true;
+  bool _canScheduleExactAlarms = true;
+  bool _togglingKeepAlive = false;
 
   // Switch automation: roaming data guard + proxy linkage. These are stored in
   // AppSettings and applied by RemoteGatewayService on every profile switch.
@@ -208,12 +215,16 @@ class _SmsRelayPageState extends State<SmsRelayPage>
       final permissionGranted = await _service.hasPermission();
       final configuration = await _service.loadConfiguration();
       final history = await _service.loadHistory();
+      final ignoringBattery = await _service.isIgnoringBatteryOptimizations();
+      final canExact = await _service.canScheduleExactAlarms();
       if (!mounted) return;
       setState(() {
         _permissionGranted = permissionGranted;
         _lastDeliveryAtMillis = configuration.lastDeliveryAtMillis;
         _lastDeliveryError = configuration.lastDeliveryError;
         _history = history;
+        _ignoringBatteryOptimizations = ignoringBattery;
+        _canScheduleExactAlarms = canExact;
         if (permissionGranted && _error == 'permission_denied') {
           _error = null;
         }
@@ -252,6 +263,9 @@ class _SmsRelayPageState extends State<SmsRelayPage>
       };
       _chatIdController.text = configuration.telegramChatId ?? '';
       _cfChannelController.text = configuration.cfChannelId ?? '';
+      if (configuration.cfToken != null && configuration.cfToken!.isNotEmpty) {
+        _lastSavedCfKey = configuration.cfToken;
+      }
       _cfTokenConfigured = configuration.cfTokenConfigured;
       _savedChatId = configuration.telegramChatId;
       setState(() {
@@ -270,10 +284,13 @@ class _SmsRelayPageState extends State<SmsRelayPage>
         _lastDeliveryError = configuration.lastDeliveryError;
         _history = history;
         _gatewayApiToken = gwConfig?.apiToken;
+        _ignoringBatteryOptimizations =
+            gwConfig?.ignoringBatteryOptimizations ?? true;
+        _canScheduleExactAlarms = gwConfig?.canScheduleExactAlarms ?? true;
         _error = null;
         _loading = false;
       });
-      if (_enabled) {
+      if (_enabled || (gwConfig?.enabled ?? false)) {
         unawaited(RemoteGatewayService.instance.resumeIfEnabled());
       }
       unawaited(_loadGatewayProfiles());
@@ -474,9 +491,28 @@ class _SmsRelayPageState extends State<SmsRelayPage>
   void _generateRandomSecret() {
     final random = Random.secure();
     final hex = List.generate(64, (_) => random.nextInt(16).toRadixString(16)).join();
+    final currentCh = _cfChannelController.text.trim();
+    final shouldRotateChannel =
+        currentCh.isEmpty ||
+        (_savedCfChannelId != null &&
+            _savedCfChannelId!.isNotEmpty &&
+            currentCh == _savedCfChannelId);
+    final nextChannel = shouldRotateChannel
+        ? 'ch_${List.generate(8, (_) => random.nextInt(16).toRadixString(16)).join()}'
+        : currentCh;
     setState(() {
       _tokenController.text = hex;
+      if (shouldRotateChannel) {
+        _cfChannelController.text = nextChannel;
+      }
     });
+    if (shouldRotateChannel && _savedCfChannelId != null && _savedCfChannelId!.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('已生成新密钥并同步切换新通道 $nextChannel（避免与旧通道云端锁冲突）'),
+        ),
+      );
+    }
   }
 
   Widget _buildDualDeliveryBanner() {
@@ -535,21 +571,33 @@ class _SmsRelayPageState extends State<SmsRelayPage>
   }
 
   String _getLiveWebUrl({bool masked = false}) {
-    final endpoint = _endpointController.text.trim().replaceAll(RegExp(r'/+$'), '');
+    final endpoint = _endpointController.text
+        .trim()
+        .split('?')
+        .first
+        .split('#')
+        .first
+        .replaceAll(RegExp(r'/+$'), '');
     final channel = _cfChannelController.text.trim();
     final typedKey = _tokenController.text.trim();
     final key = typedKey.isNotEmpty ? typedKey : (_lastSavedCfKey ?? '');
     final base = endpoint.isNotEmpty ? endpoint : 'https://sms-kv.758777.xyz';
+    final parsedBase = Uri.tryParse(base);
+    final portalBase =
+        (parsedBase != null &&
+            (parsedBase.path.isEmpty || parsedBase.path == '/'))
+        ? '$base/roampilot'
+        : base;
     if (key.isNotEmpty) {
       if (masked) {
         final preview = key.length > 8
             ? '${key.substring(0, 4)}••••${key.substring(key.length - 4)}'
             : '••••';
-        return '$base/?channel=$channel#key=$preview';
+        return '$portalBase?channel=$channel#key=$preview';
       }
-      return '$base/?channel=$channel#key=$key';
+      return '$portalBase?channel=$channel#key=$key';
     }
-    return '$base/?channel=$channel';
+    return '$portalBase?channel=$channel';
   }
 
   Future<void> _testCfWorker() async {
@@ -558,6 +606,36 @@ class _SmsRelayPageState extends State<SmsRelayPage>
       _error = null;
     });
     try {
+      final endpoint = _endpointController.text.trim();
+      final channel = _cfChannelController.text.trim();
+      final pendingToken = _tokenController.text.trim();
+      final hasUnsavedCfChanges =
+          pendingToken.isNotEmpty ||
+          (endpoint.isNotEmpty && endpoint != (_savedCfEndpoint ?? '')) ||
+          (channel.isNotEmpty && channel != (_savedCfChannelId ?? ''));
+      if (hasUnsavedCfChanges) {
+        if (!SmsRelayService.isSecureEndpoint(endpoint)) {
+          setState(() => _error = 'invalid_endpoint');
+          return;
+        }
+        if (channel.isEmpty) {
+          setState(() => _error = 'invalid_channel_id');
+          return;
+        }
+        await _service.saveConfiguration(
+          mode: SmsRelayMode.cfWorker,
+          endpoint: endpoint,
+          telegramChatId: null,
+          cfChannelId: channel,
+          token: _tokenController.text,
+          enabled: _enabled,
+        );
+        if (pendingToken.isNotEmpty) {
+          _lastSavedCfKey = pendingToken;
+        }
+        _tokenController.clear();
+        await _load();
+      }
       await _service.testCfWorker();
       final history = await _service.loadHistory();
       if (mounted) {
@@ -575,23 +653,30 @@ class _SmsRelayPageState extends State<SmsRelayPage>
     }
   }
 
-  String _platformError(String code) => switch (code) {
-    'invalid_endpoint' || 'https_required' => 'invalid_endpoint',
-    'token_required' || 'telegram_config_required' || 'cf_config_required' => 'token_required',
-    'invalid_chat_id' => 'invalid_chat_id',
-    'invalid_channel_id' => 'invalid_channel_id',
-    'invalid_cf_secret' => 'invalid_cf_secret',
-    'permission_required' => 'permission_required',
-    'invalid_bot_token' ||
-    'telegram_api_error' ||
-    'telegram_api_rejected' ||
-    'telegram_invalid_response' ||
-    'telegram_network_error' ||
-    'telegram_response_too_large' ||
-    'telegram_transport_error' ||
-    'telegram_unavailable' => 'telegram_request_failed',
-    _ => 'settings_unavailable',
-  };
+  String _platformError(String code) {
+    if (code == 'http_403') return 'cf_channel_conflict_403';
+    if (code == 'http_404') return 'cf_endpoint_404';
+    if (code == 'network_error' || code.startsWith('http_')) {
+      return 'cf_network_error';
+    }
+    return switch (code) {
+      'invalid_endpoint' || 'https_required' => 'invalid_endpoint',
+      'token_required' || 'telegram_config_required' || 'cf_config_required' => 'token_required',
+      'invalid_chat_id' => 'invalid_chat_id',
+      'invalid_channel_id' || 'invalid_channel' => 'invalid_channel_id',
+      'invalid_cf_secret' || 'invalid_key' => 'invalid_cf_secret',
+      'permission_required' => 'permission_required',
+      'invalid_bot_token' ||
+      'telegram_api_error' ||
+      'telegram_api_rejected' ||
+      'telegram_invalid_response' ||
+      'telegram_network_error' ||
+      'telegram_response_too_large' ||
+      'telegram_transport_error' ||
+      'telegram_unavailable' => 'telegram_request_failed',
+      _ => 'settings_unavailable',
+    };
+  }
 
   Future<void> _save() async {
     final l10n = AppLocalizations.of(context)!;
@@ -650,8 +735,11 @@ class _SmsRelayPageState extends State<SmsRelayPage>
       }
       _tokenController.clear();
       await _load();
-      if (_enabled) {
-        unawaited(RemoteGatewayService.instance.resumeIfEnabled());
+      final hasTelegramBotReady =
+          _telegramTokenConfigured && (_savedChatId?.isNotEmpty ?? false);
+      if (_enabled || hasTelegramBotReady) {
+        await RemoteGatewayService.instance.start();
+        if (mounted) setState(() {});
       } else {
         unawaited(RemoteGatewayService.instance.stop());
       }
@@ -713,6 +801,12 @@ class _SmsRelayPageState extends State<SmsRelayPage>
               : l10n.smsRelayTokenRequired,
     'invalid_channel_id' => '请输入有效的通道 ID（4~64位字母数字或下划线）',
     'invalid_cf_secret' => '隧道密钥格式无效，请提供 64 位 Hex 或 32 字节 Base64 密钥',
+    'cf_channel_conflict_403' =>
+      '通道密钥冲突 (HTTP 403)：该通道 ID 在云端已绑定旧密钥，请点击通道 ID 右侧「随机生成」更换新通道后保存重试。',
+    'cf_endpoint_404' =>
+      'Worker 接口返回 404：请确认节点地址填写为 https://sms-kv.758777.xyz',
+    'cf_network_error' || 'network_error' =>
+      '连接 Cloudflare Worker 超时或网络失败，请检查手机网络或代理分流设置后重试。',
     'invalid_chat_id' => l10n.smsRelayInvalidPrivateChat,
     'private_chat_not_found' => l10n.smsRelayPrivateChatNotFound,
     'telegram_request_failed' => l10n.smsRelayTelegramRequestFailed,
@@ -901,7 +995,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              count > 0 ? '✅ 已成功补发 $count 条短信' : '⚠️ 补发未成功，请检查网络或 Bot 配置',
+              count > 0 ? '已成功补发 $count 条短信' : '补发未成功，请检查网络或 Bot 配置',
             ),
           ),
         );
@@ -987,14 +1081,14 @@ class _SmsRelayPageState extends State<SmsRelayPage>
     }
     setState(() {
       _downloadingProfile = true;
-      _remoteOpStatus = '⏳ 正在连接 SM-DP+ 服务器下载并写入 eUICC 芯片（约需 15~45 秒）...';
+      _remoteOpStatus = '正在连接 SM-DP+ 服务器下载并写入 eUICC 芯片（约需 15~45 秒）...';
     });
     try {
       final res = await RemoteGatewayService.instance.downloadProfile(
         code,
         confirmationCode: cc.isEmpty ? null : cc,
         onStatus: (msg) {
-          if (mounted) setState(() => _remoteOpStatus = '⏳ $msg');
+          if (mounted) setState(() => _remoteOpStatus = msg);
         },
       );
       if (!mounted) return;
@@ -1003,12 +1097,12 @@ class _SmsRelayPageState extends State<SmsRelayPage>
         _confirmationCodeController.clear();
       }
       setState(() {
-        _remoteOpStatus = '✅ 下卡成功！ICCID: ${res['iccid'] ?? ''}';
+        _remoteOpStatus = '下卡成功！ICCID: ${res['iccid'] ?? ''}';
       });
       await _loadGatewayProfiles();
     } catch (e) {
       if (mounted) {
-        setState(() => _remoteOpStatus = '❌ 下卡失败: $e');
+        setState(() => _remoteOpStatus = '下卡失败: $e');
       }
     } finally {
       if (mounted) setState(() => _downloadingProfile = false);
@@ -1018,18 +1112,18 @@ class _SmsRelayPageState extends State<SmsRelayPage>
   Future<void> _switchProfileFromUi(String iccid, String alias) async {
     setState(() {
       _runningCardOp = true;
-      _remoteOpStatus = '⚡ 正在切换至【$alias】...';
+      _remoteOpStatus = '正在切换至【$alias】...';
     });
     try {
       await RemoteGatewayService.instance.switchProfile(iccid);
       if (!mounted) return;
       setState(() {
-        _remoteOpStatus = '🔄 已切换至【$alias】，正在等待基带漫游搜网驻留...';
+        _remoteOpStatus = '已切换至【$alias】，正在等待基带漫游搜网驻留...';
       });
       await _loadGatewayProfiles();
     } catch (e) {
       if (mounted) {
-        setState(() => _remoteOpStatus = '❌ 切卡失败: $e');
+        setState(() => _remoteOpStatus = '切卡失败: $e');
       }
     } finally {
       if (mounted) setState(() => _runningCardOp = false);
@@ -1043,11 +1137,11 @@ class _SmsRelayPageState extends State<SmsRelayPage>
       if (!mounted) return;
       setState(() {
         _gatewayDefaultProfile = res['defaultProfile'] as String?;
-        _remoteOpStatus = '✅ 已将【${res['defaultProfile']}】设为默认回滚主卡';
+        _remoteOpStatus = '已将【${res['defaultProfile']}】设为默认回滚主卡';
       });
     } catch (e) {
       if (mounted) {
-        setState(() => _remoteOpStatus = '❌ 设定默认主卡失败: $e');
+        setState(() => _remoteOpStatus = '设定默认主卡失败: $e');
       }
     } finally {
       if (mounted) setState(() => _runningCardOp = false);
@@ -1063,7 +1157,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('⚠️ 确认永久删除 eSIM 卡片'),
+          title: const Text('确认永久删除 eSIM 卡片'),
           content: Text(
             '即将从物理 eUICC 芯片中彻底抹除以下卡片：\n\n'
             '• 名称：$alias\n'
@@ -1087,14 +1181,14 @@ class _SmsRelayPageState extends State<SmsRelayPage>
         ),
       );
       if (confirmed != true || !mounted) return;
-      setState(() => _remoteOpStatus = '⏳ 正在从芯片抹除【$alias】并同步通知服务器...');
+      setState(() => _remoteOpStatus = '正在从芯片抹除【$alias】并同步通知服务器...');
       await RemoteGatewayService.instance.confirmDeleteProfile(token);
       if (!mounted) return;
-      setState(() => _remoteOpStatus = '🗑️ 已成功删除卡片【$alias】');
+      setState(() => _remoteOpStatus = '已成功删除卡片【$alias】');
       await _loadGatewayProfiles();
     } catch (e) {
       if (mounted) {
-        setState(() => _remoteOpStatus = '❌ 删卡失败: $e');
+        setState(() => _remoteOpStatus = '删卡失败: $e');
       }
     } finally {
       if (mounted) setState(() => _runningCardOp = false);
@@ -1185,6 +1279,155 @@ class _SmsRelayPageState extends State<SmsRelayPage>
             ),
           ),
       ],
+    );
+  }
+
+  Future<void> _requestBatteryUnrestricted() async {
+    try {
+      await _service.requestIgnoreBatteryOptimizations();
+      await _refreshStatusOnly();
+    } catch (_) {}
+  }
+
+  Future<void> _requestExactAlarmAccess() async {
+    try {
+      await _service.requestExactAlarmPermission();
+      await _refreshStatusOnly();
+    } catch (_) {}
+  }
+
+  Future<void> _toggleBackgroundKeepAlive() async {
+    if (_togglingKeepAlive) return;
+    setState(() => _togglingKeepAlive = true);
+    try {
+      if (RemoteGatewayService.instance.isRunning) {
+        await RemoteGatewayService.instance.stop();
+      } else {
+        await RemoteGatewayService.instance.start();
+      }
+      await _refreshStatusOnly();
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _togglingKeepAlive = false);
+    }
+  }
+
+  Widget _buildKeepAliveCard() {
+    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
+    final running = RemoteGatewayService.instance.isRunning;
+    final hasTelegramReady =
+        _telegramTokenConfigured && (_savedChatId?.isNotEmpty ?? false);
+    final statusColor = running ? tokens.secondary : theme.colorScheme.outline;
+
+    return _buildCardContainer(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                running
+                    ? Icons.shield_rounded
+                    : Icons.shield_outlined,
+                color: statusColor,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '后台常驻与 TG 远控保活',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: statusColor.withValues(alpha: 0.4),
+                  ),
+                ),
+                child: Text(
+                  running
+                      ? (hasTelegramReady ? '常驻中 · TG 轮询就绪' : '常驻服务运行中')
+                      : '未启动',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: running
+                        ? tokens.secondary
+                        : theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '按返回键或退回桌面时，无界面引擎与前台服务会持续驻留响应 TG 指令；从最近任务上滑清理后，看门狗将在约 2.5 秒内尝试自愈拉起。',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _togglingKeepAlive ? null : _toggleBackgroundKeepAlive,
+                icon: _togglingKeepAlive
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(
+                        running
+                            ? Icons.stop_circle_outlined
+                            : Icons.play_circle_outline,
+                        size: 16,
+                      ),
+                label: Text(running ? '停止后台常驻' : '立即启动常驻'),
+              ),
+              if (!_ignoringBatteryOptimizations)
+                FilledButton.tonalIcon(
+                  onPressed: _requestBatteryUnrestricted,
+                  icon: const Icon(Icons.battery_saver_outlined, size: 16),
+                  label: const Text('开启省电无限制（推荐）'),
+                )
+              else
+                Chip(
+                  visualDensity: VisualDensity.compact,
+                  avatar: Icon(
+                    Icons.check_circle_rounded,
+                    size: 16,
+                    color: tokens.secondary,
+                  ),
+                  label: const Text('省电策略：无限制'),
+                ),
+              if (!_canScheduleExactAlarms)
+                OutlinedButton.icon(
+                  onPressed: _requestExactAlarmAccess,
+                  icon: const Icon(Icons.alarm_on_outlined, size: 16),
+                  label: const Text('授权精确闹钟自愈'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '国产系统提示（澎湃 HyperOS / MIUI / ColorOS 等）：建议同时在系统设置开启「自启动」，并在最近任务界面下拉卡片加锁，可防止系统深度清理断网。',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              height: 1.35,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1309,22 +1552,18 @@ class _SmsRelayPageState extends State<SmsRelayPage>
                             style: theme.textTheme.bodyMedium,
                           ),
                         ),
+                        if (item.otp != null && item.otp!.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          SplitKeycapOtpCabin(
+                            otp: item.otp!,
+                            receivedAtMillis: item.receivedAtMillis,
+                          ),
+                        ],
                         const SizedBox(height: 6),
                         Wrap(
                           alignment: WrapAlignment.end,
                           spacing: 4,
                           children: [
-                            if (item.otp != null && item.otp!.isNotEmpty)
-                              FilledButton.tonalIcon(
-                                onPressed: () {
-                                  Clipboard.setData(ClipboardData(text: item.otp!));
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text('已复制验证码: ${item.otp}')),
-                                  );
-                                },
-                                icon: const Icon(Icons.key_outlined, size: 15),
-                                label: Text('复制验证码 ${item.otp}'),
-                              ),
                             if (!item.delivered)
                               TextButton.icon(
                                 onPressed: () => _retryFailedHistory(id: item.id),
@@ -1374,8 +1613,8 @@ class _SmsRelayPageState extends State<SmsRelayPage>
       expanded: _remoteOpsExpanded,
       onToggle: () => setState(() => _remoteOpsExpanded = !_remoteOpsExpanded),
       subtitle: gateway.isRunning
-          ? '🟢 网关运行中 · ${apiUrl ?? "http://127.0.0.1:8787/"}'
-          : '⚪ 网关待命（保存上方配置后自动启动）',
+          ? '网关运行中 · ${apiUrl ?? "http://127.0.0.1:8787/"}'
+          : '网关待命（保存上方配置后自动启动）',
       actions: [
         IconButton(
           onPressed: _loadingGatewayProfiles ? null : _loadGatewayProfiles,
@@ -1423,7 +1662,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
         ],
             const Divider(height: 24),
             Text(
-              '📥 远程 / 快捷下卡 (Download eSIM)',
+              '远程 / 快捷下卡 (Download eSIM)',
               style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
@@ -1508,7 +1747,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
               children: [
                 Expanded(
                   child: Text(
-                    '🗂️ 卡内 Profile 列表与安全删卡 (${_gatewayProfiles.length})',
+                    '卡内 Profile 列表与安全删卡 (${_gatewayProfiles.length})',
                     style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -1523,7 +1762,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Text(
-                  '🏠 当前默认回滚主卡: $_gatewayDefaultProfile',
+                  '当前默认回滚主卡: $_gatewayDefaultProfile',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.primary,
                   ),
@@ -1560,15 +1799,32 @@ class _SmsRelayPageState extends State<SmsRelayPage>
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                '[${index + 1}] ${active ? "🟢 " : "⚪ "}$alias',
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
+                              Row(
+                                children: [
+                                  Icon(
+                                    active
+                                        ? Icons.check_circle_rounded
+                                        : Icons.radio_button_unchecked_rounded,
+                                    size: 15,
+                                    color: active
+                                        ? PilotThemeTokens.of(context).secondary
+                                        : theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      '[${index + 1}] $alias',
+                                      style: theme.textTheme.bodyMedium?.copyWith(
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                               Text(
                                 '尾号 $suffix · ${active ? "当前激活中" : "未启用"}',
-                                style: theme.textTheme.bodySmall?.copyWith(
+                                style: PilotThemeTokens.of(context).tabularStyle(
+                                  fontSize: 12,
                                   color: theme.colorScheme.onSurfaceVariant,
                                 ),
                               ),
@@ -1606,7 +1862,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
               ),
             const Divider(height: 24),
             Text(
-              '🤖 Telegram 远程下卡 / 删卡 / 切卡指令（点击可复制）：',
+              'Telegram 远程下卡 / 删卡 / 切卡指令（点击可复制）：',
               style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 8),
@@ -1615,15 +1871,15 @@ class _SmsRelayPageState extends State<SmsRelayPage>
               runSpacing: 6,
               children: [
                 for (final cmd in const [
-                  ('/help', '📋 帮助菜单 (/help)'),
-                  ('/list', '🗂️ 查卡列表 (/list)'),
-                  ('/status', '📡 基带状态 (/status)'),
-                  ('/use 1', '🔄 切卡 (/use <序号>)'),
-                  ('/back', '🏠 切回主卡 (/back)'),
-                  ('/default', '📌 设为主卡 (/default)'),
-                  ('/download LPA:1\$', '📥 远程下卡 (/download)'),
-                  ('/download_test', '🚀 下测试卡 (/download_test)'),
-                  ('/delete 2', '🗑️ 远程删卡 (/delete <序号>)'),
+                  ('/help', '帮助菜单 (/help)'),
+                  ('/list', '查卡列表 (/list)'),
+                  ('/status', '基带状态 (/status)'),
+                  ('/use 1', '切卡 (/use <序号>)'),
+                  ('/back', '切回主卡 (/back)'),
+                  ('/default', '设为主卡 (/default)'),
+                  ('/download LPA:1\$', '远程下卡 (/download)'),
+                  ('/download_test', '下测试卡 (/download_test)'),
+                  ('/delete 2', '远程删卡 (/delete <序号>)'),
                 ])
                   ActionChip(
                     label: Text(cmd.$2, style: theme.textTheme.labelSmall),
@@ -1643,56 +1899,47 @@ class _SmsRelayPageState extends State<SmsRelayPage>
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    return StyledHeaderScaffold(
-      title: l10n.smsRelayTitle,
-      subtitle: l10n.smsRelaySubtitle,
-      showBackButton: false,
-      actions: [
-        IconButton(
-          onPressed: _loading ? null : _load,
-          tooltip: l10n.refresh,
-          icon: const Icon(Icons.refresh),
-        ),
-      ],
-      body: ListView(
+    final listBody = RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
         children: [
-          _buildCardContainer(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  Icons.privacy_tip_outlined,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(width: 12),
-                Expanded(child: Text(l10n.smsRelayPrivacy)),
-              ],
-            ),
+        _buildCardContainer(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.privacy_tip_outlined,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              const SizedBox(width: 12),
+              Expanded(child: Text(l10n.smsRelayPrivacy)),
+            ],
           ),
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 20),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (!_available)
-            _buildUnavailableCard(l10n)
-          else ...[
-            if (!_permissionGranted) _buildPermissionCard(l10n),
-            _buildCardContainer(
-              child: Column(
-                children: [
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(l10n.smsRelayForwardingEnabled),
-                      value: _enabled,
-                      onChanged: _onEnabledChanged,
-                    ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      // ignore: deprecated_member_use
-                      value: _mode,
+        ),
+        if (_loading)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 20),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (!_available)
+          _buildUnavailableCard(l10n)
+        else ...[
+          if (!_permissionGranted) _buildPermissionCard(l10n),
+          _buildCardContainer(
+            child: Column(
+              children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l10n.smsRelayForwardingEnabled),
+                    value: _enabled,
+                    onChanged: _onEnabledChanged,
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    // ignore: deprecated_member_use
+                    value: _mode,
                       decoration: InputDecoration(
                         labelText: l10n.smsRelayDestination,
                         border: const OutlineInputBorder(),
@@ -1889,7 +2136,10 @@ class _SmsRelayPageState extends State<SmsRelayPage>
                                         ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
                                         : const Icon(Icons.send_rounded, size: 16),
                                     label: const Text('测试通道'),
-                                    onPressed: _saving || _testingCfWorker || !_cfTokenConfigured
+                                    onPressed: _saving ||
+                                            _testingCfWorker ||
+                                            (!_cfTokenConfigured &&
+                                                _tokenController.text.trim().isEmpty)
                                         ? null
                                         : _testCfWorker,
                                   ),
@@ -1993,6 +2243,8 @@ class _SmsRelayPageState extends State<SmsRelayPage>
               ),
             ],
             const SizedBox(height: 12),
+            _buildKeepAliveCard(),
+            const SizedBox(height: 12),
             _buildHistoryCard(l10n),
             const SizedBox(height: 12),
             _buildLinkageCard(),
@@ -2001,6 +2253,24 @@ class _SmsRelayPageState extends State<SmsRelayPage>
           ],
         ],
       ),
+    );
+
+    if (widget.embeddedInHub) {
+      return listBody;
+    }
+
+    return StyledHeaderScaffold(
+      title: l10n.smsRelayTitle,
+      subtitle: l10n.smsRelaySubtitle,
+      showBackButton: ModalRoute.of(context)?.canPop ?? false,
+      actions: [
+        IconButton(
+          onPressed: _loading ? null : _load,
+          tooltip: l10n.refresh,
+          icon: const Icon(Icons.refresh),
+        ),
+      ],
+      body: listBody,
     );
   }
 }

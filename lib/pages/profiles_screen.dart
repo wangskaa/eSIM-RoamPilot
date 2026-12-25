@@ -41,12 +41,15 @@ import '../services/remote_gateway_service.dart';
 import 'notifications_screen.dart';
 
 import '../pages/settings_page.dart';
+import 'settings/display_settings_page.dart';
+import '../widgets/common/pilot_visuals.dart';
 import 'location_console_page.dart';
 import 'proxy_console_page.dart';
 import '../pages/settings/remote_settings_page.dart';
 import 'profile_tag_manager_page.dart';
 import '../widgets/profiles_screen/ble_scan_dialog.dart' as ble;
 import '../widgets/euicc_info_dialog.dart';
+import '../widgets/profiles_screen/temporary_session_banner.dart';
 import '../widgets/common/simple_dialog_container.dart';
 import '../models/euicc_profile.dart';
 import '../models/asn1/rsp_definitions.g.dart';
@@ -104,6 +107,41 @@ enum ReaderStatus {
   bleError,
   remoteError,
   error,
+}
+
+/// Strips transient reader status suffixes (both localized UI strings and
+/// native English OMAPI statuses like `"No SIM card|Card not detected in slot"`)
+/// once a reader recovers and loads card data cleanly.
+@visibleForTesting
+String stripReaderErrorStatusSuffix(
+  String readerName, {
+  AppLocalizations? l10n,
+}) {
+  if (!readerName.contains('|')) return readerName;
+  final parts = readerName.split('|');
+  final firstSuffix = parts.length > 1 ? parts[1].trim() : '';
+  final fullSuffix = parts.length > 1 ? parts.sublist(1).join('|').trim() : '';
+  const nativeErrorPrefixes = <String>{
+    'No SIM card',
+    'Card not detected in slot',
+    'Access denied',
+    'Unsupported card',
+  };
+  final matchesNative =
+      nativeErrorPrefixes.contains(firstSuffix) ||
+      nativeErrorPrefixes.contains(fullSuffix);
+  final matchesLocalized =
+      l10n != null &&
+      (firstSuffix == l10n.cardUnsupported ||
+          firstSuffix == l10n.accessDenied ||
+          firstSuffix == l10n.noCardDetected ||
+          fullSuffix == l10n.cardUnsupported ||
+          fullSuffix == l10n.accessDenied ||
+          fullSuffix == l10n.noCardDetected);
+  if (matchesNative || matchesLocalized) {
+    return parts.first.trim();
+  }
+  return readerName;
 }
 
 class ReaderState {
@@ -726,59 +764,78 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     );
   }
 
-  void _openCardToolsHub() {
+  CardToolsLiveContext _buildCardToolsLiveContext() {
     final reader = _selectedReader;
     final canInstall = _eid != null && reader != null;
     final canVoWifi = PlatformX.isIOS || PlatformX.isAndroid;
     final canPin = SimPinService.supportsReader(reader, adapter: _adapter);
-
     final connected = <ConnectedCardRef>[
       for (final p in _profiles ?? <EuiccProfile>[])
         ConnectedCardRef(iccid: p.iccid, label: p.displayName),
     ];
 
+    return CardToolsLiveContext(
+      connectedCards: connected,
+      currentEid: _eid,
+      freeNvramBytes: _info2?.extCardResource?.freeNonVolatileMemory,
+      onOpenVoWifi: canVoWifi ? _openVoWifi : null,
+      onLaunchKeepAliveVoWifi: canVoWifi
+          ? (entry) async {
+              _openVoWifi(
+                initialTab: 1,
+                initialPeer: entry.keepaliveSmsPeer,
+                initialMessage: entry.keepaliveSmsBody ?? 'Keep alive',
+                overrideIccid: entry.iccid,
+              );
+            }
+          : null,
+      onManageSimPin: canPin ? () => unawaited(_openSimPinManager()) : null,
+      onInspectPlainSim:
+          canPin ? () => unawaited(_openPlainSimInspector()) : null,
+      onInstallLpa: canInstall
+          ? (lpaCode) async {
+              if (!await _confirmStopVoWifiAndContinue()) return false;
+              if (!mounted) return false;
+              final success = await Navigator.push<bool>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => DownloadProfilePage(
+                    profileManager: _manager,
+                    adapter: _adapter,
+                    reader: reader,
+                    initialCode: lpaCode,
+                  ),
+                ),
+              );
+              if (success == true) {
+                await _listProfiles();
+                return true;
+              }
+              return false;
+            }
+          : null,
+    );
+  }
+
+  void _syncLiveCardToolsContext() {
+    if (!mounted) return;
+    CardToolsHubPage.liveContext.value = _buildCardToolsLiveContext();
+  }
+
+  void _openCardToolsHub() {
+    final ctx = _buildCardToolsLiveContext();
+    CardToolsHubPage.liveContext.value = ctx;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => CardToolsHubPage(
-          connectedCards: connected,
-          currentEid: _eid,
-          freeNvramBytes: _info2?.extCardResource?.freeNonVolatileMemory,
-          onOpenVoWifi: canVoWifi ? _openVoWifi : null,
-          onLaunchKeepAliveVoWifi: canVoWifi
-              ? (entry) async {
-                  _openVoWifi(
-                    initialTab: 1,
-                    initialPeer: entry.keepaliveSmsPeer,
-                    initialMessage: entry.keepaliveSmsBody ?? 'Keep alive',
-                    overrideIccid: entry.iccid,
-                  );
-                }
-              : null,
-          onManageSimPin: canPin ? () => unawaited(_openSimPinManager()) : null,
-          onInspectPlainSim:
-              canPin ? () => unawaited(_openPlainSimInspector()) : null,
-          onInstallLpa: canInstall
-              ? (lpaCode) async {
-                  if (!await _confirmStopVoWifiAndContinue()) return false;
-                  if (!mounted) return false;
-                  final success = await Navigator.push<bool>(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => DownloadProfilePage(
-                        profileManager: _manager,
-                        adapter: _adapter,
-                        reader: reader,
-                        initialCode: lpaCode,
-                      ),
-                    ),
-                  );
-                  if (success == true) {
-                    await _listProfiles();
-                    return true;
-                  }
-                  return false;
-                }
-              : null,
+          connectedCards: ctx.connectedCards,
+          currentEid: ctx.currentEid,
+          freeNvramBytes: ctx.freeNvramBytes,
+          onOpenVoWifi: ctx.onOpenVoWifi,
+          onLaunchKeepAliveVoWifi: ctx.onLaunchKeepAliveVoWifi,
+          onManageSimPin: ctx.onManageSimPin,
+          onInspectPlainSim: ctx.onInspectPlainSim,
+          onInstallLpa: ctx.onInstallLpa,
         ),
       ),
     );
@@ -863,17 +920,38 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     // Listen to SIM change events with debouncing
     _simChangeSub = _adapter.simChangeEventStream.listen((event) {
       if (mounted) {
+        final type = event['type'] as String?;
         final state = event['state'] as String?;
+        if (type == 'se_service_connected' && _readers.isNotEmpty) {
+          _log.info(
+            'Ignoring se_service_connected UI reset while readers are already loaded',
+          );
+          return;
+        }
+        if (state == 'NOT_READY') {
+          _log.info(
+            'Deferring UI reader reload on transient NOT_READY SIM state',
+          );
+          return;
+        }
         _log.info(
           'SIM change event detected in UI (state: $state), debouncing reset',
         );
         _simChangeDebounce?.cancel();
-        final delay = _isSwitching || ProfilesScreen.isSwitchingGlobal
+        final switchActive =
+            _isSwitching ||
+            ProfilesScreen.isSwitchingGlobal ||
+            _adapter.isProfileSwitchInProgress ||
+            ForegroundCardSession.isOpen;
+        final delay = switchActive
             ? const Duration(seconds: 2)
             : const Duration(milliseconds: 300);
         _simChangeDebounce = Timer(delay, () {
           if (!mounted) return;
-          if (_isSwitching || ProfilesScreen.isSwitchingGlobal) {
+          if (_isSwitching ||
+              ProfilesScreen.isSwitchingGlobal ||
+              _adapter.isProfileSwitchInProgress ||
+              ForegroundCardSession.isOpen) {
             _log.info(
               'Ignoring transient SIM reset while profile switch recovery is active',
             );
@@ -898,6 +976,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
 
   @override
   void dispose() {
+    CardToolsHubPage.liveContext.value = null;
     VoWifiSessionOwner.instance.removeListener(_onVoWifiChanged);
     WidgetsBinding.instance.removeObserver(this);
     _deepLinkSub?.cancel();
@@ -1420,25 +1499,23 @@ class _ProfilesScreenState extends State<ProfilesScreen>
 
     if (info2 != null) state.info2 = info2;
 
+    if (clearError ||
+        eid != null ||
+        (profiles != null && profiles.isNotEmpty)) {
+      if (reader.name.contains('|')) {
+        reader.name = stripReaderErrorStatusSuffix(
+          reader.name,
+          l10n: mounted ? AppLocalizations.of(context) : null,
+        );
+      }
+    }
+
     if (clearError) {
       state.lastError = null;
       state.status = ReaderStatus.ready;
       state.isAraMFailed = false;
       state.unsupportedOperatorIcon = null;
       state.unsupportedFallbackDetails = null;
-      // Strip any stale error status suffix ("SIM 1|不支持该卡" -> "SIM 1")
-      // appended during an earlier failed probe once the reader recovers.
-      if (reader.name.contains('|') && mounted) {
-        final l10n = AppLocalizations.of(context);
-        final parts = reader.name.split('|');
-        final suffix = parts.length > 1 ? parts.sublist(1).join('|') : '';
-        if (l10n != null &&
-            (suffix == l10n.cardUnsupported ||
-                suffix == l10n.accessDenied ||
-                suffix == l10n.noCardDetected)) {
-          reader.name = parts.first;
-        }
-      }
     } else if (error != null) {
       state.lastError = error;
       state.status = ReaderStatus.error;
@@ -1464,6 +1541,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
         _unsupportedOperatorIcon = state.unsupportedOperatorIcon;
         _unsupportedFallbackDetails = state.unsupportedFallbackDetails;
       });
+      _syncLiveCardToolsContext();
     }
   }
 
@@ -1925,6 +2003,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       }
       _operationLoadingMessage = state.operationLoadingMessage;
     });
+    _syncLiveCardToolsContext();
 
     AppSettings().setLastSelectedReader(reader.id);
 
@@ -2292,9 +2371,18 @@ class _ProfilesScreenState extends State<ProfilesScreen>
         return;
       }
 
+      final bool isRefreshWindowActive =
+          _isSwitching ||
+          ProfilesScreen.isSwitchingGlobal ||
+          _adapter.isProfileSwitchInProgress ||
+          ForegroundCardSession.isOpen ||
+          (_adapter.refreshingUntil != null &&
+              DateTime.now().isBefore(_adapter.refreshingUntil!));
+
       final bool isConnectivity =
           (e is ProactiveRefreshException) ||
           (e is CardBusyException) ||
+          (isRefreshWindowActive && isTransientProfileSwitchError(e)) ||
           (e is AppException &&
               (e.code == AppErrorCode.ERROR_BLUETOOTH_NOT_CONNECTED ||
                   e.code == AppErrorCode.ERROR_REMOTE_CONNECTION_FAILED ||
@@ -2327,16 +2415,16 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       final bool canRetry = !disableRetry && connectivityError;
       final int maxRetries = (e is CardBusyException)
           ? 5
-          : ((_isSwitching || isNBridgeTransient) ? 12 : 0);
+          : ((isRefreshWindowActive || isNBridgeTransient) ? 12 : 0);
       final bool shouldWaitAndRetry =
           canRetry &&
-          (_isSwitching ||
+          (isRefreshWindowActive ||
               isNBridgeTransient ||
               (e is CardBusyException && retryCount < maxRetries)) &&
           retryCount < maxRetries;
 
       if (shouldWaitAndRetry) {
-        final retryDelay = (_isSwitching || isNBridgeTransient)
+        final retryDelay = (isRefreshWindowActive || isNBridgeTransient)
             ? const Duration(milliseconds: 1500)
             : const Duration(seconds: 3);
         _log.info(
@@ -2398,7 +2486,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
               e.message == 'no APDU access allowed');
           isNoCard =
               (e.code == 'NO_CARD' ||
-              e.message == 'Secure Element is not present');
+              (e.message ?? '').startsWith('Secure Element is not present'));
         } else if (e is ApduException) {
           isUnsupported =
               (e.sw1 == 0x6A && e.sw2 == 0x82) ||
@@ -2591,7 +2679,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
 
     // Calculate available space for actions
     // Leading takes: logo (48px) + padding (12-20px) + text width (~100-120px on normal, 0 on extremely small)
-    final leadingWidth = isExtremelySmall ? 100.0 : 210.0;
+    final leadingWidth = isExtremelySmall ? 96.0 : 168.0;
     // Reserve space for trailing padding
     final trailingPadding = 8.0;
     // Each IconButton is ~48px wide
@@ -2600,27 +2688,19 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     final availableWidth = screenWidth - leadingWidth - trailingPadding;
     final maxIconsBeforeFolding = (availableWidth / iconButtonWidth).floor();
 
-    // Define all actions in order (right to left folding priority)
+    // Define workbench actions in order (right-to-left folding priority):
+    // surface high-frequency workbench toggles up front and avoid duplicating
+    // primary bottom tabs unless space allows.
     final allActions = <Map<String, dynamic>>[
-      if (PlatformX.isIOS || PlatformX.isAndroid)
-        {
-          'icon': Icons.wifi_calling_3,
-          'tooltip': AppLocalizations.of(context)!.voWifiWiFiCalling,
-          'onPressed': _openVoWifi,
-          'key': 'wifi_calling',
-        },
-      if (SimPinService.supportsReader(_selectedReader, adapter: _adapter))
-        {
-          'icon': Icons.pin_outlined,
-          'tooltip': 'SIM PIN / PUK 管理',
-          'onPressed': () => unawaited(_openSimPinManager()),
-          'key': 'sim_pin',
-        },
       {
-        'icon': Icons.widgets_outlined,
-        'tooltip': '卡务与离线工具箱',
-        'onPressed': _openCardToolsHub,
-        'key': 'card_tools_hub',
+        'icon': settings.compactProfileCards
+            ? Icons.view_agenda_outlined
+            : Icons.view_stream_outlined,
+        'tooltip': settings.compactProfileCards ? '切换为标准卡片视图' : '切换为高密度单行视图',
+        'onPressed': () => settings.setCompactProfileCards(
+          !settings.compactProfileCards,
+        ),
+        'key': 'toggle_card_density',
       },
       if (_eid != null || _isUnsupported || _isAraMFailed)
         {
@@ -2628,16 +2708,45 @@ class _ProfilesScreenState extends State<ProfilesScreen>
               ? Icons.visibility_outlined
               : Icons.visibility_off_outlined,
           'tooltip': revealIdentifiers
-              ? 'Disable redaction'
-              : 'Enable redaction',
+              ? '隐藏敏感标识'
+              : '显示完整标识',
           'onPressed': _handleIdentifierVisibilityToggle,
           'key': 'toggle_identifier_visibility',
         },
       {
-        'icon': Icons.refresh,
+        'icon': Icons.palette_outlined,
+        'tooltip': '主题皮肤与显示设置',
+        'onPressed': () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => const DisplaySettingsPage()),
+        ),
+        'key': 'display_themes',
+      },
+      {
+        'icon': Icons.refresh_rounded,
         'tooltip': AppLocalizations.of(context)!.refreshDevices,
         'onPressed': _refreshDeviceList,
         'key': 'refresh',
+      },
+      if (SimPinService.supportsReader(_selectedReader, adapter: _adapter))
+        {
+          'icon': Icons.pin_outlined,
+          'tooltip': 'SIM PIN / PUK 管理',
+          'onPressed': () => unawaited(_openSimPinManager()),
+          'key': 'sim_pin',
+        },
+      if (PlatformX.isIOS || PlatformX.isAndroid)
+        {
+          'icon': Icons.wifi_calling_3_rounded,
+          'tooltip': AppLocalizations.of(context)!.voWifiWiFiCalling,
+          'onPressed': _openVoWifi,
+          'key': 'wifi_calling',
+        },
+      {
+        'icon': Icons.tune_rounded,
+        'tooltip': '卡务与离线工具箱',
+        'onPressed': _openCardToolsHub,
+        'key': 'card_tools_hub',
       },
       if (!PlatformX.isLinux && AppSettings().enableBleConnector)
         {
@@ -3738,7 +3847,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     )!.deleteProfileConfirmation(p.displayName);
     final bindingWarning = boundServices.isEmpty
         ? null
-        : '⚠️ 防误删警告：该卡在「服务绑定台账」中登记了 ${boundServices.length} 个重要服务：\n'
+        : '防误删警告：该卡在「服务绑定台账」中登记了 ${boundServices.length} 个重要服务：\n'
               '${boundServices.map((b) => '• ${b.serviceName}${b.accountHint != null ? ' (${b.accountHint})' : ''}').join('\n')}\n\n'
               '删除 Profile 后该号码将无法再接收验证码，请确认已完成换绑再删除！';
     final deletePromptMessage = bindingWarning == null
@@ -3748,7 +3857,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     final confirmed = await _showPremiumConfirmDialog(
       title: boundServices.isEmpty
           ? AppLocalizations.of(context)!.deleteProfile
-          : '⚠️ 该卡已绑定重要服务',
+          : '该卡已绑定重要服务',
       message: deletePromptMessage,
       confirmLabel: AppLocalizations.of(context)!.delete,
       isDestructive: true,
@@ -4008,22 +4117,22 @@ class _ProfilesScreenState extends State<ProfilesScreen>
 
   String _proxyBindingMenuLabel(EuiccProfile profile) {
     final bound = AppSettings().proxyNodeForIccid(profile.iccid);
-    if (bound == null) return '🌐 指定代理节点';
+    if (bound == null) return '指定代理节点';
     final short = bound.length > 18 ? '${bound.substring(0, 17)}…' : bound;
-    return '🌐 代理节点：$short';
+    return '代理节点：$short';
   }
   String _locationBindingMenuLabel(EuiccProfile profile) {
     final bound = AppSettings().mockLocationForIccid(profile.iccid);
-    if (bound == null) return '📍 指定虚拟定位模板';
+    if (bound == null) return '指定虚拟定位模板';
     final parts = bound.split(',');
     final label = parts.length > 2 ? parts.sublist(2).join(',').trim() : bound;
     final short = label.length > 18 ? '${label.substring(0, 17)}…' : label;
-    return '📍 定位：$short';
+    return '定位：$short';
   }
 
   String _ledgerMenuLabel(EuiccProfile profile) {
     final snap = CardLedgerService.badgeForIccid(profile.iccid);
-    if (snap.isEmpty) return '📒 保号账本与服务绑定';
+    if (snap.isEmpty) return '保号账本与服务绑定';
     final parts = <String>[];
     if (snap.daysUntilExpiry != null) {
       final d = snap.daysUntilExpiry!;
@@ -4032,7 +4141,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     if (snap.boundServiceCount > 0) {
       parts.add('绑${snap.boundServiceCount}项');
     }
-    return '📒 保号/绑定 (${parts.join(' · ')})';
+    return '保号/绑定 (${parts.join(' · ')})';
   }
 
   Future<void> _openCardLedgerForProfile(EuiccProfile profile) async {
@@ -6154,8 +6263,12 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       onMenu: (p, key) => _showProfileContextMenu(p, anchorKey: key),
       onTagTap: _openTagManager,
       onRefresh: _listProfiles,
-      topCard: showInlineVoWifi
-          ? HomeVoWifiCard(
+      topCard: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TemporaryOtpSessionBanner(onReverted: _listProfiles),
+          if (showInlineVoWifi)
+            HomeVoWifiCard(
               adapter: _adapter,
               reader: reader,
               profiles: _profiles ?? filteredProfiles,
@@ -6166,8 +6279,9 @@ class _ProfilesScreenState extends State<ProfilesScreen>
                     initialTab: initialTab,
                     overrideIccid: overrideIccid,
                   ),
-            )
-          : null,
+            ),
+        ],
+      ),
     );
   }
 
@@ -6228,42 +6342,43 @@ class _ProfilesScreenState extends State<ProfilesScreen>
           profiles: _profiles,
         );
 
-        final glassUi = AppSettings().enableGlassUi;
+        final tokens = PilotThemeTokens.of(context);
+        final glassUi = AppSettings().enableGlassUi || tokens.isGlass;
 
         return Stack(
           children: [
             if (glassUi) const Positioned.fill(child: GlassBackdrop()),
             Scaffold(
-              backgroundColor: glassUi ? Colors.transparent : null,
+              backgroundColor: glassUi ? Colors.transparent : tokens.background,
               appBar: PreferredSize(
                 preferredSize: isExtremelySmall
-                    ? Size.fromHeight(40)
-                    : Size.fromHeight(56),
+                    ? const Size.fromHeight(42)
+                    : const Size.fromHeight(56),
                 child: AppBar(
-                  leadingWidth: isExtremelySmall ? 100 : 210,
+                  leadingWidth: isExtremelySmall ? 96 : 168,
                   leading: Padding(
                     padding: EdgeInsets.only(
-                      left: isWide ? 20 : 12,
-                      top: isExtremelySmall ? 4 : 8,
+                      left: isWide ? 20 : 16,
+                      top: isExtremelySmall ? 4 : 6,
                       right: 0,
-                      bottom: 0,
+                      bottom: 4,
                     ),
                     child: Row(
                       children: [
-                        Image.asset(AppSettings().logoAsset, height: 24),
+                        const SimPilotBrandMark(size: 30),
                         if (!AppSettings().isOnline)
                           Padding(
                             padding: const EdgeInsets.only(left: 4),
                             child: Icon(
                               Icons.cloud_off_rounded,
                               size: 14,
-                              color: Colors.redAccent,
+                              color: tokens.danger,
                             ),
                           ),
                         if (!isExtremelySmall)
                           Expanded(
                             child: Padding(
-                              padding: const EdgeInsets.only(left: 8),
+                              padding: const EdgeInsets.only(left: 10),
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -6272,11 +6387,12 @@ class _ProfilesScreenState extends State<ProfilesScreen>
                                     AppSettings().appName,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w600,
-                                      color: theme.colorScheme.primary,
-                                      height: 1.0,
+                                    style: AppTheme.defaultFont(
+                                      fontSize: 16.5,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: -0.35,
+                                      color: tokens.textPrimary,
+                                      height: 1.05,
                                     ),
                                   ),
                                   const SizedBox(height: 2),
@@ -6284,11 +6400,10 @@ class _ProfilesScreenState extends State<ProfilesScreen>
                                     AppSettings().versionDisplay,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
+                                    style: tokens.tabularStyle(
                                       fontSize: 10,
-                                      fontWeight: FontWeight.w500,
-                                      color: theme.colorScheme.onSurface
-                                          .withValues(alpha: 0.5),
+                                      fontWeight: FontWeight.w600,
+                                      color: tokens.textSecondary,
                                     ),
                                   ),
                                 ],
@@ -6670,59 +6785,67 @@ class ProfileSearchSortRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final l10n = AppLocalizations.of(context)!;
+    final barRadius = tokens.smallRadius;
 
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: padding, vertical: 0),
+      padding: EdgeInsets.symmetric(horizontal: padding, vertical: 2),
       child: Row(
         children: [
           Expanded(
             child: SizedBox(
-              height: 38,
+              height: 40,
               child: TextField(
                 controller: controller,
                 onChanged: onSearchChanged,
                 textAlignVertical: TextAlignVertical.center,
                 decoration: InputDecoration(
                   hintText: l10n.searchProfiles,
-                  prefixIcon: const Icon(Icons.search, size: 16),
+                  prefixIcon: Icon(
+                    Icons.search_rounded,
+                    size: 16,
+                    color: tokens.textSecondary,
+                  ),
                   prefixIconConstraints: const BoxConstraints(
                     minWidth: 36,
-                    minHeight: 38,
+                    minHeight: 40,
                   ),
                   suffixIcon: hasQuery && onClear != null
                       ? IconButton(
-                          icon: const Icon(Icons.close, size: 16),
+                          icon: const Icon(Icons.close_rounded, size: 16),
                           padding: EdgeInsets.zero,
                           onPressed: onClear,
                         )
                       : null,
                   suffixIconConstraints: const BoxConstraints(
                     minWidth: 34,
-                    minHeight: 38,
+                    minHeight: 40,
                   ),
                   contentPadding: EdgeInsets.zero,
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
+                    borderRadius: BorderRadius.circular(barRadius),
+                    borderSide: BorderSide(color: tokens.border),
                   ),
                   enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
+                    borderRadius: BorderRadius.circular(barRadius),
+                    borderSide: BorderSide(color: tokens.border),
                   ),
                   focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(barRadius),
                     borderSide: BorderSide(
-                      color: theme.colorScheme.primary.withValues(alpha: 0.5),
-                      width: 1,
+                      color: tokens.primary,
+                      width: 1.4,
                     ),
                   ),
                   filled: true,
-                  fillColor: theme.colorScheme.surfaceContainerHighest
-                      .withValues(alpha: 0.3),
+                  fillColor: tokens.surface,
                   isDense: true,
                 ),
-                style: const TextStyle(fontSize: 13),
+                style: AppTheme.defaultFont(
+                  fontSize: 13,
+                  color: tokens.textPrimary,
+                ),
               ),
             ),
           ),
@@ -6754,25 +6877,24 @@ class ProfileSearchSortRow extends StatelessWidget {
                 children: [
                   if (currentSort != ProfileSortType.none) ...[
                     Material(
-                      color: theme.colorScheme.surfaceContainerHighest
-                          .withValues(alpha: 0.3),
-                      borderRadius: BorderRadius.circular(12),
+                      color: tokens.surface,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(barRadius),
+                        side: BorderSide(color: tokens.border),
+                      ),
                       child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(barRadius),
                         onTap: () =>
                             AppSettings().setSortAscending(!isAscending),
-                        child: Container(
-                          height: 38,
-                          width: 38,
-                          alignment: Alignment.center,
+                        child: SizedBox(
+                          height: 40,
+                          width: 40,
                           child: Icon(
                             isAscending
-                                ? Icons.arrow_upward_rounded
-                                : Icons.arrow_downward_rounded,
-                            size: 18,
-                            color: theme.colorScheme.onSurface.withValues(
-                              alpha: 0.8,
-                            ),
+                                ? Icons.north_rounded
+                                : Icons.south_rounded,
+                            size: 16,
+                            color: tokens.primary,
                           ),
                         ),
                       ),
@@ -6782,40 +6904,34 @@ class ProfileSearchSortRow extends StatelessWidget {
                   PopupMenuButton<ProfileSortType>(
                     initialValue: currentSort,
                     tooltip: l10n.sortBy,
-                    elevation: 4,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
                     onSelected: (v) => AppSettings().setProfileSortType(v),
-                    child: Material(
-                      color: theme.colorScheme.surfaceContainerHighest
-                          .withValues(alpha: 0.3),
-                      borderRadius: BorderRadius.circular(12),
-                      child: Container(
-                        height: 38,
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        alignment: Alignment.center,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.sort_rounded,
-                              size: 16,
-                              color: theme.colorScheme.primary,
+                    child: Container(
+                      height: 40,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: tokens.surface,
+                        borderRadius: BorderRadius.circular(barRadius),
+                        border: Border.all(color: tokens.border),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.swap_vert_rounded,
+                            size: 16,
+                            color: tokens.primary,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            sortLabel,
+                            style: AppTheme.defaultFont(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: tokens.textPrimary,
                             ),
-                            const SizedBox(width: 8),
-                            Text(
-                              sortLabel,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: theme.colorScheme.onSurface.withValues(
-                                  alpha: 0.8,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
                     itemBuilder: (context) => [

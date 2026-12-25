@@ -15,6 +15,7 @@ class SmsRelayConfiguration {
     this.cfEndpoint,
     required this.telegramChatId,
     required this.cfChannelId,
+    this.cfToken,
     required this.tokenConfigured,
     required this.webhookTokenConfigured,
     required this.telegramTokenConfigured,
@@ -44,6 +45,7 @@ class SmsRelayConfiguration {
     final cfEndpoint = map['cfEndpoint'];
     final telegramChatId = map['telegramChatId'];
     final cfChannelId = map['cfChannelId'];
+    final cfToken = map['cfToken'];
     final lastDeliveryAtMillis = map['lastDeliveryAtMillis'];
     final lastDeliveryError = map['lastDeliveryError'];
     final mode = switch (map['mode']) {
@@ -59,6 +61,7 @@ class SmsRelayConfiguration {
       cfEndpoint: cfEndpoint is String ? cfEndpoint : null,
       telegramChatId: telegramChatId is String ? telegramChatId : null,
       cfChannelId: cfChannelId is String ? cfChannelId : null,
+      cfToken: cfToken is String && cfToken.isNotEmpty ? cfToken : null,
       tokenConfigured: map['tokenConfigured'] == true,
       webhookTokenConfigured: map['webhookTokenConfigured'] == true,
       telegramTokenConfigured: map['telegramTokenConfigured'] == true,
@@ -77,6 +80,7 @@ class SmsRelayConfiguration {
   final String? cfEndpoint;
   final String? telegramChatId;
   final String? cfChannelId;
+  final String? cfToken;
   final bool tokenConfigured;
   final bool webhookTokenConfigured;
   final bool telegramTokenConfigured;
@@ -114,6 +118,7 @@ class RemoteGatewayConfiguration {
     this.webhookEndpoint,
     this.webhookToken,
     required this.canScheduleExactAlarms,
+    this.ignoringBatteryOptimizations = true,
   });
 
   factory RemoteGatewayConfiguration.fromPlatform(Object? value) {
@@ -126,6 +131,7 @@ class RemoteGatewayConfiguration {
         webhookEndpoint: null,
         webhookToken: null,
         canScheduleExactAlarms: false,
+        ignoringBatteryOptimizations: false,
       );
     }
     final map = Map<Object?, Object?>.from(value);
@@ -145,6 +151,8 @@ class RemoteGatewayConfiguration {
           ? map['webhookToken'] as String
           : null,
       canScheduleExactAlarms: map['canScheduleExactAlarms'] == true,
+      ignoringBatteryOptimizations:
+          map['ignoringBatteryOptimizations'] != false,
     );
   }
 
@@ -155,6 +163,7 @@ class RemoteGatewayConfiguration {
   final String? webhookEndpoint;
   final String? webhookToken;
   final bool canScheduleExactAlarms;
+  final bool ignoringBatteryOptimizations;
 }
 
 class DeviceHealthStatus {
@@ -324,6 +333,14 @@ class SmsRelayService {
 
   Future<bool> requestExactAlarmPermission() async =>
       await _channel.invokeMethod<bool>('requestExactAlarmPermission') ?? false;
+
+  Future<bool> isIgnoringBatteryOptimizations() async =>
+      await _channel.invokeMethod<bool>('isIgnoringBatteryOptimizations') ??
+      true;
+
+  Future<bool> requestIgnoreBatteryOptimizations() async =>
+      await _channel.invokeMethod<bool>('requestIgnoreBatteryOptimizations') ??
+      false;
 
   Future<void> startGateway() => _channel.invokeMethod<void>('startGateway');
 

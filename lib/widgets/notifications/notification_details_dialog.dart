@@ -4,8 +4,8 @@ import '../../models/asn1/rsp_definitions.g.dart';
 import '../../services/profile_metadata_service.dart';
 import '../../theme/app_theme.dart';
 import '../../l10n/app_localizations.dart';
+import '../common/pilot_visuals.dart';
 import '../common/simple_dialog_container.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 
 class NotificationDetailsDialog extends StatelessWidget {
   final PendingNotification notification;
@@ -77,24 +77,11 @@ class NotificationDetailsDialog extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 16),
                 child: Row(
                   children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: CachedNetworkImage(
-                        imageUrl: metadata!.flagUrl,
-                        width: 32,
-                        height: 22,
-                        fit: BoxFit.cover,
-                        errorWidget: (_, __, ___) => SizedBox(
-                          width: 32,
-                          height: 22,
-                          child: Center(
-                            child: Text(
-                              metadata!.flagEmoji,
-                              style: const TextStyle(fontSize: 18, height: 1.0),
-                            ),
-                          ),
-                        ),
-                      ),
+                    IsoCountryBadge(
+                      isoCode: metadata!.flag,
+                      mcc: metadata!.mcc,
+                      mnc: metadata!.mnc,
+                      iccid: metadata!.iccid,
                     ),
                     const SizedBox(width: 12),
                     Expanded(

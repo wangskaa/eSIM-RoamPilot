@@ -72,7 +72,7 @@ class GlassPreviewPage extends StatelessWidget {
                       const _PreviewCard(),
                       const SizedBox(height: 12),
                       const _PreviewIdleCard(
-                        flag: '🇺🇸',
+                        flag: 'US',
                         name: 'Saily',
                         region: 'US · T-Mobile',
                         iccid: '8901 2402 ···· 3317',
@@ -178,13 +178,13 @@ class GlassPreviewPage extends StatelessWidget {
                 ),
                 const SizedBox(height: 14),
                 const _SheetRow(
-                  flag: '🇭🇰',
+                  flag: 'HK',
                   title: '中国香港 · 尖沙咀海旁',
                   subtitle: '22.3193, 114.1694',
                   selected: true,
                 ),
                 const _SheetRow(
-                  flag: '🇺🇸',
+                  flag: 'US',
                   title: '美国 · 洛杉矶市政中心',
                   subtitle: '34.0522, -118.2437',
                   selected: false,
@@ -324,7 +324,7 @@ class _PreviewCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const _FlagBadge('🇭🇰'),
+              const _FlagBadge('HK'),
               const SizedBox(width: 12),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -482,7 +482,16 @@ class _FlagBadge extends StatelessWidget {
         ),
         border: Border.all(color: Colors.white.withValues(alpha: 0.24)),
       ),
-      child: Text(flag, style: const TextStyle(fontSize: 22)),
+      child: Text(
+        flag,
+        style: const TextStyle(
+          fontFamily: 'IBMPlexMono',
+          fontSize: 13,
+          fontWeight: FontWeight.w800,
+          color: Colors.white,
+          letterSpacing: 0.6,
+        ),
+      ),
     );
   }
 }
@@ -582,7 +591,22 @@ class _SheetRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Text(flag, style: const TextStyle(fontSize: 20)),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              flag,
+              style: const TextStyle(
+                fontFamily: 'IBMPlexMono',
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+              ),
+            ),
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(

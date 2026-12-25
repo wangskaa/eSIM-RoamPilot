@@ -107,7 +107,7 @@
         <receiver
             android:name="io.github.wangskaa.esimroampilot.KeepAliveWidgetProvider"
             android:exported="true"
-            android:label="eSIM-RoamPilot 保号看板">
+            android:label="SimPilot 保号看板">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

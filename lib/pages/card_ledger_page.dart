@@ -4,6 +4,8 @@ import 'package:intl/intl.dart';
 import '../services/card_ledger_service.dart';
 import '../services/database_service.dart';
 import '../services/remote_gateway_service.dart';
+import '../theme/pilot_theme_tokens.dart';
+import '../widgets/common/pilot_visuals.dart';
 
 /// Lightweight descriptor passed from ProfilesScreen so the ledger can offer
 /// 1-tap selection of currently connected SIM/eSIM profiles.
@@ -1595,14 +1597,19 @@ class _CardLedgerPageState extends State<CardLedgerPage>
 
   Widget _buildLedgerCard(ProfileLedgerEntry entry) {
     final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final days = entry.daysUntilExpiry();
+    final cycle = (entry.cycleDays ?? 180).clamp(1, 3650);
+    final ringProgress = days == null
+        ? 1.0
+        : (days <= 0 ? 0.0 : (days / cycle).clamp(0.03, 1.0));
     final cronRule = _cronRuleFor(entry.iccid);
     final boundCount = _bindings.where((b) => b.iccid == entry.iccid).length;
     final urgencyColor = days == null
         ? null
         : (days < 0
-              ? theme.colorScheme.error
-              : (days <= 7 ? Colors.orange : Colors.green));
+              ? tokens.danger
+              : (days <= 7 ? tokens.warning : tokens.secondary));
 
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
@@ -1612,13 +1619,51 @@ class _CardLedgerPageState extends State<CardLedgerPage>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
+                if (days != null) ...[
+                  KeepAliveRingDial(
+                    progress: ringProgress,
+                    centerText: days < 0 ? '-${-days}d' : '${days}d',
+                    subText: days < 0 ? '过期' : '余量',
+                    size: 48,
+                    accentColor: urgencyColor,
+                  ),
+                  const SizedBox(width: 12),
+                ],
                 Expanded(
-                  child: Text(
-                    entry.displayLabel ?? entry.iccid,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          IsoCountryBadge(
+                            iccid: entry.iccid,
+                            carrierHint: entry.displayLabel,
+                            compact: true,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              entry.displayLabel ?? entry.iccid,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'ICCID: ${entry.iccid}'
+                        '${entry.phoneNumber != null ? '  ·  ${entry.phoneNumber}' : ''}'
+                        '${entry.secondaryPhoneNumber != null ? ' / ${entry.secondaryPhoneNumber}' : ''}',
+                        style: tokens.tabularStyle(
+                          fontSize: 11.5,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 if (days != null)
@@ -1635,22 +1680,14 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                       days < 0
                           ? '已过期 ${-days} 天'
                           : (days == 0 ? '今日到期' : '剩余 $days 天'),
-                      style: theme.textTheme.labelSmall?.copyWith(
+                      style: tokens.tabularStyle(
+                        fontSize: 11,
                         color: urgencyColor,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
               ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'ICCID: ${entry.iccid}'
-              '${entry.phoneNumber != null ? '  ·  ${entry.phoneNumber}' : ''}'
-              '${entry.secondaryPhoneNumber != null ? ' / ${entry.secondaryPhoneNumber}' : ''}',
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontFamily: 'monospace',
-              ),
             ),
             const SizedBox(height: 8),
             Wrap(

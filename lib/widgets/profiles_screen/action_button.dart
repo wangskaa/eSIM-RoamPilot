@@ -29,22 +29,31 @@ class ActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final isSmall = MediaQuery.of(context).size.width < 300;
-    final buttonSize = isSmall ? 40.0 : 52.0;
-    final glass = AppSettings().enableGlassUi;
+    final buttonSize = isSmall ? 44.0 : 54.0;
+    final glass = AppSettings().enableGlassUi || tokens.isGlass;
+    final radius = tokens.smallRadius + 2;
 
     Color bgColor;
+    Color borderColor;
+    Color iconColor;
     if (isDestructive) {
-      bgColor = theme.colorScheme.errorContainer.withValues(alpha: 0.2);
+      bgColor = tokens.danger.withValues(alpha: tokens.isDark ? 0.16 : 0.08);
+      borderColor = tokens.danger.withValues(alpha: 0.35);
+      iconColor = tokens.danger;
     } else if (isPrimary) {
       bgColor = glass
-          ? theme.colorScheme.primary.withValues(alpha: 0.85)
-          : theme.colorScheme.primary;
+          ? tokens.primary.withValues(alpha: 0.88)
+          : tokens.primary;
+      borderColor = tokens.primary;
+      iconColor = tokens.onPrimary;
     } else {
       bgColor = glass
-          ? Colors.white.withValues(alpha: 0.06)
-          : theme.colorScheme.surface;
+          ? Colors.white.withValues(alpha: tokens.isDark ? 0.06 : 0.65)
+          : tokens.surface;
+      borderColor = tokens.border;
+      iconColor = tokens.textPrimary;
     }
 
     return SizedBox(
@@ -53,29 +62,15 @@ class ActionButton extends StatelessWidget {
       child: Container(
         decoration: BoxDecoration(
           color: bgColor,
-          borderRadius: BorderRadius.circular(14),
-          border: (isPrimary && !glass) || isDestructive
-              ? null
-              : Border.all(
-                  color: glass
-                      ? Colors.white.withValues(alpha: isPrimary ? 0.35 : 0.20)
-                      : theme.dividerColor,
-                ),
-          boxShadow: [
-            if (isPrimary && !glass)
-              BoxShadow(
-                color: theme.colorScheme.primary.withValues(alpha: 0.3),
-                blurRadius: 8,
-                offset: const Offset(0, 4),
-              ),
-          ],
+          borderRadius: BorderRadius.circular(radius),
+          border: Border.all(color: borderColor),
         ),
         child: Tooltip(
           message: label,
           child: Material(
             color: Colors.transparent,
             child: InkWell(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(radius),
               onTap: isLoading ? null : onPressed,
               onLongPress: isLoading ? null : onLongPress,
               child: Center(
@@ -85,23 +80,19 @@ class ActionButton extends StatelessWidget {
                   children: [
                     isLoading
                         ? LoadingSpinner(
-                            size: 20,
+                            size: 19,
                             strokeWidth: 2,
-                            color: isPrimary
-                                ? Colors.white
-                                : theme.colorScheme.onSurface.withValues(
-                                    alpha: 0.6,
-                                  ),
+                            color: iconColor,
                           )
                         : (iconWidget ??
                               Icon(
                                 icon,
-                                color: isDestructive
-                                    ? theme.colorScheme.error
-                                    : (isPrimary
-                                          ? Colors.white
-                                          : AppTheme.onSurfaceSubtle(context)),
-                                size: 22,
+                                color: onPressed == null
+                                    ? tokens.textSecondary.withValues(
+                                        alpha: 0.45,
+                                      )
+                                    : iconColor,
+                                size: 20,
                               )),
                     if (badgeCount > 0 && !isLoading)
                       Positioned(
@@ -110,13 +101,13 @@ class ActionButton extends StatelessWidget {
                         child: Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 4,
-                            vertical: 2,
+                            vertical: 1.5,
                           ),
                           decoration: BoxDecoration(
-                            color: Colors.red,
-                            borderRadius: BorderRadius.circular(10),
+                            color: tokens.danger,
+                            borderRadius: BorderRadius.circular(99),
                             border: Border.all(
-                              color: theme.colorScheme.surface,
+                              color: tokens.surface,
                               width: 1.5,
                             ),
                           ),
@@ -127,10 +118,10 @@ class ActionButton extends StatelessWidget {
                           child: Center(
                             child: Text(
                               badgeCount > 99 ? '99+' : '$badgeCount',
-                              style: const TextStyle(
+                              style: tokens.tabularStyle(
                                 color: Colors.white,
-                                fontSize: 10,
-                                fontWeight: FontWeight.w600,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ),

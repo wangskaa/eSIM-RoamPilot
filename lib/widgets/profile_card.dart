@@ -9,10 +9,10 @@ import '../services/database_service.dart';
 import '../services/operator_icon_service.dart';
 import '../utils/size_formatter.dart';
 import 'common/loading_spinner.dart';
+import 'common/pilot_visuals.dart';
 import '../theme/app_theme.dart';
 import 'glass/glass_surface.dart';
 import '../l10n/app_localizations.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import '../services/profile_size_prediction_service.dart';
 import '../services/card_ledger_service.dart';
 import '../vowifi/session_owner.dart';
@@ -71,24 +71,27 @@ class ProfileCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final displayName = ProfileRedaction.displayName(profile);
     final displayIccid = ProfileRedaction.redactIccid(profile.iccid);
     final displayTags = ProfileRedaction.tags(profile.tags);
     final operatorSummary = ProfileRedaction.operatorSummary(profile);
 
-    final glass = AppSettings().enableGlassUi;
+    final glass = AppSettings().enableGlassUi || tokens.isGlass;
 
     final Widget body = AnimatedScale(
         scale: isDeleting ? 0.95 : 1.0,
-        duration: const Duration(milliseconds: 300),
+        duration: const Duration(milliseconds: 220),
         child: AnimatedOpacity(
           opacity: isDeleting ? 0.6 : 1.0,
-          duration: const Duration(milliseconds: 300),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(20),
-            child: Material(
-              key: cardKey,
-              color: Colors.transparent,
+          duration: const Duration(milliseconds: 220),
+          child: ThemeIndustrialOverlay(
+            active: profile.enabled,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(tokens.cardRadius),
+              child: Material(
+                key: cardKey,
+                color: Colors.transparent,
                 child: InkWell(
                   onTap: onMenu,
                   onLongPress: onMenu,
@@ -99,8 +102,8 @@ class ProfileCard extends StatelessWidget {
                       Stack(
                         children: [
                           Padding(
-                            padding: const EdgeInsets.symmetric(
-                              vertical: 12,
+                            padding: EdgeInsets.symmetric(
+                              vertical: isCompact ? 8 : 12,
                               horizontal: 12,
                             ),
                             child: Row(
@@ -124,10 +127,9 @@ class ProfileCard extends StatelessWidget {
                                             child: Text(
                                               displayName,
                                               style: TextStyle(
-                                                fontWeight: FontWeight.w600,
-                                                fontSize: isCompact ? 14 : 16,
-                                                color:
-                                                    theme.colorScheme.onSurface,
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: isCompact ? 14 : 15.5,
+                                                color: tokens.textPrimary,
                                               ),
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
@@ -137,7 +139,7 @@ class ProfileCard extends StatelessWidget {
                                             const SizedBox(width: 6),
                                             _buildClassBadge(
                                               'TEST',
-                                              Colors.blue,
+                                              tokens.primary,
                                               theme,
                                             ),
                                           ],
@@ -145,24 +147,24 @@ class ProfileCard extends StatelessWidget {
                                             const SizedBox(width: 6),
                                             _buildClassBadge(
                                               'PROV',
-                                              Colors.orange,
+                                              tokens.warning,
                                               theme,
                                             ),
                                           ],
                                         ],
                                       ),
-                                      const SizedBox(height: 1),
+                                      const SizedBox(height: 2),
                                       Text(
                                         IccidFormatter.forDisplay(displayIccid),
-                                        style: TextStyle(
+                                        style: tokens.tabularStyle(
                                           fontSize: 11,
-                                          color: theme.colorScheme.onSurface
-                                              .withValues(alpha: 0.5),
+                                          color: tokens.textSecondary,
                                         ),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                       ),
-                                      if (operatorSummary != null &&
+                                      if (!isCompact &&
+                                          operatorSummary != null &&
                                           operatorSummary.isNotEmpty) ...[
                                         const SizedBox(height: 1),
                                         Text(
@@ -170,15 +172,15 @@ class ProfileCard extends StatelessWidget {
                                           style: TextStyle(
                                             fontSize: 11,
                                             fontWeight: FontWeight.w500,
-                                            color: theme.colorScheme.onSurface
-                                                .withValues(alpha: 0.6),
+                                            color: tokens.textSecondary,
                                           ),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                       ],
 
-                                      if (displayTags.isNotEmpty) ...[
+                                      if (!isCompact &&
+                                          displayTags.isNotEmpty) ...[
                                         const SizedBox(height: 4),
                                         _buildTagsSection(
                                           context,
@@ -189,17 +191,19 @@ class ProfileCard extends StatelessWidget {
 
                                       _ProfileLedgerBadges(iccid: profile.iccid),
 
-                                      ...PluginManager().buildProfileCardExtras(
-                                        context,
-                                        profile,
-                                      ),
+                                      if (!isCompact)
+                                        ...PluginManager()
+                                            .buildProfileCardExtras(
+                                              context,
+                                              profile,
+                                            ),
                                     ],
                                   ),
-                                ), // Column
+                                ),
                                 const SizedBox(width: 8),
 
-                                // Toggle Switch
-                                _buildToggle(theme),
+                                // Toggle Switch (>= 48x48dp touch target)
+                                _buildToggle(context, theme, displayName),
                               ],
                             ),
                           ),
@@ -269,11 +273,12 @@ class ProfileCard extends StatelessWidget {
               ),
             ),
           ),
-        );
+        ),
+      );
 
     if (!glass) {
       return Container(
-        margin: const EdgeInsets.only(bottom: 12),
+        margin: EdgeInsets.only(bottom: isCompact ? 8 : 12),
         decoration: AppTheme.highlightedCardDecoration(
           context,
           enabled: profile.enabled,
@@ -283,10 +288,10 @@ class ProfileCard extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: EdgeInsets.only(bottom: isCompact ? 8 : 12),
       child: GlassSurface(
-        radius: 20,
-        accentColor: profile.enabled ? theme.colorScheme.primary : null,
+        radius: tokens.cardRadius,
+        accentColor: profile.enabled ? tokens.primary : null,
         child: body,
       ),
     );
@@ -331,53 +336,30 @@ class ProfileCard extends StatelessWidget {
   }
 
   Widget _buildFlagWidget(ThemeData theme) {
-    final width = isCompact ? 20.0 : 24.0;
-    final height = isCompact ? 14.0 : 16.0;
-    final radius = BorderRadius.circular(2);
-
     if (ProfileRedaction.hideFlag) {
       return Container(
-        width: width,
-        height: height,
+        width: isCompact ? 20.0 : 24.0,
+        height: isCompact ? 14.0 : 16.0,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          borderRadius: radius,
+          borderRadius: BorderRadius.circular(4),
           color: theme.colorScheme.surfaceContainerHighest,
         ),
         child: Icon(
           Icons.flag_outlined,
-          size: isCompact ? 12 : 14,
-          color: theme.colorScheme.onSurface.withValues(alpha: 0.4),
+          size: isCompact ? 11 : 13,
+          color: theme.colorScheme.onSurface.withValues(alpha: 0.45),
         ),
       );
     }
 
-    return Container(
-      width: width,
-      height: height,
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.1),
-            blurRadius: 2,
-            offset: const Offset(0, 1),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: radius,
-        child: CachedNetworkImage(
-          imageUrl: ProfileRedaction.flagUrl(profile),
-          fit: BoxFit.cover,
-          errorWidget: (context, url, error) => Center(
-            child: Text(
-              ProfileRedaction.flagEmoji(profile),
-              style: TextStyle(fontSize: isCompact ? 11 : 13, height: 1.0),
-            ),
-          ),
-        ),
-      ),
+    return IsoCountryBadge(
+      isoCode: ProfileRedaction.countryCode(profile),
+      mcc: profile.mcc,
+      mnc: profile.mnc,
+      iccid: profile.iccid,
+      carrierHint: profile.serviceProviderName ?? profile.displayName,
+      compact: true,
     );
   }
 
@@ -467,60 +449,74 @@ class ProfileCard extends StatelessWidget {
     return AppLocalizations.of(context)!.soon;
   }
 
-  Widget _buildToggle(ThemeData theme) {
+  Widget _buildToggle(
+    BuildContext context,
+    ThemeData theme,
+    String label,
+  ) {
+    final tokens = PilotThemeTokens.of(context);
     final bool effectivelyLocked = isToggling || isLocked;
-    return GestureDetector(
-      // Keep taps responsive when locked by VoWiFi so ProfilesScreen can explain
-      // why switching is paused instead of silently ignoring touches.
-      onTap: isToggling ? null : () => onToggle(!profile.enabled),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeInOut,
-        width: 50,
-        height: 28,
-        padding: const EdgeInsets.all(4),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          // Preserve primary blue highlight on the enabled card even while
-          // locked by an active VoWiFi session so it never looks unselected.
-          color: profile.enabled
-              ? theme.colorScheme.primary.withValues(
-                  alpha: effectivelyLocked ? 0.78 : 1.0,
-                )
-              : theme.colorScheme.onSurface.withValues(
-                  alpha: effectivelyLocked ? 0.10 : 0.20,
-                ),
-        ),
-        child: isToggling
-            ? Center(
-                child: LoadingSpinner(
-                  size: 18,
-                  strokeWidth: 2.5,
-                  color: theme.colorScheme.primary,
-                ),
-              )
-            : AnimatedAlign(
-                duration: const Duration(milliseconds: 300),
-                curve: Curves.easeInOut,
-                alignment: profile.enabled
-                    ? Alignment.centerRight
-                    : Alignment.centerLeft,
-                child: Container(
-                  width: 20,
-                  height: 20,
-                  decoration: const BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Colors.white,
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black12,
-                        blurRadius: 4,
-                        offset: Offset(0, 2),
+    return Semantics(
+      button: true,
+      toggled: profile.enabled,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        // Keep taps responsive when locked by VoWiFi so ProfilesScreen can explain
+        // why switching is paused instead of silently ignoring touches.
+        onTap: isToggling ? null : () => onToggle(!profile.enabled),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 52, minHeight: 48),
+          child: Center(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeInOut,
+              width: 50,
+              height: 28,
+              padding: const EdgeInsets.all(4),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+                color: profile.enabled
+                    ? tokens.primary.withValues(
+                        alpha: effectivelyLocked ? 0.78 : 1.0,
+                      )
+                    : tokens.textSecondary.withValues(
+                        alpha: effectivelyLocked ? 0.16 : 0.28,
                       ),
-                    ],
-                  ),
-                ),
               ),
+              child: isToggling
+                  ? Center(
+                      child: LoadingSpinner(
+                        size: 18,
+                        strokeWidth: 2.5,
+                        color: tokens.onPrimary,
+                      ),
+                    )
+                  : AnimatedAlign(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeInOut,
+                      alignment: profile.enabled
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
+                      child: Container(
+                        width: 20,
+                        height: 20,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.white,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black12,
+                              blurRadius: 4,
+                              offset: Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -873,26 +869,24 @@ class ProfileIcon extends StatelessWidget {
   }
 
   Widget _buildPlaceholderIcon(ThemeData theme, bool isCompact) {
-    final size = isCompact ? 40.0 : 48.0;
-    final margin = EdgeInsets.only(right: isCompact ? 12 : 16);
+    final size = isCompact ? 38.0 : 48.0;
+    final margin = EdgeInsets.only(right: isCompact ? 10 : 14);
     final radius = isCompact ? 10.0 : 12.0;
 
     return Container(
       width: size,
       height: size,
       margin: margin,
+      alignment: Alignment.center,
       decoration: BoxDecoration(
         color: profile.enabled
-            ? theme.colorScheme.primary.withValues(alpha: 0.2)
-            : theme.colorScheme.surfaceContainerHighest,
+            ? theme.colorScheme.primary.withValues(alpha: 0.14)
+            : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.65),
         borderRadius: BorderRadius.circular(radius),
       ),
-      child: Icon(
-        Icons.sim_card_outlined,
-        color: profile.enabled
-            ? theme.colorScheme.primary
-            : theme.colorScheme.onSurface.withValues(alpha: 0.4),
-        size: isCompact ? 20 : 24,
+      child: EuiccGoldChipIcon(
+        size: isCompact ? 24 : 30,
+        active: profile.enabled,
       ),
     );
   }
@@ -1005,6 +999,8 @@ class ProfileSizeBadge extends StatelessWidget {
         Text(
           sizeStr,
           style: TextStyle(
+            fontFamily: 'IBMPlexMono',
+            fontFeatures: const [FontFeature.tabularFigures()],
             fontSize: 11,
             fontWeight: FontWeight.w600,
             color: theme.colorScheme.tertiary,

@@ -1,8 +1,24 @@
 {
+  // ===========================================================================
+  // DUAL-PROJECT COMPATIBILITY CONTRACT (严禁覆盖或删除 keep_vars)
+  // ---------------------------------------------------------------------------
+  // 该 Worker (sms-kv.758777.xyz) 与 SMS_KV 命名空间同时服务新老两个项目的零知识加密接码：
+  // 1. 加密推送与轮询 API 同时兼容根路径 /api/{push,heartbeat,poll,stream,health}
+  //    以及子路径 /roampilot/api/{push,heartbeat,poll,stream,health}；
+  //    不同设备/App 按各自 X-Channel-Id 在 KV 内天然隔离 (auth:<ch> / feed:<ch>)，
+  //    且必须保留旧版 m2:* / msgs:* / hb:* 单次自动迁移逻辑；
+  // 2. Web 门户品牌与引导文案支持双项目自适应：
+  //    - /roampilot (或 ?app=roampilot) 固定展示 eSIM-RoamPilot 门户；
+  //    - 根路径 /、/legacy 及原项目短路径优先读取云端环境变量 ROOT_UPSTREAM_REPO
+  //      (或 ROOT_APP_NAME) 展示对应项目品牌，并提供保留 #key 片段的一键门户切换。
+  //
+  // 必须永久保留 "keep_vars": true，防止 wrangler deploy 清空云端环境变量！
+  // ===========================================================================
   "$schema": "https://unpkg.com/wrangler@4.177.0/config-schema.json",
   "name": "sms-kv",
   "main": "worker.js",
-  "compatibility_date": "2026-12-24",
+  "compatibility_date": "2026-12-25",
+  "keep_vars": true,
   "routes": [
     {
       "pattern": "sms-kv.758777.xyz",

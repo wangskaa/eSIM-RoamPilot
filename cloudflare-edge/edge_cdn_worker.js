@@ -1,20 +1,28 @@
 /**
- * eSIM-RoamPilot Self-Hosted Cloudflare Edge CDN & Direct-Install Portal Worker
+ * Multi-Project Cloudflare Edge CDN & Direct-Install Portal Worker (esim-cdn.758777.xyz)
  *
- * Zero-storage (no KV / R2 / secrets required): uses Cloudflare's built-in
- * Edge Cache (caches.default) to accelerate & mirror static resources while
- * automatically staying in sync with upstream releases.
+ * =============================================================================
+ * [IMPORTANT] DUAL-PROJECT COMPATIBILITY CONTRACT — DO NOT OVERWRITE OR REMOVE
+ * 重要架构约束：本 Worker 同时兼容并隔离承载「原并行项目」与「eSIM-RoamPilot」两个项目！
+ * 后续任何迭代修改或部署时，严禁合并以下两套路由，且 wrangler.jsonc 必须保留 keep_vars: true：
  *
- * Strictly whitelisted routes (cannot be abused as an open proxy):
- *   GET       / (Accept: text/html)                          -> Visual Edge Direct-Install Portal HTML
- *   GET|HEAD  / (API / curl / non-HTML) & /api/health        -> Health JSON (100% lossless contract)
- *   GET       /catalog/<3-digit-mcc>.toml                    -> operator-icons.pages.dev (12h cache)
- *   GET       /icons/<scope>/<name>.png                      -> operator-icons.pages.dev (30d cache)
- *   GET       /flags/u<hex>_u<hex>.png                       -> static.toss.im 2d-emojis (30d cache)
- *   GET|HEAD  /roampilot/update_feed.json                    -> github.com/wangskaa/eSIM-RoamPilot update-feed (5m cache)
- *   GET|HEAD  /roampilot/releases/download/<tag>/<asset>     -> github.com/wangskaa/eSIM-RoamPilot releases (24h cache)
- *   GET|HEAD  /update_feed.json                              -> github.com/wangskaa/eSIM-RoamPilot update-feed (5m cache)
- *   GET|HEAD  /releases/download/<tag>/<asset>               -> github.com/wangskaa/eSIM-RoamPilot releases (24h cache)
+ * 1. 根命名空间（服务云端环境变量 env.ROOT_UPSTREAM_REPO 指定的原项目；未配置时回退本仓库）：
+ *    - GET|HEAD  / (Accept: text/html), /legacy, /<rootRepo>, /<rootShort> -> 原项目直装门户 HTML
+ *    - GET|HEAD  / (非 HTML / curl) & /api/health                          -> 原项目健康检查 JSON
+ *    - GET|HEAD  /update_feed.json                                         -> 原项目更新源 (重写至 /releases/download/*)
+ *    - GET|HEAD  /releases/download/<tag>/<asset>                          -> 原项目安装包边缘加速流
+ *
+ * 2. /roampilot 独立命名空间（固定服务 wangskaa/eSIM-RoamPilot，严禁改回根路径）：
+ *    - GET|HEAD  /roampilot                                                -> eSIM-RoamPilot 直装门户 HTML
+ *    - GET|HEAD  /roampilot/api/health                                     -> eSIM-RoamPilot 健康检查 JSON
+ *    - GET|HEAD  /roampilot/update_feed.json                               -> eSIM-RoamPilot 更新源 (重写至 /roampilot/releases/download/*)
+ *    - GET|HEAD  /roampilot/releases/download/<tag>/<asset>                -> eSIM-RoamPilot 安装包边缘加速流
+ *
+ * 3. 双项目共享静态加速路由（零鉴权纯白名单，不可被滥用为开放代理）：
+ *    - GET|HEAD  /catalog/<3-digit-mcc>.toml                               -> operator-icons.pages.dev (12h cache)
+ *    - GET|HEAD  /icons/<scope>/<name>.png                                 -> operator-icons.pages.dev (30d cache)
+ *    - GET|HEAD  /flags/u<hex>_u<hex>.png                                  -> static.toss.im 2d-emojis (30d cache)
+ * =============================================================================
  */
 
 const GITHUB_OWNER = 'wangskaa';
@@ -66,27 +74,38 @@ function escapeHtml(value) {
 
 function resolvePortalTarget(path, env) {
   const clean = path.length > 1 ? path.replace(/\/+$/, '') : path;
+  const rootEndpoints = resolveRootRepoEndpoints(env);
+  const rootRepoName = rootEndpoints.repoSlug.split('/')[1] || GITHUB_REPO;
+  const hasDistinctRootApp = rootEndpoints.repoSlug !== ROAMPILOT_FULL_REPO;
+  const rootLower = rootRepoName.toLowerCase();
+  const rootShort = rootLower.replace(/^esim[-_]?/, '');
+  const rootAliasPath = rootShort ? `/${rootShort}` : '/legacy';
+
   if (clean === '/roampilot') {
     return {
       appName: GITHUB_REPO,
       repoSlug: ROAMPILOT_FULL_REPO,
+      portalPath: '/roampilot',
       feedPath: '/roampilot/update_feed.json',
+      healthPath: '/roampilot/api/health',
+      siblingLabel: hasDistinctRootApp ? rootRepoName : '',
+      siblingHref: hasDistinctRootApp ? rootAliasPath : '',
       alwaysHtml: true,
     };
   }
-  const rootEndpoints = resolveRootRepoEndpoints(env);
-  const rootRepoName = rootEndpoints.repoSlug.split('/')[1] || GITHUB_REPO;
-  const rootLower = rootRepoName.toLowerCase();
-  const rootShort = rootLower.replace(/^esim[-_]?/, '');
   if (
     clean === '/legacy' ||
-    (rootEndpoints.repoSlug !== ROAMPILOT_FULL_REPO &&
+    (hasDistinctRootApp &&
       (clean === `/${rootLower}` || (rootShort && clean === `/${rootShort}`)))
   ) {
     return {
       appName: rootRepoName,
       repoSlug: rootEndpoints.repoSlug,
+      portalPath: clean,
       feedPath: '/update_feed.json',
+      healthPath: '/api/health',
+      siblingLabel: hasDistinctRootApp ? GITHUB_REPO : '',
+      siblingHref: hasDistinctRootApp ? '/roampilot' : '',
       alwaysHtml: true,
     };
   }
@@ -94,7 +113,11 @@ function resolvePortalTarget(path, env) {
     return {
       appName: rootRepoName,
       repoSlug: rootEndpoints.repoSlug,
+      portalPath: '/',
       feedPath: '/update_feed.json',
+      healthPath: '/api/health',
+      siblingLabel: hasDistinctRootApp ? GITHUB_REPO : '',
+      siblingHref: hasDistinctRootApp ? '/roampilot' : '',
       alwaysHtml: false,
     };
   }
@@ -334,14 +357,16 @@ export default {
     const path = url.pathname;
 
     try {
-      // Visual Edge Direct-Install Portals:
+      // Visual Edge Direct-Install Portals (GET & HEAD supported):
       // - '/' (with Accept: text/html), '/legacy' (& root-repo slug aliases) -> root project portal
       // - '/roampilot' -> eSIM-RoamPilot portal
-      const portalTarget = request.method === 'GET' ? resolvePortalTarget(path, env) : null;
+      const portalTarget = resolvePortalTarget(path, env);
       if (portalTarget) {
         const accept = (request.headers.get('Accept') || '').toLowerCase();
         if (portalTarget.alwaysHtml || accept.includes('text/html')) {
-          return new Response(renderPortalHtml(url.origin, portalTarget), {
+          const htmlBody =
+            request.method === 'HEAD' ? null : renderPortalHtml(url.origin, portalTarget);
+          return new Response(htmlBody, {
             status: 200,
             headers: {
               'Content-Type': 'text/html; charset=utf-8',
@@ -477,8 +502,15 @@ export default {
 function renderPortalHtml(origin, portal = {}) {
   const safeAppName = escapeHtml(portal.appName || GITHUB_REPO);
   const safeRepoSlug = escapeHtml(portal.repoSlug || ROAMPILOT_FULL_REPO);
+  const portalPath = portal.portalPath || '/roampilot';
+  const portalSelfUrl = `${origin}${portalPath === '/' ? '' : portalPath}`;
   const feedPath = portal.feedPath || '/roampilot/update_feed.json';
+  const healthPath = portal.healthPath || '/roampilot/api/health';
   const safeFeedPath = escapeHtml(feedPath);
+  const siblingSwitchHtml =
+    portal.siblingLabel && portal.siblingHref
+      ? `<a class="btn-mini-copy" style="text-decoration:none;min-height:38px;" href="${escapeHtml(portal.siblingHref)}" title="切换至另一并行项目直装门户"><span>切换至 ${escapeHtml(portal.siblingLabel)}</span></a>`
+      : '';
   const faviconSvg = encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none"><rect x="3" y="5" width="26" height="22" rx="5" fill="#0F172A" stroke="#3B82F6" stroke-width="2"/><rect x="9" y="10" width="14" height="12" rx="2.5" stroke="#10B981" stroke-width="1.75"/><path d="M13 10v12M19 10v12M9 16h14" stroke="#10B981" stroke-width="1.5"/></svg>',
   );
@@ -820,6 +852,7 @@ function renderPortalHtml(origin, portal = {}) {
         </div>
       </div>
       <div class="header-controls">
+        ${siblingSwitchHtml}
         <div class="theme-pills" role="group" aria-label="视觉主题切换">
           <button type="button" class="theme-pill" data-set-theme="tactical" aria-pressed="false">战术</button>
           <button type="button" class="theme-pill" data-set-theme="bento" aria-pressed="true">精工</button>
@@ -934,7 +967,9 @@ function renderPortalHtml(origin, portal = {}) {
 
   <script>
     const PORTAL_ORIGIN = ${JSON.stringify(origin)};
+    const PORTAL_SELF_URL = ${JSON.stringify(portalSelfUrl)};
     const PORTAL_FEED_PATH = ${JSON.stringify(feedPath)};
+    const PORTAL_HEALTH_PATH = ${JSON.stringify(healthPath)};
     const PREF_KEY = 'esim_roampilot_portal_prefs_v3';
 
     function loadPrefs() {
@@ -1170,7 +1205,7 @@ function renderPortalHtml(origin, portal = {}) {
       const qrBox = document.getElementById('qrContainer');
       const alertBox = document.getElementById('portalAlert');
 
-      qrBox.innerHTML = renderQrSvg(PORTAL_ORIGIN);
+      qrBox.innerHTML = renderQrSvg(PORTAL_SELF_URL);
 
       try {
         const resp = await fetch(PORTAL_FEED_PATH);
@@ -1218,7 +1253,7 @@ function renderPortalHtml(origin, portal = {}) {
 
     async function runEdgeProbe() {
       const routes = [
-        { label: '节点健康探针', path: '/api/health' },
+        { label: '当前项目节点健康探针', path: PORTAL_HEALTH_PATH },
         { label: '当前项目版本更新源', path: PORTAL_FEED_PATH },
         { label: '运营商图标清单 (UK 234)', path: '/catalog/234.toml' },
         { label: '高清国旗矢量贴图缓存', path: '/flags/u1F1EC_u1F1E7.png' },

@@ -66,7 +66,7 @@ class LocalNotificationService {
     // guid can be any stable GUID (generate your own if you fork/rename).
     const fln.WindowsInitializationSettings initializationSettingsWindows =
         fln.WindowsInitializationSettings(
-          appName: 'eSIM-RoamPilot',
+          appName: 'SimPilot',
           appUserModelId: 'io.github.wangskaa.esimroampilot',
           guid: '7a9e3c1b-4d2f-4e8a-9c5b-1f8e2d6a4b3c',
         );

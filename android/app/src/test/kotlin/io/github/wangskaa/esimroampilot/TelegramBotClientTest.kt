@@ -102,9 +102,43 @@ class TelegramBotClientTest {
 
         val origin = SmsRelayOrigin(8, 1, "Elisa <EE>")
         val html = TelegramBotClient.htmlSmsMessages("Google&Co", "Code: 654321 <fast>", origin).single()
+        assertTrue(html.contains("<blockquote>"))
         assertTrue(html.contains("<code>654321</code>"))
         assertTrue(html.contains("Elisa &lt;EE&gt;"))
         assertTrue(html.contains("Google&amp;Co"))
         assertTrue(html.contains("&lt;fast&gt;"))
+    }
+
+    @Test
+    fun buildsNativeZeroLatencyCopyTextButtonAndTwoColumnActionRow() {
+        val otpMarkup = TelegramBotClient.buildQuickActionMarkup("482910")
+        val rows = otpMarkup.getJSONArray("inline_keyboard")
+        assertEquals(2, rows.length())
+
+        val firstRow = rows.getJSONArray(0)
+        assertEquals(1, firstRow.length())
+        val copyBtn = firstRow.getJSONObject(0)
+        assertTrue(copyBtn.getString("text").contains("482910"))
+        assertEquals("primary", copyBtn.getString("style"))
+        assertEquals("482910", copyBtn.getJSONObject("copy_text").getString("text"))
+
+        val stripped = TelegramBotClient.stripButtonStyles(otpMarkup)
+        assertNotNull(stripped)
+        assertFalse(
+            stripped!!.getJSONArray("inline_keyboard").getJSONArray(0).getJSONObject(0).has("style"),
+        )
+
+        val secondRow = rows.getJSONArray(1)
+        assertEquals(2, secondRow.length())
+        assertEquals("cmd:back", secondRow.getJSONObject(0).getString("callback_data"))
+        assertEquals("cmd:list", secondRow.getJSONObject(1).getString("callback_data"))
+
+        val plainMarkup = TelegramBotClient.buildQuickActionMarkup(null)
+        assertEquals(1, plainMarkup.getJSONArray("inline_keyboard").length())
+
+        val callHtml = TelegramBotClient.formatCallAlertHtml("+447835389244", SmsRelayOrigin(7, 0, "VOXI"))
+        assertTrue(callHtml.contains("SimPilot · 呼入来电提醒"))
+        assertTrue(callHtml.contains("<blockquote>"))
+        assertTrue(callHtml.contains("<code>+447835389244</code>"))
     }
 }

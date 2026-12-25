@@ -82,6 +82,8 @@ class SmsRelayPlugin :
             "saveGatewayToken" -> saveGatewayToken(call, result)
             "canScheduleExactAlarms" -> result.success(canScheduleExactAlarms())
             "requestExactAlarmPermission" -> requestExactAlarmPermission(result)
+            "isIgnoringBatteryOptimizations" -> result.success(isIgnoringBatteryOptimizations())
+            "requestIgnoreBatteryOptimizations" -> requestIgnoreBatteryOptimizations(result)
             "startGateway" -> startGateway(result)
             "stopGateway" -> stopGateway(result)
             "scheduleGatewayRevert" -> scheduleGatewayRevert(call, result)
@@ -208,6 +210,7 @@ class SmsRelayPlugin :
                     "cfEndpoint" to settings.cfEndpoint,
                     "telegramChatId" to settings.telegramChatId,
                     "cfChannelId" to settings.cfChannelId,
+                    "cfToken" to settings.cfToken,
                     "cfTokenConfigured" to !settings.cfToken.isNullOrBlank(),
                     "tokenConfigured" to !settings.token.isNullOrBlank(),
                     "webhookTokenConfigured" to !settings.webhookToken.isNullOrBlank(),
@@ -235,21 +238,13 @@ class SmsRelayPlugin :
         try {
             SmsRelayStore.save(appContext!!, mode, endpoint, telegramChatId, cfChannelId, token, enabled)
             if (isGatewayAvailable()) {
-                val updatedSms = SmsRelayStore.load(appContext!!)
-                val hasTelegramControl = !updatedSms.telegramToken.isNullOrBlank() &&
-                    !updatedSms.telegramChatId.isNullOrBlank()
-                val hasWebhookControl = !updatedSms.webhookEndpoint.isNullOrBlank() &&
-                    !updatedSms.webhookToken.isNullOrBlank()
-                val hasCfControl = !updatedSms.cfEndpoint.isNullOrBlank() &&
-                    !updatedSms.cfChannelId.isNullOrBlank() &&
-                    !updatedSms.cfToken.isNullOrBlank()
-                if (enabled || hasTelegramControl || hasWebhookControl || hasCfControl) {
+                if (enabled || SmsRelayStore.loadGateway(appContext!!).enabled) {
                     GatewayAlarmPolicy.startRecoverySafely(
                         startForegroundRecovery = {
                             RemoteGatewayForegroundService.start(appContext!!)
                         },
                     )
-                } else if (!SmsRelayStore.loadGateway(appContext!!).enabled) {
+                } else {
                     RemoteGatewayForegroundService.stop(appContext!!)
                 }
             }
@@ -333,6 +328,7 @@ class SmsRelayPlugin :
                     "webhookEndpoint" to sms.webhookEndpoint,
                     "webhookToken" to sms.webhookToken,
                     "canScheduleExactAlarms" to canScheduleExactAlarms(),
+                    "ignoringBatteryOptimizations" to isIgnoringBatteryOptimizations(),
                 ),
             )
         } catch (_: Exception) {
@@ -388,6 +384,56 @@ class SmsRelayPlugin :
             result.success(false)
         } catch (_: Exception) {
             result.error("exact_alarm_unavailable", "Open app alarm access in system settings", null)
+        }
+    }
+
+    private fun isIgnoringBatteryOptimizations(): Boolean {
+        val context = appContext ?: return true
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+            ?: return true
+        return pm.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    @android.annotation.SuppressLint("BatteryLife")
+    private fun requestIgnoreBatteryOptimizations(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || isIgnoringBatteryOptimizations()) {
+            result.success(true)
+            return
+        }
+        val context = appContext
+        val currentActivity = activity
+        if (context == null || currentActivity == null) {
+            result.error(
+                "activity_unavailable",
+                "Battery optimization dialog needs a foreground activity",
+                null,
+            )
+            return
+        }
+        try {
+            currentActivity.startActivity(
+                android.content.Intent(
+                    android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    android.net.Uri.parse("package:${context.packageName}"),
+                ),
+            )
+            result.success(isIgnoringBatteryOptimizations())
+        } catch (_: Exception) {
+            try {
+                currentActivity.startActivity(
+                    android.content.Intent(
+                        android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS,
+                    ),
+                )
+                result.success(false)
+            } catch (_: Exception) {
+                result.error(
+                    "battery_settings_unavailable",
+                    "Open battery settings manually",
+                    null,
+                )
+            }
         }
     }
 
@@ -507,8 +553,8 @@ class SmsRelayPlugin :
                     SmsRelayStore.recordDelivery(
                         ctx,
                         delivered = true,
-                        sender = "eSIM-RoamPilot 测试",
-                        body = "这是一条来自 eSIM-RoamPilot 的 Telegram 转发连通性测试消息。",
+                        sender = "SimPilot 测试",
+                        body = "这是一条来自 SimPilot 的 Telegram 转发连通性测试消息。",
                         mode = SmsRelayMode.TELEGRAM,
                     )
                     Handler(Looper.getMainLooper()).post { result.success(true) }
@@ -558,8 +604,8 @@ class SmsRelayPlugin :
                         endpoint,
                         channelId,
                         token,
-                        "eSIM-RoamPilot 验证通道",
-                        "【eSIM-RoamPilot】您正在验证 Cloudflare 加密隧道接码看板，验证码为：888666，打通即享零知识安全接码。",
+                        "SimPilot 验证通道",
+                        "【SimPilot】您正在验证 Cloudflare 加密隧道接码看板，验证码为：888666，打通即享零知识安全接码。",
                         SmsRelayOrigin(1, 0, "TestCarrier"),
                         System.currentTimeMillis(),
                     )
@@ -567,8 +613,8 @@ class SmsRelayPlugin :
                         SmsRelayStore.recordDelivery(
                             ctx,
                             delivered = true,
-                            sender = "eSIM-RoamPilot 验证通道",
-                            body = "这是一条来自 eSIM-RoamPilot 的 CF Worker 隧道测试消息。",
+                            sender = "SimPilot 验证通道",
+                            body = "这是一条来自 SimPilot 的 CF Worker 隧道测试消息。",
                             mode = SmsRelayMode.CF_WORKER,
                         )
                         Handler(Looper.getMainLooper()).post { result.success(true) }
@@ -614,19 +660,19 @@ class SmsRelayPlugin :
                         .put("event", "sms.received")
                         .put("messageId", java.util.UUID.randomUUID().toString())
                         .put("sender", "eSIM-RoamPilot 测试")
-                        .put("body", "【eSIM-RoamPilot】Webhook 连通性测试成功，示例验证码：654321。")
+                        .put("body", "【SimPilot】Webhook 连通性测试成功，示例验证码：654321。")
                         .put("otp", "654321")
                         .put("receivedAtEpochMillis", System.currentTimeMillis())
                         .put("slotIndex", 1)
-                        .put("carrierName", "eSIM-RoamPilot")
+                        .put("carrierName", "SimPilot")
                         .toString()
                     val code = SmsRelayWebhookClient.post(endpoint, token, payload)
                     if (code in 200..299) {
                         SmsRelayStore.recordDelivery(
                             ctx,
                             delivered = true,
-                            sender = "eSIM-RoamPilot 测试",
-                            body = "这是一条来自 eSIM-RoamPilot 的 Webhook 连通性测试消息。",
+                            sender = "SimPilot 测试",
+                            body = "这是一条来自 SimPilot 的 Webhook 连通性测试消息。",
                             mode = SmsRelayMode.WEBHOOK,
                         )
                         Handler(Looper.getMainLooper()).post { result.success(true) }

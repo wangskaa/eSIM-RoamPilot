@@ -20,7 +20,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="eSIM-RoamPilot 保号看板"
+            android:text="SimPilot 保号看板"
             android:textColor="#FFFFFFFF"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -75,7 +75,7 @@
         android:layout_marginTop="6dp"
         android:ellipsize="end"
         android:maxLines="1"
-        android:text="点击进入 eSIM-RoamPilot"
+        android:text="点击进入 SimPilot"
         android:textColor="#FF8B949E"
         android:textSize="10sp" />
 </LinearLayout>

@@ -538,11 +538,344 @@ void main() {
         )),
       );
     });
+
+    test('V3 Telegram HTML mode, HTML escaping, native copy_text EID, single-card panel & per-card keepalive panel', () async {
+      const chatId = '10000001';
+      await service.renameProfile('2', 'AT&T <US> & Co');
+
+      final listPayload = await service.handleTelegramUpdateForTesting({
+        'update_id': 3100,
+        'message': {
+          'chat': {'id': 10000001, 'type': 'private'},
+          'from': {'id': 10000001, 'is_bot': false},
+          'text': '/list',
+        },
+      }, chatId);
+      expect(listPayload, isNotNull);
+      expect(listPayload!['parse_mode'], equals('HTML'));
+      final listText = '${listPayload['text']}';
+      expect(listText, contains('<blockquote>'));
+      expect(listText, contains('<blockquote expandable>'));
+      expect(listText, contains('AT&amp;T &lt;US&gt; &amp; Co'));
+      expect(listText, contains('▰'));
+
+      final listButtons = ((listPayload['reply_markup'] as Map)['inline_keyboard'] as List)
+          .expand((r) => r as List)
+          .cast<Map>()
+          .toList();
+      // Active card #1 opens single-card panel; EID has native copy_text button.
+      expect(
+        listButtons.any((b) => b['callback_data'] == 'card_panel:1'),
+        isTrue,
+      );
+      final eidCopyBtn = listButtons.firstWhere(
+        (b) => b['copy_text'] is Map,
+      );
+      expect(
+        (eidCopyBtn['copy_text'] as Map)['text'],
+        contains('89049032000001234567'),
+      );
+
+      // Tapping active card opens single-card panel.
+      final cardPanel = await service.handleTelegramUpdateForTesting({
+        'update_id': 3101,
+        'callback_query': {
+          'id': 'cb_cp1',
+          'from': {'id': 10000001, 'is_bot': false},
+          'message': {
+            'message_id': 77,
+            'chat': {'id': 10000001, 'type': 'private'},
+          },
+          'data': 'card_panel:1',
+        },
+      }, chatId);
+      expect('${cardPanel!['text']}', contains('单卡精细管理面板'));
+
+      // /keepalive shows 3-column named card grid -> ka_panel:2 opens 90/180/360d presets.
+      final kaOverview = await service.handleTelegramUpdateForTesting({
+        'update_id': 3102,
+        'message': {
+          'chat': {'id': 10000001, 'type': 'private'},
+          'from': {'id': 10000001, 'is_bot': false},
+          'text': '/keepalive',
+        },
+      }, chatId);
+      expect('${kaOverview!['text']}', isNot(contains('`/keepalive')));
+      final kaOverviewCbs = ((kaOverview['reply_markup'] as Map)['inline_keyboard'] as List)
+          .expand((r) => r as List)
+          .map((b) => '${(b as Map)['callback_data'] ?? ''}')
+          .toList();
+      expect(kaOverviewCbs, contains('ka_panel:2'));
+
+      final kaCardPanel = await service.handleTelegramUpdateForTesting({
+        'update_id': 3103,
+        'callback_query': {
+          'id': 'cb_kap2',
+          'from': {'id': 10000001, 'is_bot': false},
+          'message': {
+            'message_id': 78,
+            'chat': {'id': 10000001, 'type': 'private'},
+          },
+          'data': 'ka_panel:2',
+        },
+      }, chatId);
+      expect('${kaCardPanel!['text']}', contains('AT&amp;T &lt;US&gt; &amp; Co'));
+      final kaPanelCbs = ((kaCardPanel['reply_markup'] as Map)['inline_keyboard'] as List)
+          .expand((r) => r as List)
+          .map((b) => '${(b as Map)['callback_data'] ?? ''}')
+          .toList();
+      expect(
+        kaPanelCbs,
+        containsAll([
+          'ka_set:2:90',
+          'ka_set:2:180',
+          'ka_set:2:360',
+          'ka_now:2',
+          'ka_done:2',
+          'ka_off:2',
+        ]),
+      );
+    });
+
+    test('Telegram full button audit: high-contrast mode selection, CF Mini App URL sanitization, and 100% callback availability', () async {
+      const chatId = '10000001';
+      var seq = 4000;
+
+      Future<Map<String, Object?>> sendCmd(String text) async {
+        final res = await service.handleTelegramUpdateForTesting({
+          'update_id': seq++,
+          'message': {
+            'chat': {'id': 10000001, 'type': 'private'},
+            'from': {'id': 10000001, 'is_bot': false},
+            'text': text,
+          },
+        }, chatId);
+        expect(res, isNotNull, reason: 'Command $text returned null');
+        expect('${res!['text']}', isNot(contains('未识别的指令')), reason: 'Unrecognized command $text');
+        return res;
+      }
+
+      Future<Map<String, Object?>> tapBtn(String data) async {
+        final res = await service.handleTelegramUpdateForTesting({
+          'update_id': seq++,
+          'callback_query': {
+            'id': 'cb_$seq',
+            'from': {'id': 10000001, 'is_bot': false},
+            'message': {
+              'message_id': 900,
+              'chat': {'id': 10000001, 'type': 'private'},
+            },
+            'data': data,
+          },
+        }, chatId);
+        expect(res, isNotNull, reason: 'Callback $data returned null');
+        expect('${res!['text']}', isNot(contains('未识别的指令')), reason: 'Unrecognized callback $data');
+        return res;
+      }
+
+      // 1. Verify SimPilot Rich Bento mode dial + 3-layer high-contrast selection (`style: 'primary'` + `✅` + `【...】`) on /list
+      final listTemp = await sendCmd('/list');
+      expect('${listTemp['text']}', contains('💠 <b>SimPilot · 卡片矩阵</b>'));
+      expect('${listTemp['text']}', contains('<b>点卡模式：</b>✅ <b>【5分临时接码】</b>'));
+      final tempRows = (listTemp['reply_markup'] as Map)['inline_keyboard'] as List;
+      final tempDial = tempRows.first as List;
+      expect('${(tempDial[0] as Map)['text']}', equals('✅ 【5分临时接码】'));
+      expect((tempDial[0] as Map)['style'], equals('primary'));
+      expect('${(tempDial[1] as Map)['text']}', equals('○ 持久切卡'));
+      expect((tempDial[1] as Map).containsKey('style'), isFalse);
+
+      // Active card #1 has 3-layer highlight (`🟢 【#1 ...】` + `style: 'primary'`); standby card #2 has neutral style + flag
+      final tempGrid0 = (tempRows[1] as List).cast<Map>();
+      expect('${tempGrid0[0]['text']}', startsWith('🟢 【#1 '));
+      expect(tempGrid0[0]['style'], equals('primary'));
+      expect(tempGrid0[1].containsKey('style'), isFalse);
+
+      // Bottom 4-domain nav bar highlights active domain (`✅ [卡片矩阵]` with `style: 'primary'`), unselected tabs clean
+      final bottomNav = (tempRows.last as List).cast<Map>();
+      expect(bottomNav.length, equals(4));
+      expect('${bottomNav[0]['text']}', equals('✅ [卡片矩阵]'));
+      expect(bottomNav[0]['style'], equals('primary'));
+      expect('${bottomNav[1]['text']}', equals('3D 联动'));
+      expect('${bottomNav[2]['text']}', equals('通信接码'));
+      expect('${bottomNav[3]['text']}', equals('金库保号'));
+
+      // Verify HTTP 400 fallback helper strips `style` cleanly while keeping buttons intact
+      final strippedPayload = RemoteGatewayService.stripTelegramButtonStyles(listTemp);
+      expect(strippedPayload, isNotNull);
+      final strippedBtns = ((strippedPayload!['reply_markup'] as Map)['inline_keyboard'] as List)
+          .expand((r) => r as List)
+          .cast<Map>();
+      expect(strippedBtns.any((b) => b.containsKey('style')), isFalse);
+      expect(strippedBtns.any((b) => b['callback_data'] == 'list_mode:temp'), isTrue);
+
+      // Flip to persistent mode and verify solid blue `style: 'primary'` + `✅ 【持久切卡】` moves to persistent button + card grid flips
+      final listPerm = await tapBtn('list_mode:perm');
+      expect('${listPerm['text']}', contains('<b>点卡模式：</b>✅ <b>【持久切卡】</b>'));
+      final permRows = (listPerm['reply_markup'] as Map)['inline_keyboard'] as List;
+      final permDial = permRows.first as List;
+      expect('${(permDial[0] as Map)['text']}', equals('○ 5分临时接码'));
+      expect((permDial[0] as Map).containsKey('style'), isFalse);
+      expect('${(permDial[1] as Map)['text']}', equals('✅ 【持久切卡】'));
+      expect((permDial[1] as Map)['style'], equals('primary'));
+      final permGrid = (permRows[1] as List).cast<Map>();
+      expect('${permGrid[1]['text']}', contains('⇄ #2 '));
+      expect('${permGrid[1]['callback_data']}', equals('use:2'));
+
+      // Flip back to temp mode
+      final listTempAgain = await tapBtn('list_mode:temp');
+      final tempGrid = (((listTempAgain['reply_markup'] as Map)['inline_keyboard'] as List)[1] as List).cast<Map>();
+      expect('${tempGrid[1]['text']}', contains('#2 '));
+      expect('${tempGrid[1]['text']}', isNot(contains('⇄')));
+      expect('${tempGrid[1]['callback_data']}', equals('use_temp:2'));
+
+      // 2. Crawl every primary & secondary panel across all 4 domains and verify:
+      //    - zero exposed sensitive/destructive buttons (`del:*`, `cmd:download_test`)
+      //    - every button schema & callback handler resolves cleanly
+      final panels = <Map<String, Object?>>[
+        await sendCmd('/menu'),
+        listTempAgain,
+        listPerm,
+        await tapBtn('card_panel:1'),
+        await tapBtn('card_panel:2'),
+        await tapBtn('ren_hint:2'),
+        await sendCmd('/status'),
+        await sendCmd('/keepalive'),
+        await tapBtn('ka_panel:2'),
+        await sendCmd('/readers'),
+        await sendCmd('/guard'),
+        await sendCmd('/proxy'),
+        await sendCmd('/location'),
+        await sendCmd('/tunnel'),
+        await sendCmd('/sms_recent'),
+        await sendCmd('/ledger'),
+        await sendCmd('/vault'),
+        await sendCmd('/bindings'),
+        await sendCmd('/vowifi'),
+        await sendCmd('/download'),
+      ];
+
+      final allCallbacks = <String>{};
+      for (final p in panels) {
+        final markup = p['reply_markup'] as Map<String, Object?>?;
+        expect(markup, isNotNull);
+        final rows = markup!['inline_keyboard'] as List;
+        expect(rows, isNotEmpty);
+        for (final row in rows) {
+          for (final rawBtn in (row as List)) {
+            final btn = rawBtn as Map;
+            expect('${btn['text'] ?? ''}'.trim(), isNotEmpty);
+            if (btn.containsKey('style')) {
+              expect(
+                const {'primary', 'success', 'danger'}.contains(btn['style']),
+                isTrue,
+                reason: 'Invalid button style on $btn',
+              );
+            }
+            if (btn.containsKey('callback_data')) {
+              final cb = '${btn['callback_data']}';
+              expect(cb.length, lessThanOrEqualTo(64));
+              // Exposed keyboards must NEVER include one-tap test card write or card delete
+              expect(cb.startsWith('del:'), isFalse, reason: 'Exposed delete button $cb');
+              expect(cb, isNot(equals('cmd:download_test')), reason: 'Exposed test-card write button');
+              allCallbacks.add(cb);
+            } else if (btn.containsKey('web_app')) {
+              final url = '${(btn['web_app'] as Map)['url']}';
+              expect(url, startsWith('https://'));
+              expect(url, isNot(contains('/api/push')));
+            } else if (btn.containsKey('copy_text')) {
+              expect('${(btn['copy_text'] as Map)['text']}', isNotEmpty);
+            } else {
+              fail('Unknown Telegram button shape: $btn');
+            }
+          }
+        }
+      }
+
+      // Single-card panel includes native copy_text button for full ICCID
+      final cp2Btns = (((await tapBtn('card_panel:2'))['reply_markup'] as Map)['inline_keyboard'] as List)
+          .expand((r) => r as List)
+          .cast<Map>();
+      expect(
+        cp2Btns.any(
+          (b) =>
+              b['copy_text'] is Map &&
+              (b['copy_text'] as Map)['text'] == '8901000000000000002' &&
+              b['style'] == 'primary',
+        ),
+        isTrue,
+      );
+
+      // Recent SMS panel extracts OTP and renders native copy_text button
+      final recentSms = await sendCmd('/sms_recent');
+      expect('${recentSms['text']}', contains('482910'));
+      final smsBtns = ((recentSms['reply_markup'] as Map)['inline_keyboard'] as List)
+          .expand((r) => r as List)
+          .cast<Map>();
+      expect(
+        smsBtns.any(
+          (b) =>
+              b['copy_text'] is Map &&
+              (b['copy_text'] as Map)['text'] == '482910' &&
+              b['style'] == 'primary',
+        ),
+        isTrue,
+      );
+
+      // Exercise every non-connecting navigation/toggle callback discovered across all panels
+      for (final cb in allCallbacks) {
+        if (cb == 'cmd:vowifi_on') {
+          continue;
+        }
+        await tapBtn(cb);
+      }
+
+      // Verify /keepalive selected cycle native blue + bracket highlight (`✅ 【180天】` + `style: 'primary'`)
+      await tapBtn('ka_set:2:180');
+      final ka180 = await tapBtn('ka_panel:2');
+      final kaRow0 = (((ka180['reply_markup'] as Map)['inline_keyboard'] as List).first as List).cast<Map>();
+      expect('${kaRow0[0]['text']}', equals('○ 90天'));
+      expect(kaRow0[0].containsKey('style'), isFalse);
+      expect('${kaRow0[1]['text']}', equals('✅ 【180天】'));
+      expect(kaRow0[1]['style'], equals('primary'));
+      expect('${kaRow0[2]['text']}', equals('○ 360天'));
+      expect(kaRow0[2].containsKey('style'), isFalse);
+    });
   });
 }
 
 class FakeSmsRelay extends SmsRelayService {
   const FakeSmsRelay() : super();
+  @override
+  Future<SmsRelayConfiguration> loadConfiguration() async =>
+      const SmsRelayConfiguration(
+        mode: SmsRelayMode.cfWorker,
+        endpoint: 'https://sms-kv.758777.xyz/api/push',
+        telegramChatId: '10000001',
+        cfEndpoint: 'https://sms-kv.758777.xyz/api/push',
+        cfChannelId: 'ch_demo_123456',
+        enabled: true,
+        tokenConfigured: true,
+        telegramTokenConfigured: true,
+        webhookTokenConfigured: false,
+        cfTokenConfigured: true,
+        lastDeliveryAtMillis: 1735000000000,
+        lastDeliveryError: null,
+      );
+  @override
+  Future<List<SmsHistoryEntry>> loadHistory() async => const [
+    SmsHistoryEntry(
+      id: 'sms_1',
+      sender: 'Google',
+      body: 'Your Google verification code is 482910.',
+      otp: '482910',
+      slotIndex: 0,
+      carrierName: 'VOXI',
+      receivedAtMillis: 1735000000000,
+      mode: SmsRelayMode.cfWorker,
+      delivered: true,
+      errorCode: null,
+    ),
+  ];
   @override
   Future<RemoteGatewayConfiguration> loadGatewayConfiguration() async {
     return const RemoteGatewayConfiguration(

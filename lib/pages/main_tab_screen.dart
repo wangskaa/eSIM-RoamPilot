@@ -1,25 +1,25 @@
 import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'profiles_screen.dart';
-import 'network_status_page.dart';
-import 'sms_relay_page.dart';
-import 'location_console_page.dart';
-import 'proxy_console_page.dart';
-import 'buy_page.dart';
-import '../vowifi/vowifi_console_page.dart';
+
 import '../l10n/app_localizations.dart';
-import '../theme/app_theme.dart';
-import '../settings/app_settings.dart';
 import '../plugins/plugin_manager.dart';
-import 'package:flutter/foundation.dart';
-import '../utils/platform_adapter.dart';
-import '../services/sms_relay_service.dart';
 import '../services/remote_gateway_service.dart';
+import '../services/sms_relay_service.dart';
 import '../services/storage_maintenance_service.dart';
-import '../widgets/lazy_tab_body.dart';
+import '../settings/app_settings.dart';
+import '../theme/app_theme.dart';
+import '../utils/platform_adapter.dart';
 import '../widgets/glass/glass_surface.dart';
+import '../widgets/lazy_tab_body.dart';
+import 'buy_page.dart';
+import 'card_tools_hub_page.dart';
+import 'comms_hub_page.dart';
+import 'linkage_hub_page.dart';
+import 'profiles_screen.dart';
 
 class MainTabScreen extends StatefulWidget {
   const MainTabScreen({super.key});
@@ -31,12 +31,8 @@ class MainTabScreen extends StatefulWidget {
 class _MainTabScreenState extends State<MainTabScreen>
     with WidgetsBindingObserver {
   int _currentIndex = 0;
-  bool _isHoveringTopBar = false;
   bool _smsRelayAvailable = PlatformX.isAndroid;
   bool _permissionsRequested = false;
-
-  // Base pages that are always there or standard
-  // We'll construct the active list in build or compute it.
 
   @override
   void initState() {
@@ -72,7 +68,7 @@ class _MainTabScreenState extends State<MainTabScreen>
   }
 
   void _onSettingsChanged() {
-    setState(() {});
+    if (mounted) setState(() {});
   }
 
   Future<void> _requestAndroidPermissions() async {
@@ -91,7 +87,8 @@ class _MainTabScreenState extends State<MainTabScreen>
   Future<void> _loadSmsRelayAvailability() async {
     var available = PlatformX.isAndroid;
     try {
-      available = await const SmsRelayService().isAvailable() || PlatformX.isAndroid;
+      available =
+          await const SmsRelayService().isAvailable() || PlatformX.isAndroid;
     } catch (_) {
       available = PlatformX.isAndroid;
     }
@@ -106,61 +103,49 @@ class _MainTabScreenState extends State<MainTabScreen>
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
     final settings = AppSettings();
-    final glass = settings.enableGlassUi;
+    final tokens = PilotThemeTokens.of(context);
+    final glass = settings.enableGlassUi || tokens.isGlass;
 
     final pluginTabs = PluginManager().appTabs;
+
+    // 4 Golden Primary Domains + any optional active plugin/variant tabs.
     final tabEntries = <_MainTabEntry>[
       _MainTabEntry(
         id: 'profiles',
-        label: l10n.manage,
+        label: '卡片矩阵',
+        semanticHint: l10n.manage,
         icon: Icons.sim_card_outlined,
-        activeIcon: Icons.sim_card,
+        activeIcon: Icons.sim_card_rounded,
         pageBuilder: (_) => const ProfilesScreen(),
       ),
-      if (PlatformX.isAndroid || PlatformX.isIOS)
+      _MainTabEntry(
+        id: 'linkage-hub',
+        label: '3D 联动',
+        semanticHint: '基带监控、代理联动与虚拟定位',
+        icon: Icons.radar_outlined,
+        activeIcon: Icons.radar_rounded,
+        pageBuilder: (_) => const LinkageHubPage(),
+      ),
+      if (PlatformX.isAndroid || PlatformX.isIOS || _smsRelayAvailable)
         _MainTabEntry(
-          id: 'vowifi-console',
-          label: 'Wi-Fi通话',
-          icon: Icons.wifi_calling_3_outlined,
-          activeIcon: Icons.wifi_calling_3,
-          pageBuilder: (_) => const VoWifiConsolePage(embeddedInMainTab: true),
-        ),
-      if (PlatformX.isAndroid)
-        _MainTabEntry(
-          id: 'network-status',
-          label: l10n.networkStatusTab,
-          icon: Icons.network_cell,
-          activeIcon: Icons.network_cell,
-          pageBuilder: (_) => NetworkStatusPage(
-            controller: RemoteGatewayService.instance.profiles,
-          ),
-        ),
-      if (PlatformX.isAndroid)
-        _MainTabEntry(
-          id: 'location-console',
-          label: l10n.locationConsoleTab,
-          icon: Icons.my_location_outlined,
-          activeIcon: Icons.my_location,
-          pageBuilder: (_) => const LocationConsolePage(),
+          id: 'comms-hub',
+          label: '通信接码',
+          semanticHint: 'Wi-Fi 通话、短信验证码与远控网关',
+          icon: Icons.perm_phone_msg_outlined,
+          activeIcon: Icons.perm_phone_msg_rounded,
+          pageBuilder: (_) =>
+              CommsHubPage(smsRelayAvailable: _smsRelayAvailable),
         ),
       _MainTabEntry(
-        id: 'proxy-console',
-        label: l10n.proxyConsoleTab,
-        icon: Icons.wifi_tethering_outlined,
-        activeIcon: Icons.wifi_tethering,
-        pageBuilder: (_) => const ProxyConsolePage(),
+        id: 'vault-diagnostics',
+        label: '金库诊断',
+        semanticHint: '保号账本、LPA 囤卡库与离线排障',
+        icon: Icons.verified_user_outlined,
+        activeIcon: Icons.verified_user_rounded,
+        pageBuilder: (_) => const CardToolsHubPage(),
       ),
-      if (_smsRelayAvailable)
-        _MainTabEntry(
-          id: 'sms-relay',
-          label: l10n.smsRelayTab,
-          icon: Icons.sms_outlined,
-          activeIcon: Icons.sms,
-          pageBuilder: (_) => const SmsRelayPage(),
-        ),
       ...pluginTabs.map(
         (tab) => _MainTabEntry(
           id: 'plugin:${tab.id}',
@@ -172,7 +157,6 @@ class _MainTabScreenState extends State<MainTabScreen>
       ),
     ];
 
-    // Variant Tabs from Config
     if (settings.enableBrowser) {
       for (final tabConfig in settings.variantTabs) {
         if (!tabConfig.isEnabled) continue;
@@ -194,6 +178,7 @@ class _MainTabScreenState extends State<MainTabScreen>
     }
 
     if (_currentIndex >= tabEntries.length) _currentIndex = 0;
+
     final pages = List<Widget>.generate(tabEntries.length, (index) {
       final entry = tabEntries[index];
       return LazyTabBody(
@@ -202,116 +187,83 @@ class _MainTabScreenState extends State<MainTabScreen>
         builder: entry.pageBuilder,
       );
     }, growable: false);
-    final tabs = List<Widget>.generate(
-      tabEntries.length,
-      (index) => _buildTabItem(
-        context,
-        index: index,
-        isActive: _currentIndex == index,
-        icon: tabEntries[index].icon,
-        activeIcon: tabEntries[index].activeIcon,
-        label: tabEntries[index].label,
-      ),
-      growable: false,
-    );
 
-    final showBottomBar = tabs.length > 1;
-    final isDesktop = MediaQuery.of(context).size.width >= 600;
+    final showNav = tabEntries.length > 1;
+    final isDesktop = MediaQuery.of(context).size.width >= 840;
 
     Widget body = IndexedStack(index: _currentIndex, children: pages);
 
-    // Add floating top bar for desktop
-    if (isDesktop && showBottomBar) {
-      Widget topBarContent = AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.all(4),
+    // Desktop adaptive navigation bar: labels are always visible (no hover-only reliance).
+    if (isDesktop && showNav) {
+      final topBarContent = Container(
+        padding: const EdgeInsets.all(5),
         decoration: BoxDecoration(
-          color: glass
-              ? (theme.brightness == Brightness.dark
-                  ? Colors.white.withValues(alpha: 0.08)
-                  : Colors.white.withValues(alpha: 0.55))
-              : theme.colorScheme.surfaceContainerHighest.withValues(
-                  alpha: 0.9,
-                ),
+          color: glass ? Colors.transparent : tokens.surfaceElevated,
           borderRadius: BorderRadius.circular(24),
-          border: glass
-              ? Border.all(
-                  color: Colors.white.withValues(alpha: 0.22),
-                  width: 1,
-                )
-              : null,
+          border: Border.all(color: tokens.border),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.1),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
+              color: Colors.black.withValues(alpha: tokens.isDark ? 0.25 : 0.08),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
             ),
           ],
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
-          children: List.generate(tabs.length, (index) {
-            final bool isActive = _currentIndex == index;
+          children: List.generate(tabEntries.length, (index) {
+            final isActive = _currentIndex == index;
             final entry = tabEntries[index];
-            final label = entry.label;
             final icon = isActive ? entry.activeIcon : entry.icon;
 
-            return InkWell(
-              onTap: () {
-                setState(() => _currentIndex = index);
-                HapticFeedback.selectionClick();
-              },
-              borderRadius: BorderRadius.circular(20),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  vertical: 8,
-                  horizontal: 12,
-                ),
-                decoration: isActive
-                    ? BoxDecoration(
-                        color: theme.colorScheme.primary,
-                        borderRadius: BorderRadius.circular(20),
-                      )
-                    : null,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      icon,
-                      size: 18,
-                      color: isActive
-                          ? theme.colorScheme.onPrimary
-                          : theme.colorScheme.onSurfaceVariant,
+            return Semantics(
+              button: true,
+              selected: isActive,
+              label: entry.label,
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () {
+                    setState(() => _currentIndex = index);
+                    HapticFeedback.selectionClick();
+                  },
+                  borderRadius: BorderRadius.circular(20),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    constraints: const BoxConstraints(minHeight: 40),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 8,
+                      horizontal: 14,
                     ),
-                    AnimatedSize(
-                      duration: const Duration(milliseconds: 200),
-                      curve: Curves.easeInOut,
-                      child: _isHoveringTopBar
-                          ? Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const SizedBox(width: 8),
-                                Text(
-                                  label,
-                                  style: TextStyle(
-                                    color: isActive
-                                        ? theme.colorScheme.onPrimary
-                                        : theme
-                                              .colorScheme
-                                              .onSurfaceVariant,
-                                    fontWeight: isActive
-                                        ? FontWeight.bold
-                                        : FontWeight.normal,
-                                    fontSize: 13,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
-                            )
-                          : const SizedBox.shrink(),
+                    decoration: BoxDecoration(
+                      color: isActive ? tokens.primary : Colors.transparent,
+                      borderRadius: BorderRadius.circular(20),
                     ),
-                  ],
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          icon,
+                          size: 18,
+                          color: isActive
+                              ? tokens.onPrimary
+                              : tokens.textSecondary,
+                        ),
+                        const SizedBox(width: 7),
+                        Text(
+                          entry.label,
+                          style: TextStyle(
+                            color: isActive
+                                ? tokens.onPrimary
+                                : tokens.textSecondary,
+                            fontWeight:
+                                isActive ? FontWeight.w700 : FontWeight.w600,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             );
@@ -320,68 +272,59 @@ class _MainTabScreenState extends State<MainTabScreen>
       );
 
       final topBar = glass
-          ? GlassSurface(
-              radius: 24,
-              child: topBarContent,
-            )
+          ? GlassSurface(radius: 24, child: topBarContent)
           : topBarContent;
 
-      body = Stack(
+      body = Column(
         children: [
-          body,
-          Positioned(
-            top: 4,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: MouseRegion(
-                onEnter: (_) => setState(() => _isHoveringTopBar = true),
-                onExit: (_) => setState(() => _isHoveringTopBar = false),
-                child: topBar,
-              ),
+          SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8, bottom: 4),
+              child: Center(child: topBar),
             ),
           ),
+          Expanded(child: body),
         ],
       );
     }
 
     Widget? bottomNav;
-    if (showBottomBar && !isDesktop) {
+    if (showNav && !isDesktop) {
       final bottomBarContent = Container(
         decoration: BoxDecoration(
-          color: glass
-              ? Colors.transparent
-              : theme.colorScheme.surface.withValues(alpha: 0.95),
+          color: glass ? Colors.transparent : tokens.surface,
           border: Border(
-            top: BorderSide(
-              color: glass
-                  ? Colors.white.withValues(alpha: 0.18)
-                  : theme.dividerColor.withValues(alpha: 0.1),
-              width: 1,
-            ),
+            top: BorderSide(color: tokens.border, width: 1),
           ),
         ),
         child: SafeArea(
+          top: false,
           child: SizedBox(
-            height: 56, // Shorter height
+            height: 60,
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: tabs,
+              children: List.generate(
+                tabEntries.length,
+                (index) => _buildMobileTabItem(
+                  context,
+                  tokens: tokens,
+                  index: index,
+                  isActive: _currentIndex == index,
+                  entry: tabEntries[index],
+                ),
+              ),
             ),
           ),
         ),
       );
 
       bottomNav = glass
-          ? GlassSurface(
-              borderRadius: BorderRadius.zero,
-              child: bottomBarContent,
-            )
+          ? GlassSurface(borderRadius: BorderRadius.zero, child: bottomBarContent)
           : bottomBarContent;
     }
 
     final scaffold = Scaffold(
-      backgroundColor: glass ? Colors.transparent : null,
+      backgroundColor: glass ? Colors.transparent : tokens.background,
       body: body,
       bottomNavigationBar: bottomNav,
     );
@@ -398,44 +341,68 @@ class _MainTabScreenState extends State<MainTabScreen>
     return scaffold;
   }
 
-  Widget _buildTabItem(
+  Widget _buildMobileTabItem(
     BuildContext context, {
+    required PilotThemeTokens tokens,
     required int index,
     required bool isActive,
-    required IconData icon,
-    required IconData activeIcon,
-    required String label,
+    required _MainTabEntry entry,
   }) {
-    final theme = Theme.of(context);
-    final color = isActive
-        ? theme.colorScheme.primary
-        : AppTheme.onSurfaceSubtle(context);
+    final color = isActive ? tokens.primary : tokens.textSecondary;
 
     return Expanded(
-      child: GestureDetector(
-        onTap: () {
-          setState(() {
-            _currentIndex = index;
-          });
-          HapticFeedback.selectionClick();
-        },
-        behavior: HitTestBehavior.opaque,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(isActive ? activeIcon : icon, color: color, size: 22),
-            const SizedBox(height: 3),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: color,
-                fontSize: 10,
-                fontWeight: isActive ? FontWeight.w600 : FontWeight.w500,
+      child: Semantics(
+        button: true,
+        selected: isActive,
+        label: entry.label,
+        hint: entry.semanticHint,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () {
+              if (_currentIndex != index) {
+                setState(() => _currentIndex = index);
+                HapticFeedback.selectionClick();
+              }
+            },
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 56, minWidth: 48),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isActive
+                          ? tokens.primary.withValues(alpha: 0.14)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Icon(
+                      isActive ? entry.activeIcon : entry.icon,
+                      color: color,
+                      size: 21,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    entry.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: color,
+                      fontSize: 11.5,
+                      fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -466,10 +433,12 @@ class _MainTabEntry {
     required this.icon,
     required this.activeIcon,
     required this.pageBuilder,
+    this.semanticHint,
   });
 
   final String id;
   final String label;
+  final String? semanticHint;
   final IconData icon;
   final IconData activeIcon;
   final WidgetBuilder pageBuilder;

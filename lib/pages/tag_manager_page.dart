@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import '../services/profile_metadata_service.dart';
 import '../utils/profile_tag_utils.dart';
 import '../theme/app_theme.dart';
+import '../widgets/common/pilot_visuals.dart';
 import '../widgets/styled_header_scaffold.dart';
 import '../utils/iccid_formatter.dart';
 import '../l10n/app_localizations.dart';
@@ -262,24 +262,12 @@ class _TagManagerPageState extends State<TagManagerPage> {
                 horizontal: 16,
                 vertical: 4,
               ),
-              leading: ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: CachedNetworkImage(
-                  imageUrl: p.flagUrl,
-                  width: 24,
-                  height: 16,
-                  fit: BoxFit.cover,
-                  errorWidget: (_, _, _) => SizedBox(
-                    width: 24,
-                    height: 16,
-                    child: Center(
-                      child: Text(
-                        p.flagEmoji,
-                        style: const TextStyle(fontSize: 13, height: 1.0),
-                      ),
-                    ),
-                  ),
-                ),
+              leading: IsoCountryBadge(
+                isoCode: p.flag,
+                mcc: p.mcc,
+                mnc: p.mnc,
+                iccid: p.iccid,
+                compact: true,
               ),
               title: Text(
                 ProfileTagUtils.parse(
