@@ -221,7 +221,7 @@ test('cloudflare-edge isolates /roampilot/* to eSIM-RoamPilot while routing root
       'https://github.com/wangskaa/eSIM-RoamPilot/releases/download/v1.0.0/roam.apk',
       'https://github.com/wangskaa/other-sibling-app/releases/download/v2.0.0/sibling.apk',
     ]);
-    // 4. Dedicated direct-install HTML portal routes for both apps
+    // 4. Default root '/' & '/api/health' belong to ROOT_UPSTREAM_REPO, while '/roampilot' belongs to eSIM-RoamPilot
     const rpPortal = await edgeWorker.fetch(
       new Request('https://esim-cdn.example.com/roampilot'),
       env,
@@ -229,17 +229,34 @@ test('cloudflare-edge isolates /roampilot/* to eSIM-RoamPilot while routing root
     );
     assert.equal(rpPortal.status, 200);
     const rpHtml = await rpPortal.text();
+    assert.ok(rpHtml.includes('eSIM-RoamPilot 边缘加速直装门户'));
     assert.ok(rpHtml.includes('/roampilot/update_feed.json'));
 
-    const siblingPortal = await edgeWorker.fetch(
-      new Request('https://esim-cdn.example.com/other-sibling-app'),
+    const rootPortal = await edgeWorker.fetch(
+      new Request('https://esim-cdn.example.com/', {
+        headers: { Accept: 'text/html,application/xhtml+xml' },
+      }),
       env,
       {},
     );
-    assert.equal(siblingPortal.status, 200);
-    const siblingHtml = await siblingPortal.text();
-    assert.ok(siblingHtml.includes('other-sibling-app 边缘加速直装门户'));
-    assert.ok(siblingHtml.includes('"/update_feed.json"'));
+    assert.equal(rootPortal.status, 200);
+    const rootHtml = await rootPortal.text();
+    assert.ok(rootHtml.includes('other-sibling-app 边缘加速直装门户'));
+    assert.ok(rootHtml.includes('"/update_feed.json"'));
+
+    const rootHealth = await (
+      await edgeWorker.fetch(new Request('https://esim-cdn.example.com/api/health'), env, {})
+    ).json();
+    assert.equal(rootHealth.service, 'other-sibling-app-cdn');
+
+    const rpHealth = await (
+      await edgeWorker.fetch(
+        new Request('https://esim-cdn.example.com/roampilot/api/health'),
+        env,
+        {},
+      )
+    ).json();
+    assert.equal(rpHealth.service, 'esim-roampilot-cdn');
   } finally {
     globalThis.fetch = originalFetch;
   }

@@ -92,9 +92,9 @@ function resolvePortalTarget(path, env) {
   }
   if (clean === '/') {
     return {
-      appName: GITHUB_REPO,
-      repoSlug: ROAMPILOT_FULL_REPO,
-      feedPath: '/roampilot/update_feed.json',
+      appName: rootRepoName,
+      repoSlug: rootEndpoints.repoSlug,
+      feedPath: '/update_feed.json',
       alwaysHtml: false,
     };
   }
@@ -335,8 +335,8 @@ export default {
 
     try {
       // Visual Edge Direct-Install Portals:
-      // - '/' (with Accept: text/html) & '/roampilot' -> eSIM-RoamPilot portal
-      // - '/legacy' (and dynamic root-repo slug aliases) -> root upstream project portal
+      // - '/' (with Accept: text/html), '/legacy' (& root-repo slug aliases) -> root project portal
+      // - '/roampilot' -> eSIM-RoamPilot portal
       const portalTarget = request.method === 'GET' ? resolvePortalTarget(path, env) : null;
       if (portalTarget) {
         const accept = (request.headers.get('Accept') || '').toLowerCase();
@@ -354,19 +354,23 @@ export default {
         }
       }
 
-      if (path === '/api/health' || path === '/') {
+      if (path === '/roampilot/api/health' || path === '/api/health' || path === '/') {
+        const isRoamPilotHealth = path === '/roampilot/api/health';
+        const target = isRoamPilotHealth ? ROAMPILOT_ENDPOINTS : resolveRootRepoEndpoints(env);
+        const targetName = (target.repoSlug.split('/')[1] || GITHUB_REPO).toLowerCase();
         return jsonResponse({
           status: 'ok',
-          service: 'esim-roampilot-cdn',
-          repo: `${GITHUB_OWNER}/${GITHUB_REPO}`,
+          service: `${targetName}-cdn`,
+          repo: target.repoSlug,
           routes: [
             '/catalog/<mcc>.toml',
             '/icons/<scope>/<name>.png',
             '/flags/uXXXX_uYYYY.png',
-            '/roampilot/update_feed.json',
-            '/roampilot/releases/download/<tag>/<asset>',
             '/update_feed.json',
             '/releases/download/<tag>/<asset>',
+            '/roampilot',
+            '/roampilot/update_feed.json',
+            '/roampilot/releases/download/<tag>/<asset>',
           ],
           time: Date.now(),
         });
