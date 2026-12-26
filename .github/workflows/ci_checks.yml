@@ -69,18 +69,33 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
-      - name: Cache Dart pub dependencies
+      - name: Cache Dart pub dependencies & native asset hooks
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
-          path: ~/.pub-cache
+          path: |
+            ~/.pub-cache
+            .dart_tool/hooks_runner/shared
           key: pub-cache-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock') }}
           restore-keys: |
             pub-cache-${{ env.FLUTTER_VERSION }}-
 
       - name: Analyze and run full Dart test suite
+        env:
+          PUB_HOSTED_URL: https://pub.dev
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          flutter pub get
+          sed -i 's|https://pub.flutter-io.cn|https://pub.dev|g' pubspec.lock
+          for attempt in 1 2 3; do
+            if flutter pub get; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::flutter pub get failed after 3 attempts" >&2
+              exit 1
+            fi
+            sleep $((attempt * 5))
+          done
           dart analyze
           flutter test --concurrency=1
 
@@ -108,12 +123,34 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
+      - name: Cache Dart pub dependencies & native asset hooks
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.pub-cache
+            .dart_tool/hooks_runner/shared
+          key: pub-cache-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock') }}
+          restore-keys: |
+            pub-cache-${{ env.FLUTTER_VERSION }}-
+
       - name: Install Android SDK 36 & Build-Tools 36.0.0
         run: |
           set -euo pipefail
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          "$SDKMANAGER" 'platforms;android-36' 'build-tools;36.0.0'
+          if [ ! -d "$ANDROID_HOME/platforms/android-36" ] || \
+             [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
+            for attempt in 1 2 3 4; do
+              if "$SDKMANAGER" 'platforms;android-36' 'build-tools;36.0.0'; then
+                break
+              fi
+              if [ "$attempt" -eq 4 ]; then
+                echo "::error::sdkmanager failed after 4 attempts" >&2
+                exit 1
+              fi
+              sleep $((attempt * 5))
+            done
+          fi
 
       - name: Run OTBridge unit tests
         run: |
@@ -123,9 +160,22 @@ jobs:
           ./gradlew :app:testReleaseUnitTest --no-daemon
 
       - name: Run Android app unit tests
+        env:
+          PUB_HOSTED_URL: https://pub.dev
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          flutter pub get
+          sed -i 's|https://pub.flutter-io.cn|https://pub.dev|g' pubspec.lock
+          for attempt in 1 2 3; do
+            if flutter pub get; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::flutter pub get failed after 3 attempts" >&2
+              exit 1
+            fi
+            sleep $((attempt * 5))
+          done
           FLUTTER_SDK="$(dirname "$(dirname "$(command -v flutter)")")"
           printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_SDK" > android/local.properties
           cd android

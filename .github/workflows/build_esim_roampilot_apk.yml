@@ -182,6 +182,7 @@ jobs:
             "const String kAppBuildNumber = '${BUILD_NUMBER}';" \
             "const String kCommitHash = '${SHORT_SHA}';" \
             > lib/version.dart
+          sed -i -E "s/^version:[[:space:]]*.*/version: ${VERSION_NAME}+${BUILD_NUMBER}/" pubspec.yaml
 
           echo "Resolved version: ${VERSION_NAME}+${BUILD_NUMBER} (ref=${TARGET_REF}, tag=${TAG}, sha=${SHORT_SHA})"
           {
@@ -205,8 +206,19 @@ jobs:
       - name: Set up Rust toolchain for Android arm64
         run: |
           set -euo pipefail
-          rustup default stable
-          rustup target add aarch64-linux-android
+          for attempt in 1 2 3 4; do
+            if ! command -v rustc >/dev/null 2>&1; then
+              rustup default stable || true
+            fi
+            if rustup target add aarch64-linux-android; then
+              break
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              echo "::error::Failed to add Rust target aarch64-linux-android after 4 attempts" >&2
+              exit 1
+            fi
+            sleep $((attempt * 5))
+          done
 
       - name: Cache Rust Cargo & Cargokit build artifacts
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -228,10 +240,12 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
-      - name: Cache Dart pub dependencies
+      - name: Cache Dart pub dependencies & native asset hooks
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
-          path: ~/.pub-cache
+          path: |
+            ~/.pub-cache
+            .dart_tool/hooks_runner/shared
           key: pub-cache-${{ env.FLUTTER_VERSION }}-${{ hashFiles('pubspec.lock') }}
           restore-keys: |
             pub-cache-${{ env.FLUTTER_VERSION }}-
@@ -241,7 +255,20 @@ jobs:
           set -euo pipefail
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          "$SDKMANAGER" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          if [ ! -d "$ANDROID_HOME/platforms/android-36" ] || \
+             [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ] || \
+             [ ! -d "$ANDROID_HOME/ndk/28.2.13676358" ]; then
+            for attempt in 1 2 3 4; do
+              if "$SDKMANAGER" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'; then
+                break
+              fi
+              if [ "$attempt" -eq 4 ]; then
+                echo "::error::sdkmanager failed after 4 attempts" >&2
+                exit 1
+              fi
+              sleep $((attempt * 5))
+            done
+          fi
 
       - name: Set up Go 1.26.7 for embedded Android VoWiFi engine
         uses: actions/setup-go@v5
@@ -272,16 +299,40 @@ jobs:
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           export PATH="$HOME/go/bin:$PATH"
           if ! command -v gomobile >/dev/null || ! command -v gobind >/dev/null; then
-            go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20260908204917-8b95e45f8d3e
-            go install golang.org/x/mobile/cmd/gobind@v0.0.0-20260908204917-8b95e45f8d3e
+            export GOPROXY="https://proxy.golang.org,direct"
+            for attempt in 1 2 3 4; do
+              if go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20260908204917-8b95e45f8d3e && \
+                 go install golang.org/x/mobile/cmd/gobind@v0.0.0-20260908204917-8b95e45f8d3e; then
+                break
+              fi
+              if [ "$attempt" -eq 4 ]; then
+                echo "::error::Failed to install gomobile/gobind after 4 attempts" >&2
+                exit 1
+              fi
+              sleep $((attempt * 5))
+            done
           fi
           bash scripts/build_android_vowifi.sh
 
       - name: Install Dart dependencies & run tests
+        env:
+          PUB_HOSTED_URL: https://pub.dev
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          flutter pub get
+          set -euo pipefail
+          sed -i 's|https://pub.flutter-io.cn|https://pub.dev|g' pubspec.lock
+          for attempt in 1 2 3; do
+            if flutter pub get; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::flutter pub get failed after 3 attempts" >&2
+              exit 1
+            fi
+            sleep $((attempt * 5))
+          done
           dart analyze
-          TEST_TARGETS="test/services/remote_gateway_service_test.dart"
+          TEST_TARGETS="test/services/remote_gateway_service_test.dart test/version_matches_pubspec_test.dart"
           for extra_test in \
             test/services/estk_max_telegram_switch_test.dart \
             test/services/remote_gateway_dashboard_test.dart \
@@ -317,6 +368,7 @@ jobs:
         env:
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
           BUILD_NUMBER: ${{ steps.version.outputs.build_number }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           flutter build apk --release --flavor m --target-platform android-arm64 --no-pub \
@@ -367,7 +419,11 @@ jobs:
           ref: ${{ needs.build-apk.outputs.commit_sha }}
           persist-credentials: false
           sparse-checkout: |
+            android/app/aram_keystores.json
             android/app/community.jks
+            android/app/9eSIMCommunityKey.jks
+            android/app/sakurasim.jks
+            scripts/sync_aram_keystores.py
             update_feed.json
             CHANGELOG.md
           sparse-checkout-cone-mode: false
@@ -389,84 +445,22 @@ jobs:
           distribution: zulu
           java-version: '17'
 
-      - name: Fetch & validate ARA-M keystores (ESTK + 9eSIM + SakuraSIM)
+      - name: Sync latest upstream ARA-M keystores with tracked local fallback
         env:
+          GH_TOKEN: ${{ github.token }}
           EXPECTED_9ESIM_JKS_SHA256: ${{ vars.EXPECTED_9ESIM_JKS_SHA256 }}
+          EXPECTED_9ESIM_CERT_SHA256: ${{ vars.EXPECTED_9ESIM_CERT_SHA256 }}
           EXPECTED_SAKURASIM_JKS_SHA256: ${{ vars.EXPECTED_SAKURASIM_JKS_SHA256 }}
           EXPECTED_SAKURASIM_CERT_SHA256: ${{ vars.EXPECTED_SAKURASIM_CERT_SHA256 }}
         run: |
           set -euo pipefail
-          echo "1b18997c23ab5e0929d89381527be656ff761ce0367c28173bb01f0b6dc86f94  android/app/community.jks" \
-            | sha256sum -c -
-          curl --proto '=https' --tlsv1.2 --max-filesize 65536 -fsSL \
-            "https://raw.githubusercontent.com/9esim/9eSIMCommunityKey/main/9eSIMCommunityKey.jks" \
-            -o android/app/9eSIMCommunityKey.jks
-          curl --proto '=https' --tlsv1.2 --max-filesize 65536 -fsSL \
-            "https://raw.githubusercontent.com/alvislin/sakurasim_key/main/sakurasim.jks" \
-            -o android/app/sakurasim.jks
-
-          # Pre-validate binary keystore headers & optional repo-pinned file SHA-256 before keytool parses bytes
-          python3 - <<'PY'
-          import hashlib, os, re, sys
-
-          hex64 = re.compile(r"^[0-9a-f]{64}$")
-          checks = [
-              ("android/app/9eSIMCommunityKey.jks", "EXPECTED_9ESIM_JKS_SHA256"),
-              ("android/app/sakurasim.jks", "EXPECTED_SAKURASIM_JKS_SHA256"),
-          ]
-          for path, env_name in checks:
-              expected_sha256 = os.environ.get(env_name, "").strip().lower()
-              if expected_sha256 and not hex64.match(expected_sha256):
-                  sys.exit(f"Invalid 64-hex digest in {env_name}: {expected_sha256!r}")
-              data = open(path, "rb").read()
-              if not (32 <= len(data) <= 65536):
-                  sys.exit(f"Invalid keystore file size for {path}: {len(data)}")
-              is_jks = data[:4] == b"\xfe\xed\xfe\xed"
-              is_pkcs12 = data[0] == 0x30
-              if not (is_jks or is_pkcs12):
-                  sys.exit(f"Unexpected keystore magic header in {path}")
-              actual = hashlib.sha256(data).hexdigest()
-              print(f"{path} sha256={actual}")
-              if expected_sha256 and actual != expected_sha256:
-                  sys.exit(f"Keystore SHA-256 mismatch for {path}: expected {expected_sha256}, got {actual}")
-          PY
-
-          # Enforce single-entry keystores and inspect each exact signing alias
-          keytool -list -keystore android/app/9eSIMCommunityKey.jks -storepass 147258369 \
-            | grep -Fx "Your keystore contains 1 entry"
-          keytool -list -keystore android/app/sakurasim.jks -storepass sakurasim \
-            | grep -Fx "Your keystore contains 1 entry"
-
-          COMMUNITY_INFO="$(keytool -list -v -keystore android/app/community.jks -storepass CommunityKey -alias communitykey)"
-          echo "$COMMUNITY_INFO" | grep -i "41:39:27:8A:AC:CE:83:38:C0:3D:C9:A6:B0:17:2C:18:80:E0:A4:94:9F:F3:E0:52:92:C2:E7:81:76:50:26:FA"
-          echo "$COMMUNITY_INFO" | grep -i "C4:73:50:C7:BA:68:2B:34:A3:E5:84:A0:D5:84:63:EA:42:B1:AD:73"
-
-          NINE_ESIM_INFO="$(keytool -list -v -keystore android/app/9eSIMCommunityKey.jks -storepass 147258369 -alias key0)"
-          echo "$NINE_ESIM_INFO" | grep -i "69:66:00:4A:D0:16:11:65:33:5F:92:04:F8:F5:A5:2D:F4:9F:E0:68:C9:54:5C:0C:58:9C:23:22:1A:F8:D3:A4"
-          echo "$NINE_ESIM_INFO" | grep -i "D1:C0:F4:8B:37:0E:74:D4:EA:47:70:ED:4C:3C:D7:0A:31:98:D3:1F"
-
-          SAKURA_INFO="$(keytool -list -v -keystore android/app/sakurasim.jks -storepass sakurasim -alias sakurasim)"
-          echo "$SAKURA_INFO" | grep -i "65:D0:57:18:54:AF:EC:51:9A:90:F9:2D:7C:5D:8C:F8:14:8D:A3:73"
-          SAKURA_SHA256_NORM="$(echo "$SAKURA_INFO" | grep -Ei 'SHA256:[[:space:]]+([0-9A-F]{2}:){31}[0-9A-F]{2}' | head -n1 | sed -E 's/.*SHA256:[[:space:]]+//I' | tr -d ':' | tr 'A-F' 'a-f')"
-          echo "sakurasim cert sha256=${SAKURA_SHA256_NORM}"
-          # Pin both SHA-1 and the documented SHA-256 boundary (dd0dddb...eab13) from design.md,
-          # plus exact 64-hex verification when repo variable EXPECTED_SAKURASIM_CERT_SHA256 is set.
-          if [[ ! "$SAKURA_SHA256_NORM" =~ ^dd0dddb[0-9a-f]{52}eab13$ ]]; then
-            echo "::error::SakuraSIM certificate SHA-256 '${SAKURA_SHA256_NORM}' does not match pinned digest pattern" >&2
-            exit 1
-          fi
-          if [ -n "$EXPECTED_SAKURASIM_CERT_SHA256" ]; then
-            EXPECTED_SAKURA_NORM="$(echo "$EXPECTED_SAKURASIM_CERT_SHA256" | tr -d ':' | tr 'A-F' 'a-f')"
-            if [[ ! "$EXPECTED_SAKURA_NORM" =~ ^[0-9a-f]{64}$ ]] || [ "$SAKURA_SHA256_NORM" != "$EXPECTED_SAKURA_NORM" ]; then
-              echo "::error::SakuraSIM certificate SHA-256 mismatch (expected ${EXPECTED_SAKURA_NORM}, got ${SAKURA_SHA256_NORM})" >&2
-              exit 1
-            fi
-          fi
+          python3 scripts/sync_aram_keystores.py --ci-prepare
 
       - name: Sign APK with all 3 release certificates (ESTK + 9eSIM + SakuraSIM)
         id: sign
         env:
           VERSION: ${{ needs.build-apk.outputs.version_name }}
+          EXPECTED_9ESIM_CERT_SHA256: ${{ vars.EXPECTED_9ESIM_CERT_SHA256 }}
           EXPECTED_SAKURASIM_CERT_SHA256: ${{ vars.EXPECTED_SAKURASIM_CERT_SHA256 }}
         run: |
           set -euo pipefail
@@ -478,7 +472,16 @@ jobs:
           if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
             SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
             yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-            "$SDKMANAGER" 'build-tools;36.0.0'
+            for attempt in 1 2 3 4; do
+              if "$SDKMANAGER" 'build-tools;36.0.0'; then
+                break
+              fi
+              if [ "$attempt" -eq 4 ]; then
+                echo "::error::sdkmanager failed to install build-tools;36.0.0 after 4 attempts" >&2
+                exit 1
+              fi
+              sleep $((attempt * 5))
+            done
             APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           fi
 
@@ -493,21 +496,25 @@ jobs:
 
           CERTS="$("$APKSIGNER" verify --print-certs "$OUT")"
           echo "$CERTS"
-          echo "$CERTS" | grep -qi "4139278aacce8338c03dc9a6b0172c1880e0a4949ff3e05292c2e781765026fa"
-          echo "$CERTS" | grep -qi "6966004ad0161165335f9204f8f5a52df49fe068c9545c0c589c23221af8d3a4"
-          echo "$CERTS" | grep -qi "c47350c7ba682b34a3e584a0d58463ea42b1ad73"
-          echo "$CERTS" | grep -qi "d1c0f48b370e74d4ea4770ed4c3cd70a3198d31f"
-          echo "$CERTS" | grep -qi "65d0571854afec519a90f92d7c5d8cf8148da373"
-          echo "$CERTS" | grep -Eqi "certificate SHA-256 digest:[[:space:]]+dd0dddb[0-9a-f]{52}eab13"
-          if [ -n "$EXPECTED_SAKURASIM_CERT_SHA256" ]; then
-            EXPECTED_SAKURA_NORM="$(echo "$EXPECTED_SAKURASIM_CERT_SHA256" | tr -d ':' | tr 'A-F' 'a-f')"
-            echo "$CERTS" | grep -qi "$EXPECTED_SAKURA_NORM"
-          fi
-          SHA256_COUNT="$(echo "$CERTS" | grep -ci "certificate SHA-256 digest:")"
-          if [ "$SHA256_COUNT" -ne 3 ]; then
-            echo "::error::Expected exactly 3 APK signers, found ${SHA256_COUNT}" >&2
-            exit 1
-          fi
+          CERTS_OUTPUT="$CERTS" python3 - "android/app/aram_keystores.json" <<'PY'
+          import json, os, re, sys
+
+          manifest = json.load(open(sys.argv[1], "r", encoding="utf-8"))
+          certs_lower = os.environ["CERTS_OUTPUT"].lower()
+          sha256_lines = re.findall(r"certificate sha-256 digest:\s*([0-9a-f]{64})", certs_lower)
+          expected_entries = manifest["keystores"]
+          if len(sha256_lines) != len(expected_entries):
+              sys.exit(f"Expected {len(expected_entries)} APK signers, found {len(sha256_lines)}")
+
+          for entry in expected_entries:
+              env_var = entry.get("env_cert_sha256") or ""
+              override = os.environ.get(env_var, "").strip().replace(":", "").lower() if env_var else ""
+              expected_sha256 = override or entry["cert_sha256"].lower()
+              if expected_sha256 not in sha256_lines:
+                  sys.exit(f"Missing signer certificate SHA-256 for {entry['id']}: {expected_sha256}")
+              if not override and entry["cert_sha1"].lower() not in certs_lower:
+                  sys.exit(f"Missing signer certificate SHA-1 for {entry['id']}: {entry['cert_sha1']}")
+          PY
 
           sha256sum "$OUT" | tee "dist/eSIM-RoamPilot-v${VERSION}.apk.sha256"
           APK_SHA256="$(awk '{print $1}' "dist/eSIM-RoamPilot-v${VERSION}.apk.sha256")"
@@ -532,6 +539,19 @@ jobs:
           APK_SHA256: ${{ steps.sign.outputs.apk_sha256 }}
         run: |
           set -euo pipefail
+          retry_gh() {
+            local attempt
+            for attempt in 1 2 3 4; do
+              if "$@"; then
+                return 0
+              fi
+              if [ "$attempt" -eq 4 ]; then
+                echo "::error::GitHub CLI command failed after 4 attempts: $*" >&2
+                return 1
+              fi
+              sleep $((attempt * 4))
+            done
+          }
           if [ "$TAG" = "$UPDATE_FEED_TAG" ]; then
             echo "::error::Refusing to publish APK assets into reserved feed tag '${UPDATE_FEED_TAG}'" >&2
             exit 1
@@ -610,13 +630,13 @@ jobs:
           PY
 
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/eSIM-RoamPilot-v*.apk dist/eSIM-RoamPilot-v*.apk.sha256 --clobber
-            gh release edit "$TAG" --target "$COMMIT_SHA" --title "$TITLE" --notes-file dist/release_notes.md "$PRERELEASE_FLAG"
+            retry_gh gh release upload "$TAG" dist/eSIM-RoamPilot-v*.apk dist/eSIM-RoamPilot-v*.apk.sha256 --clobber
+            retry_gh gh release edit "$TAG" --target "$COMMIT_SHA" --title "$TITLE" --notes-file dist/release_notes.md "$PRERELEASE_FLAG"
           else
             if [ "$IS_PRERELEASE" = "true" ]; then
-              gh release create "$TAG" dist/eSIM-RoamPilot-v*.apk dist/eSIM-RoamPilot-v*.apk.sha256 --target "$COMMIT_SHA" --title "$TITLE" --notes-file dist/release_notes.md --prerelease
+              retry_gh gh release create "$TAG" dist/eSIM-RoamPilot-v*.apk dist/eSIM-RoamPilot-v*.apk.sha256 --target "$COMMIT_SHA" --title "$TITLE" --notes-file dist/release_notes.md --prerelease
             else
-              gh release create "$TAG" dist/eSIM-RoamPilot-v*.apk dist/eSIM-RoamPilot-v*.apk.sha256 --target "$COMMIT_SHA" --title "$TITLE" --notes-file dist/release_notes.md
+              retry_gh gh release create "$TAG" dist/eSIM-RoamPilot-v*.apk dist/eSIM-RoamPilot-v*.apk.sha256 --target "$COMMIT_SHA" --title "$TITLE" --notes-file dist/release_notes.md
             fi
           fi
 
@@ -684,6 +704,8 @@ jobs:
               sys.stderr.write(f"Skipping update_feed.json rollback: new build {build_num} <= existing build {existing_max}\n")
               print("false")
               sys.exit(0)
+          manifest = json.load(open("android/app/aram_keystores.json", "r", encoding="utf-8"))
+          signatures = [entry["cert_sha1"].upper() for entry in manifest["keystores"]]
           new_entry = {
               "version": version,
               "build": build_num,
@@ -691,11 +713,7 @@ jobs:
               "download_url": download_url,
               "sha256": apk_sha256.lower(),
               "changelog": changelog_text,
-              "signatures": [
-                  "C47350C7BA682B34A3E584A0D58463EA42B1AD73",
-                  "D1C0F48B370E74D4EA4770ED4C3CD70A3198D31F",
-                  "65D0571854AFEC519A90F92D7C5D8CF8148DA373",
-              ],
+              "signatures": signatures,
           }
           merged = [new_entry] + [item for item in existing_entries if item.get("build") != build_num]
           merged = merged[:20]
@@ -709,10 +727,10 @@ jobs:
 
             if [ "$SHOULD_UPLOAD_FEED" = "true" ]; then
               if gh release view "$FEED_TAG" >/dev/null 2>&1; then
-                gh release upload "$FEED_TAG" dist/update_feed.json --clobber
-                gh release edit "$FEED_TAG" --target "$COMMIT_SHA" --notes "Latest: v${VERSION}+${BUILD_NUMBER} (${TAG})" --prerelease
+                retry_gh gh release upload "$FEED_TAG" dist/update_feed.json --clobber
+                retry_gh gh release edit "$FEED_TAG" --target "$COMMIT_SHA" --notes "Latest: v${VERSION}+${BUILD_NUMBER} (${TAG})" --prerelease
               else
-                gh release create "$FEED_TAG" dist/update_feed.json --target "$COMMIT_SHA" --title "App Update Feed" --notes "Latest: v${VERSION}+${BUILD_NUMBER} (${TAG})" --prerelease
+                retry_gh gh release create "$FEED_TAG" dist/update_feed.json --target "$COMMIT_SHA" --title "App Update Feed" --notes "Latest: v${VERSION}+${BUILD_NUMBER} (${TAG})" --prerelease
               fi
             fi
           fi
