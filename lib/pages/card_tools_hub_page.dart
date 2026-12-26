@@ -8,7 +8,6 @@ import '../utils/platform_adapter.dart';
 import '../utils/size_formatter.dart';
 import '../vowifi/vowifi_console_page.dart';
 import '../widgets/common/pilot_visuals.dart';
-import '../widgets/glass/glass_surface.dart';
 import '../widgets/styled_header_scaffold.dart';
 import 'app_logs_page.dart';
 import 'card_ledger_page.dart';
@@ -39,7 +38,8 @@ class CardToolsLiveContext {
   final int? freeNvramBytes;
   final Future<bool> Function(String lpaCode)? onInstallLpa;
   final VoidCallback? onOpenVoWifi;
-  final Future<void> Function(ProfileLedgerEntry entry)? onLaunchKeepAliveVoWifi;
+  final Future<void> Function(ProfileLedgerEntry entry)?
+  onLaunchKeepAliveVoWifi;
   final VoidCallback? onManageSimPin;
   final VoidCallback? onInspectPlainSim;
 }
@@ -59,7 +59,6 @@ class CardToolsHubPage extends StatefulWidget {
     this.onInspectPlainSim,
   });
 
-  /// Shared live context updated by [ProfilesScreen] while mounted.
   static final ValueNotifier<CardToolsLiveContext?> liveContext =
       ValueNotifier<CardToolsLiveContext?>(null);
 
@@ -68,7 +67,8 @@ class CardToolsHubPage extends StatefulWidget {
   final int? freeNvramBytes;
   final Future<bool> Function(String lpaCode)? onInstallLpa;
   final VoidCallback? onOpenVoWifi;
-  final Future<void> Function(ProfileLedgerEntry entry)? onLaunchKeepAliveVoWifi;
+  final Future<void> Function(ProfileLedgerEntry entry)?
+  onLaunchKeepAliveVoWifi;
   final VoidCallback? onManageSimPin;
   final VoidCallback? onInspectPlainSim;
 
@@ -164,163 +164,202 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
               }
             : null);
 
+    final modeBadge = switch (AppSettings().themeMode) {
+      ThemeMode.system => '跟随系统',
+      ThemeMode.light => '陶瓷白钛',
+      ThemeMode.dark => '黑曜暗钛',
+    };
+
+    final cards = <Widget>[
+      _hubCard(
+        context,
+        tokens: tokens,
+        icon: Icons.account_balance_wallet_outlined,
+        accent: tokens.primary,
+        title: '保号账本与资费日历',
+        subtitle: '记录每张海外卡余额、单次保号成本与顺延周期，联动 TG /keepalive 自动切卡',
+        badge: _urgentKeepAliveCount > 0
+            ? '近期到期 $_urgentKeepAliveCount 张'
+            : '双向同步',
+        badgeError: _urgentKeepAliveCount > 0,
+        onTap: () => _pushAndRefresh(
+          CardLedgerPage(
+            connectedCards: effectiveConnectedCards,
+            initialTab: 0,
+            onLaunchKeepAliveVoWifi: effectiveOnLaunchKeepAliveVoWifi,
+          ),
+        ),
+      ),
+      _hubCard(
+        context,
+        tokens: tokens,
+        icon: Icons.inventory_2_outlined,
+        accent: tokens.info,
+        title: '未启用 LPA 卡片保险箱',
+        subtitle: '硬件加密囤卡托管、剪贴板自动识别 LPA 激活码、芯片剩余空间对比与一键写卡',
+        badge: _dormantCount > 0 ? '待激活 $_dormantCount 张' : null,
+        onTap: () => _pushAndRefresh(
+          DormantVaultPage(
+            onInstallLpa: effectiveOnInstallLpa,
+            currentEid: effectiveEid,
+            freeNvramBytes: effectiveFreeNvramBytes,
+          ),
+        ),
+      ),
+      _hubCard(
+        context,
+        tokens: tokens,
+        icon: Icons.verified_user_outlined,
+        accent: tokens.warning,
+        title: '服务绑定与防误删台账',
+        subtitle: '登记银行 / PayPal / Telegram / OpenAI 绑定号码与换绑历史，删卡前自动拦截警示',
+        badge: _bindingCount > 0 ? '已登记 $_bindingCount 项' : null,
+        onTap: () => _pushAndRefresh(
+          CardLedgerPage(
+            connectedCards: effectiveConnectedCards,
+            initialTab: 2,
+            onLaunchKeepAliveVoWifi: effectiveOnLaunchKeepAliveVoWifi,
+          ),
+        ),
+      ),
+      _hubCard(
+        context,
+        tokens: tokens,
+        icon: Icons.explore_outlined,
+        accent: tokens.secondary,
+        title: '离线运营商与容量工具箱',
+        subtitle: '离线查询海外主流运营商 PLMN、APN、VoWiFi ePDG 域名、保号规则及多芯片 NVRAM 容量对比',
+        onTap: () => _pushAndRefresh(
+          OfflineToolboxPage(
+            currentEid: effectiveEid,
+            freeNvramBytes: effectiveFreeNvramBytes,
+            onInstallLpa: effectiveOnInstallLpa,
+          ),
+        ),
+      ),
+      _hubCard(
+        context,
+        tokens: tokens,
+        icon: Icons.wifi_calling_3_rounded,
+        accent: tokens.success,
+        title: '独立 Wi-Fi 通话控制台',
+        subtitle: '本机 OMAPI / USB CCID / 蓝牙读卡器拉起 VoWiFi、3GPP USSD、短信验证码与单卡配置隔离',
+        onTap: () {
+          if (effectiveOnOpenVoWifi != null) {
+            effectiveOnOpenVoWifi();
+          } else {
+            _pushAndRefresh(const VoWifiConsolePage());
+          }
+        },
+      ),
+      _hubCard(
+        context,
+        tokens: tokens,
+        icon: Icons.tune_rounded,
+        accent: tokens.primary,
+        title: '外观模式与排版设置',
+        subtitle: '陶瓷白钛与黑曜暗钛明暗双模、高密度单行卡片视图、容量单位与显示偏好',
+        badge: modeBadge,
+        onTap: () => _pushAndRefresh(const DisplaySettingsPage()),
+      ),
+      _hubCard(
+        context,
+        tokens: tokens,
+        icon: Icons.terminal_rounded,
+        accent: tokens.info,
+        title: '硬件诊断与缓存维护',
+        subtitle: '查看 OMAPI / Telephony 排查报告、清理本地日志缓存、管理读卡器与安全脱敏选项',
+        onTap: () => _pushAndRefresh(const AppLogsPage()),
+      ),
+    ];
+
     return StyledHeaderScaffold(
       title: '金库与系统诊断',
-      subtitle: '保号账本 · LPA 囤卡保险箱 · 离线排障 · V3 主题与日志',
+      subtitle: '保号账本 · 囤卡保险箱 · 离线排障 · 系统诊断',
       showBackButton: canPop,
       actions: [
         IconButton(
           tooltip: '系统设置',
-          icon: Icon(Icons.settings_outlined, color: tokens.textPrimary),
+          icon: Icon(Icons.settings_outlined, color: tokens.textSecondary),
           onPressed: () => _pushAndRefresh(const SettingsPage()),
         ),
       ],
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-        children: [
-          _buildBentoOverviewStrip(context, tokens, effectiveFreeNvramBytes),
-          const SizedBox(height: 14),
-          if (effectiveOnManageSimPin != null ||
-              effectiveOnInspectPlainSim != null) ...[
-            Padding(
-              padding: const EdgeInsets.only(left: 4, bottom: 8),
-              child: Text(
-                '当前读卡器快捷操作',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: tokens.primary,
-                  letterSpacing: 1.2,
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final isTwoCol = constraints.maxWidth >= 720;
+          final isMobileShell = MediaQuery.sizeOf(context).width < 840;
+          final bottomPad =
+              MediaQuery.paddingOf(context).bottom +
+              (isMobileShell && !canPop ? 96.0 : 28.0);
+
+          return ListView(
+            padding: EdgeInsets.fromLTRB(16, 14, 16, bottomPad),
+            children: [
+              _buildBentoOverviewStrip(
+                context,
+                tokens,
+                effectiveFreeNvramBytes,
+              ),
+              const SizedBox(height: 14),
+              if (effectiveOnManageSimPin != null ||
+                  effectiveOnInspectPlainSim != null) ...[
+                Padding(
+                  padding: const EdgeInsets.only(left: 4, bottom: 8),
+                  child: Text(
+                    '当前读卡器快捷操作',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.textSecondary,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
                 ),
-              ),
-            ),
-            Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              children: [
-                if (effectiveOnInspectPlainSim != null)
-                  SizedBox(
-                    height: 44,
-                    child: FilledButton.tonalIcon(
-                      onPressed: effectiveOnInspectPlainSim,
-                      icon: const Icon(Icons.sim_card_outlined, size: 18),
-                      label: const Text('实体 SIM 诊断 & 芯片短信'),
-                    ),
-                  ),
-                if (effectiveOnManageSimPin != null)
-                  SizedBox(
-                    height: 44,
-                    child: OutlinedButton.icon(
-                      onPressed: effectiveOnManageSimPin,
-                      icon: const Icon(Icons.pin_outlined, size: 18),
-                      label: const Text('SIM PIN / PUK 管理'),
-                    ),
-                  ),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: [
+                    if (effectiveOnInspectPlainSim != null)
+                      SizedBox(
+                        height: 44,
+                        child: FilledButton.tonalIcon(
+                          onPressed: effectiveOnInspectPlainSim,
+                          icon: const Icon(Icons.sim_card_outlined, size: 18),
+                          label: const Text('实体 SIM 诊断 & 芯片短信'),
+                        ),
+                      ),
+                    if (effectiveOnManageSimPin != null)
+                      SizedBox(
+                        height: 44,
+                        child: OutlinedButton.icon(
+                          onPressed: effectiveOnManageSimPin,
+                          icon: const Icon(Icons.pin_outlined, size: 18),
+                          label: const Text('SIM PIN / PUK 管理'),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 14),
               ],
-            ),
-            const SizedBox(height: 14),
-          ],
-          _hubCard(
-            context,
-            tokens: tokens,
-            icon: Icons.account_balance_wallet_outlined,
-            accent: tokens.primary,
-            title: '保号账本与资费日历',
-            subtitle: '记录每张海外卡余额、单次保号成本与顺延周期，联动 TG /keepalive 自动切卡',
-            badge: _urgentKeepAliveCount > 0
-                ? '近期到期 $_urgentKeepAliveCount 张'
-                : '双向同步',
-            badgeError: _urgentKeepAliveCount > 0,
-            onTap: () => _pushAndRefresh(
-              CardLedgerPage(
-                connectedCards: effectiveConnectedCards,
-                initialTab: 0,
-                onLaunchKeepAliveVoWifi: effectiveOnLaunchKeepAliveVoWifi,
-              ),
-            ),
-          ),
-          _hubCard(
-            context,
-            tokens: tokens,
-            icon: Icons.inventory_2_outlined,
-            accent: tokens.primary,
-            title: '未启用 LPA 卡片保险箱',
-            subtitle: '硬件加密囤卡托管、剪贴板自动识别 LPA 激活码、芯片剩余空间对比与一键写卡',
-            badge: _dormantCount > 0 ? '待激活 $_dormantCount 张' : null,
-            onTap: () => _pushAndRefresh(
-              DormantVaultPage(
-                onInstallLpa: effectiveOnInstallLpa,
-                currentEid: effectiveEid,
-                freeNvramBytes: effectiveFreeNvramBytes,
-              ),
-            ),
-          ),
-          _hubCard(
-            context,
-            tokens: tokens,
-            icon: Icons.verified_user_outlined,
-            accent: tokens.primary,
-            title: '服务绑定与防误删台账',
-            subtitle: '登记银行 / PayPal / Telegram / OpenAI 绑定号码与换绑历史，删卡前自动拦截警示',
-            badge: _bindingCount > 0 ? '已登记 $_bindingCount 项' : null,
-            onTap: () => _pushAndRefresh(
-              CardLedgerPage(
-                connectedCards: effectiveConnectedCards,
-                initialTab: 2,
-                onLaunchKeepAliveVoWifi: effectiveOnLaunchKeepAliveVoWifi,
-              ),
-            ),
-          ),
-          _hubCard(
-            context,
-            tokens: tokens,
-            icon: Icons.explore_outlined,
-            accent: tokens.secondary,
-            title: '离线运营商与容量工具箱',
-            subtitle: '离线查询海外主流运营商 PLMN、APN、VoWiFi ePDG 域名、保号规则及多芯片 NVRAM 容量对比',
-            onTap: () => _pushAndRefresh(
-              OfflineToolboxPage(
-                currentEid: effectiveEid,
-                freeNvramBytes: effectiveFreeNvramBytes,
-                onInstallLpa: effectiveOnInstallLpa,
-              ),
-            ),
-          ),
-          _hubCard(
-            context,
-            tokens: tokens,
-            icon: Icons.wifi_calling_3_rounded,
-            accent: tokens.secondary,
-            title: '独立 Wi-Fi 通话控制台',
-            subtitle: '本机 OMAPI / USB CCID / 蓝牙读卡器拉起 VoWiFi、3GPP USSD、短信验证码与单卡配置隔离',
-            onTap: () {
-              if (effectiveOnOpenVoWifi != null) {
-                effectiveOnOpenVoWifi();
-              } else {
-                _pushAndRefresh(const VoWifiConsolePage());
-              }
-            },
-          ),
-          _hubCard(
-            context,
-            tokens: tokens,
-            icon: Icons.palette_outlined,
-            accent: tokens.primary,
-            title: '主题皮肤与显示精修',
-            subtitle: '即时热切换战术矩阵、瑞士便当盒、空间极光玻璃、环球黑金护照与高密度卡片布局',
-            badge: AppSettings().themePreset.codeLabel,
-            onTap: () => _pushAndRefresh(const DisplaySettingsPage()),
-          ),
-          _hubCard(
-            context,
-            tokens: tokens,
-            icon: Icons.terminal_rounded,
-            accent: tokens.textSecondary,
-            title: '硬件诊断与缓存维护',
-            subtitle: '查看 OMAPI / Telephony 排查报告、清理本地日志缓存、管理读卡器与安全脱敏选项',
-            onTap: () => _pushAndRefresh(const AppLogsPage()),
-          ),
-        ],
+              if (!isTwoCol)
+                ...cards
+              else
+                for (var i = 0; i < cards.length; i += 2)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: cards[i]),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: (i + 1 < cards.length)
+                            ? cards[i + 1]
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -330,13 +369,12 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
     PilotThemeTokens tokens,
     int? freeNvramBytes,
   ) {
-    final isGlass = AppSettings().enableGlassUi || tokens.isGlass;
-    final box = Container(
+    return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: isGlass ? Colors.transparent : tokens.surface,
+        color: tokens.surface,
         borderRadius: BorderRadius.circular(tokens.cardRadius),
-        border: isGlass ? null : Border.all(color: tokens.border),
+        border: Border.all(color: tokens.border),
       ),
       child: Column(
         children: [
@@ -347,7 +385,7 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
                   tokens,
                   label: '待激活囤卡',
                   value: '$_dormantCount',
-                  accent: tokens.secondary,
+                  accent: _dormantCount > 0 ? tokens.info : tokens.textPrimary,
                 ),
               ),
               Container(width: 1, height: 34, color: tokens.border),
@@ -358,7 +396,7 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
                   value: '$_urgentKeepAliveCount',
                   accent: _urgentKeepAliveCount > 0
                       ? tokens.danger
-                      : tokens.primary,
+                      : tokens.success,
                 ),
               ),
               Container(width: 1, height: 34, color: tokens.border),
@@ -367,14 +405,16 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
                   tokens,
                   label: '已绑重要服务',
                   value: '$_bindingCount',
-                  accent: tokens.warning,
+                  accent: _bindingCount > 0
+                      ? tokens.primary
+                      : tokens.textPrimary,
                 ),
               ),
             ],
           ),
           if (freeNvramBytes != null) ...[
             const SizedBox(height: 12),
-            Divider(height: 1, color: tokens.border),
+            Divider(height: 1, color: tokens.borderSubtle),
             const SizedBox(height: 10),
             Row(
               children: [
@@ -387,17 +427,14 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
                   ),
                 ),
                 const Spacer(),
-                NvramSegmentedBar(
-                  freeBytes: freeNvramBytes,
-                  compact: true,
-                ),
+                NvramSegmentedBar(freeBytes: freeNvramBytes, compact: true),
                 const SizedBox(width: 8),
                 Text(
                   SizeFormatter.format(freeNvramBytes),
                   style: tokens.tabularStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
-                    color: tokens.primary,
+                    color: tokens.textPrimary,
                   ),
                 ),
               ],
@@ -406,7 +443,6 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
         ],
       ),
     );
-    return isGlass ? GlassSurface(radius: tokens.cardRadius, child: box) : box;
   }
 
   Widget _statCell(
@@ -449,109 +485,93 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
     bool badgeError = false,
     required VoidCallback onTap,
   }) {
-    final isGlass = AppSettings().enableGlassUi || tokens.isGlass;
-    final badgeColor = badgeError ? tokens.danger : accent;
-
-    final inner = Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(tokens.cardRadius),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-          child: Row(
-            children: [
-              PilotIconBox(
-                icon: icon,
-                tone: accent,
-                size: 40,
-                iconSize: 19,
-              ),
-              const SizedBox(width: 13),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: -0.15,
-                              color: tokens.textPrimary,
-                            ),
-                          ),
-                        ),
-                        if (badge != null) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: badgeColor.withValues(alpha: 0.11),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                color: badgeColor.withValues(alpha: 0.28),
-                              ),
-                            ),
-                            child: Text(
-                              badge,
-                              style: tokens.tabularStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700,
-                                color: badgeColor,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.38,
-                        color: tokens.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 6),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 19,
-                color: tokens.textSecondary.withValues(alpha: 0.65),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-
-    if (isGlass) {
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: GlassSurface(radius: tokens.cardRadius, child: inner),
-      );
-    }
+    final badgeColor = badgeError ? tokens.danger : tokens.textSecondary;
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
         color: tokens.surface,
         borderRadius: BorderRadius.circular(tokens.cardRadius),
         border: Border.all(color: tokens.border),
       ),
-      child: inner,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(tokens.cardRadius),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            child: Row(
+              children: [
+                PilotIconBox(icon: icon, tone: accent, size: 40, iconSize: 19),
+                const SizedBox(width: 13),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.15,
+                                color: tokens.textPrimary,
+                              ),
+                            ),
+                          ),
+                          if (badge != null) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: badgeError
+                                  ? tokens.semanticPillDecoration(
+                                      badgeColor,
+                                      radius: 6,
+                                    )
+                                  : tokens.neutralPillDecoration(radius: 6),
+                              child: Text(
+                                badge,
+                                style: tokens.tabularStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: badgeColor,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        subtitle,
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.38,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: tokens.textTertiary,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

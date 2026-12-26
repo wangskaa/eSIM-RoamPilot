@@ -79,6 +79,7 @@ func (s *Service) RefreshRegistration(ctx context.Context) (int, error) {
 				s.registered = true
 			}
 			s.stateMu.Unlock()
+			s.notifyStateChange()
 			return expires, operationCtx.Err()
 		}
 		if response.StatusCode != sip.StatusUnauthorized && response.StatusCode != sip.StatusProxyAuthRequired {
@@ -190,6 +191,7 @@ func (s *Service) WithdrawRegistration() {
 	s.stateMu.Lock()
 	s.registered = false
 	s.stateMu.Unlock()
+	s.notifyStateChange()
 }
 
 func responseChangesSecurity(response *sip.Response, verify string) bool {

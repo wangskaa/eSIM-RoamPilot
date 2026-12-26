@@ -10,6 +10,8 @@ import 'message_store.dart';
 import 'conversations.dart';
 import 'privacy_redaction.dart';
 import '../settings/app_settings.dart';
+import '../theme/pilot_theme_tokens.dart';
+import '../widgets/common/pilot_visuals.dart';
 
 /// Reads committed messages without acquiring a reader or starting another IMS
 /// session. It remains usable after disconnecting a reader or restarting iOS.
@@ -63,11 +65,12 @@ class _VoWifiInboxPageState extends State<VoWifiInboxPage> {
 
   Widget _buildPrivacyButton(BuildContext context) {
     if (_localPrivacyOverride == null) return const VoWifiPrivacyAction();
+    final tokens = PilotThemeTokens.of(context);
     final masked = _isMasked;
     return IconButton(
       key: const ValueKey('vowifi-privacy-toggle'),
       tooltip: masked ? '显示号码与短信内容' : '开启截图打码',
-      color: masked ? const Color(0xFF0088FF) : Colors.grey,
+      color: masked ? tokens.primary : tokens.textSecondary,
       onPressed: () {
         _selection.clear();
         setState(() => _localPrivacyOverride = !masked);
@@ -164,19 +167,17 @@ class _VoWifiInboxPageState extends State<VoWifiInboxPage> {
                       ))),
         )
         .toList();
+    final tokens = PilotThemeTokens.of(context);
     if (_conversation != null) return _conversationView();
     return Scaffold(
-      backgroundColor: CupertinoColors.systemBackground.resolveFrom(context),
+      backgroundColor: tokens.background,
       appBar: AppBar(
-        backgroundColor: CupertinoColors.systemBackground.resolveFrom(context),
+        backgroundColor: tokens.surface,
         surfaceTintColor: Colors.transparent,
         actions: [
           PopupMenuButton<String>(
             tooltip: voWifiL10n(context).voWifiFilterMessages,
-            icon: const Icon(
-              CupertinoIcons.line_horizontal_3_decrease,
-              size: 27,
-            ),
+            icon: const Icon(Icons.tune_rounded, size: 22),
             initialValue: _direction,
             onSelected: (value) {
               if (value == _direction) return;
@@ -337,16 +338,11 @@ class _VoWifiInboxPageState extends State<VoWifiInboxPage> {
                       remove: _store.deleteRecords,
                       child: ListTile(
                         contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                        leading: CircleAvatar(
-                          radius: 24,
-                          backgroundColor: theme.colorScheme.primary.withValues(
-                            alpha: 0.15,
-                          ),
-                          child: Icon(
-                            CupertinoIcons.person_fill,
-                            color: theme.colorScheme.primary,
-                            size: 30,
-                          ),
+                        leading: PilotIconBox(
+                          icon: Icons.mark_chat_unread_outlined,
+                          tone: tokens.primary,
+                          size: 40,
+                          iconSize: 19,
                         ),
                         title: Row(
                           children: [
@@ -355,17 +351,19 @@ class _VoWifiInboxPageState extends State<VoWifiInboxPage> {
                                 _phone(group.peer),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w600,
+                                style: tokens.tabularStyle(
+                                  fontSize: 15,
+                                  weight: FontWeight.w700,
+                                  color: tokens.textPrimary,
                                 ),
                               ),
                             ),
                             const SizedBox(width: 8),
                             Text(
                               _conversationDate(latest['at'] as String? ?? ''),
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
+                              style: tokens.tabularStyle(
+                                fontSize: 11.5,
+                                color: tokens.textTertiary,
                               ),
                             ),
                           ],
@@ -380,17 +378,25 @@ class _VoWifiInboxPageState extends State<VoWifiInboxPage> {
                               ),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: tokens.textSecondary,
+                              ),
                             ),
                             if (widget.lineKey == null)
                               Text(
                                 'SIM ····${_lineSuffix(suffix)}',
-                                style: theme.textTheme.bodySmall,
+                                style: tokens.tabularStyle(
+                                  fontSize: 11.5,
+                                  color: tokens.textTertiary,
+                                ),
                               ),
                           ],
                         ),
-                        trailing: const Icon(
-                          CupertinoIcons.chevron_forward,
-                          size: 16,
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          size: 18,
+                          color: tokens.textTertiary,
                         ),
                         onTap: () {
                           _selection.clear();
@@ -424,6 +430,7 @@ class _VoWifiInboxPageState extends State<VoWifiInboxPage> {
   }
 
   Widget _conversationView() {
+    final tokens = PilotThemeTokens.of(context);
     final key = _conversation!;
     final rows =
         _messages
@@ -439,12 +446,11 @@ class _VoWifiInboxPageState extends State<VoWifiInboxPage> {
         if (!didPop) setState(() => _conversation = null);
       },
       child: Scaffold(
-        backgroundColor: CupertinoColors.systemGroupedBackground.resolveFrom(
-          context,
-        ),
+        backgroundColor: tokens.background,
         appBar: AppBar(
+          backgroundColor: tokens.surface,
           leading: IconButton(
-            icon: const Icon(CupertinoIcons.back),
+            icon: const Icon(Icons.arrow_back_rounded),
             tooltip: voWifiL10n(context).voWifiConversations,
             onPressed: () => setState(() => _conversation = null),
           ),
@@ -452,6 +458,11 @@ class _VoWifiInboxPageState extends State<VoWifiInboxPage> {
             _phone(key.$2),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
+            style: tokens.tabularStyle(
+              fontSize: 16,
+              weight: FontWeight.w800,
+              color: tokens.textPrimary,
+            ),
           ),
           actions: [_buildPrivacyButton(context)],
         ),
@@ -482,7 +493,7 @@ class _VoWifiInboxPageState extends State<VoWifiInboxPage> {
                   child: SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
-                      icon: const Icon(CupertinoIcons.square_pencil),
+                      icon: const Icon(Icons.reply_rounded),
                       label: Text(voWifiL10n(context).voWifiReply),
                       onPressed: () => widget.onReply!(key.$1, key.$2),
                     ),
@@ -496,7 +507,8 @@ class _VoWifiInboxPageState extends State<VoWifiInboxPage> {
   }
 
   Widget _messageTile(Map<String, Object?> message) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
+    final outgoing = message['direction'] == 'outgoing';
     final date = DateTime.tryParse(message['at'] as String? ?? '')?.toLocal();
     final time = date == null
         ? ''
@@ -511,42 +523,58 @@ class _VoWifiInboxPageState extends State<VoWifiInboxPage> {
     };
     final line = message['line_key'] as String? ?? '';
     final suffix = line.length > 4 ? line.substring(line.length - 4) : line;
+    final rawContent = message['content'] as String? ?? '';
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: Card(
-        color: message['direction'] == 'outgoing'
-            ? CupertinoColors.systemGreen
-                  .resolveFrom(context)
-                  .withValues(alpha: .16)
-            : CupertinoColors.secondarySystemGroupedBackground.resolveFrom(
-                context,
-              ),
-        margin: EdgeInsets.zero,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SelectableText(
-                _phone(message['peer'] as String? ?? ''),
-                style: theme.textTheme.titleMedium,
-              ),
-              const SizedBox(height: 8),
-              SelectableText(
-                _privateText(
-                  message['content'] as String? ?? '',
-                  voWifiL10n(context).voWifiMessageHidden,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text('$state · $time', style: theme.textTheme.bodySmall),
-              if (widget.lineKey == null && suffix.isNotEmpty)
-                Text(
-                  'SIM ····${_lineSuffix(suffix)}',
-                  style: theme.textTheme.labelSmall,
-                ),
-            ],
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: outgoing ? tokens.surfaceActive : tokens.surface,
+          borderRadius: BorderRadius.circular(tokens.cardRadius),
+          border: Border.all(
+            color: outgoing ? tokens.borderActive : tokens.border,
           ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SelectableText(
+              _phone(message['peer'] as String? ?? ''),
+              style: tokens.tabularStyle(
+                fontSize: 14,
+                weight: FontWeight.w700,
+                color: tokens.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            SelectableText(
+              _privateText(
+                rawContent,
+                voWifiL10n(context).voWifiMessageHidden,
+              ),
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.45,
+                color: tokens.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '$state · $time',
+              style: tokens.tabularStyle(
+                fontSize: 11.5,
+                color: tokens.textSecondary,
+              ),
+            ),
+            if (widget.lineKey == null && suffix.isNotEmpty)
+              Text(
+                'SIM ····${_lineSuffix(suffix)}',
+                style: tokens.tabularStyle(
+                  fontSize: 11,
+                  color: tokens.textTertiary,
+                ),
+              ),
+          ],
         ),
       ),
     );

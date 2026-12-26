@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'plugin_base.dart';
 import '../models/euicc_profile.dart';
-import '../theme/app_theme.dart';
+import '../theme/pilot_theme_tokens.dart';
 
 class EsimCcPlugin extends ProfilePlugin {
   @override
@@ -25,24 +25,37 @@ class EsimCcPlugin extends ProfilePlugin {
   @override
   Widget? buildProfileCardExtra(BuildContext context, EuiccProfile profile) {
     if (!isMatch(profile)) return null;
+    final tokens = PilotThemeTokens.of(context);
 
     return Padding(
       padding: const EdgeInsets.only(top: 4.0),
-      child: InkWell(
-        onTap: () => _launchUrl('https://www.esim.cc/card-bonus'),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: AppTheme.badgeDecoration(context, Colors.orange),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.card_giftcard, size: 14, color: Colors.orange),
-              const SizedBox(width: 4),
-              Text(
-                AppLocalizations.of(context)!.pluginEsimCcRewards,
-                style: AppTheme.badgeTextStyle(context, Colors.orange),
-              ),
-            ],
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(6),
+          onTap: () => _launchUrl('https://www.esim.cc/card-bonus'),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: tokens.semanticPillDecoration(tokens.warning, radius: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.card_giftcard_rounded,
+                  size: 13,
+                  color: tokens.warning,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  AppLocalizations.of(context)!.pluginEsimCcRewards,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.warning,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

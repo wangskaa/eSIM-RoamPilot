@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../../settings/app_settings.dart';
-import '../../theme/app_theme.dart';
-import '../../widgets/styled_header_scaffold.dart';
-import '../../l10n/app_localizations.dart';
+
 import '../../adapter/remote/remocard_adapter.dart';
+import '../../l10n/app_localizations.dart';
+import '../../settings/app_settings.dart';
+import '../../theme/pilot_theme_tokens.dart';
 import '../../widgets/common/loading_spinner.dart';
+import '../../widgets/common/pilot_visuals.dart';
+import '../../widgets/styled_header_scaffold.dart';
 
 class RemoteSettingsPage extends StatefulWidget {
   const RemoteSettingsPage({super.key});
@@ -17,7 +19,7 @@ class RemoteSettingsPage extends StatefulWidget {
 
 class _RemoteSettingsPageState extends State<RemoteSettingsPage> {
   final _hostController = TextEditingController();
-  final _portController = TextEditingController(text: "33777");
+  final _portController = TextEditingController(text: '33777');
   final _passwordController = TextEditingController();
   final _globalPasswordController = TextEditingController();
   bool _useHttps = false;
@@ -39,6 +41,9 @@ class _RemoteSettingsPageState extends State<RemoteSettingsPage> {
     super.dispose();
   }
 
+  bool _isZh(BuildContext context) =>
+      Localizations.localeOf(context).languageCode.startsWith('zh');
+
   Future<void> _connectAndAdd() async {
     final host = _hostController.text.trim();
     final port = _portController.text.trim();
@@ -50,63 +55,57 @@ class _RemoteSettingsPageState extends State<RemoteSettingsPage> {
     });
 
     try {
-      // Construct URL
-      String scheme = _useHttps ? "https" : "http";
+      String scheme = _useHttps ? 'https' : 'http';
       String cleanHost = host;
 
-      // Handle if user pasted full URL
-      if (host.startsWith("http://")) {
+      if (host.startsWith('http://')) {
         cleanHost = host.substring(7);
-        scheme = "http";
-      } else if (host.startsWith("https://")) {
+        scheme = 'http';
+      } else if (host.startsWith('https://')) {
         cleanHost = host.substring(8);
-        scheme = "https";
+        scheme = 'https';
       }
 
-      if (cleanHost.contains(":")) {
-        cleanHost = cleanHost.split(":")[0];
+      if (cleanHost.contains(':')) {
+        cleanHost = cleanHost.split(':')[0];
       }
 
       var uri = Uri(scheme: scheme, host: cleanHost, port: int.tryParse(port));
       if (_passwordController.text.isNotEmpty) {
-        uri = uri.replace(userInfo: ":${_passwordController.text}");
+        uri = uri.replace(userInfo: ':${_passwordController.text}');
       }
 
       var finalUrl = uri.toString();
-      if (finalUrl.endsWith("/")) {
+      if (finalUrl.endsWith('/')) {
         finalUrl = finalUrl.substring(0, finalUrl.length - 1);
       }
 
-      // Verify connection
       await RemoCardAdapter(finalUrl).listReaders();
-
-      // Save
       await AppSettings().addRemoCardUrl(finalUrl);
 
       _hostController.clear();
       _passwordController.clear();
-      // Keep port 33777 as it's common default
 
       if (mounted) {
+        final tokens = PilotThemeTokens.of(context);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               AppLocalizations.of(context)!.serverAddedSuccessfully,
             ),
-            backgroundColor: Colors.green,
+            backgroundColor: tokens.success,
           ),
         );
       }
     } catch (e) {
       if (mounted) {
+        final l10n = AppLocalizations.of(context)!;
         setState(() {
           _connectionError =
-              "${AppLocalizations.of(context)!.connectionFailed}: ${e.toString().split('\n').first}";
-          if (e.toString().contains("Invalid session") ||
-              e.toString().contains("401")) {
-            _connectionError = AppLocalizations.of(
-              context,
-            )!.authFailedCheckPassword;
+              '${l10n.connectionFailed}: ${e.toString().split('\n').first}';
+          if (e.toString().contains('Invalid session') ||
+              e.toString().contains('401')) {
+            _connectionError = l10n.authFailedCheckPassword;
           }
         });
       }
@@ -119,10 +118,44 @@ class _RemoteSettingsPageState extends State<RemoteSettingsPage> {
     }
   }
 
+  InputDecoration _inputDecoration(
+    PilotThemeTokens tokens, {
+    String? hintText,
+    IconData? prefixIcon,
+  }) {
+    return InputDecoration(
+      hintText: hintText,
+      hintStyle: TextStyle(fontSize: 13, color: tokens.textTertiary),
+      prefixIcon: prefixIcon == null
+          ? null
+          : Icon(prefixIcon, size: 17, color: tokens.textSecondary),
+      prefixIconConstraints: const BoxConstraints(minWidth: 38, minHeight: 44),
+      filled: true,
+      fillColor: tokens.cockpitSurface,
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(tokens.smallRadius),
+        borderSide: BorderSide(color: tokens.border),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(tokens.smallRadius),
+        borderSide: BorderSide(color: tokens.borderActive, width: 1.4),
+      ),
+      disabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(tokens.smallRadius),
+        borderSide: BorderSide(color: tokens.borderSubtle),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final settings = AppSettings();
+    final l10n = AppLocalizations.of(context)!;
+    final isZh = _isZh(context);
+    final bottomPad = MediaQuery.paddingOf(context).bottom + 28;
 
     return ListenableBuilder(
       listenable: settings,
@@ -130,428 +163,323 @@ class _RemoteSettingsPageState extends State<RemoteSettingsPage> {
         final urls = settings.remoCardUrls;
 
         return StyledHeaderScaffold(
-          title: AppLocalizations.of(context)!.remoteReaders,
-          subtitle: AppLocalizations.of(context)!.remoteReadersSubtitle,
+          title: l10n.remoteReaders,
+          subtitle: l10n.remoteReadersSubtitle,
           body: ListView(
-            padding: const EdgeInsets.all(20),
+            padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPad),
             children: [
-              // Add New URL Section
+              // Add New Server Card
               Container(
-                padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.surface,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: AppTheme.surfaceSubtle(context)),
+                  color: tokens.surface,
+                  borderRadius: BorderRadius.circular(tokens.cardRadius),
+                  border: Border.all(color: tokens.border),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      AppLocalizations.of(context)!.addNewServer,
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: theme.colorScheme.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    // Auto-load Toggle
-                    SwitchListTile(
-                      title: Text(
-                        AppLocalizations.of(context)!.autoLoadRemotes,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: theme.colorScheme.onSurface,
-                        ),
-                      ),
-                      subtitle: Text(
-                        AppLocalizations.of(context)!.autoLoadRemotesSubtitle,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AppTheme.onSurfaceSubtle(context),
-                        ),
-                      ),
-                      value: settings.autoLoadRemoteDevices,
-                      onChanged: (val) =>
-                          settings.setAutoLoadRemoteDevices(val),
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                    const Divider(),
-
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // HTTPS Toggle (Compact)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: InkWell(
-                            onTap: () => setState(() => _useHttps = !_useHttps),
-                            borderRadius: BorderRadius.circular(8),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 8,
-                              ),
-                              decoration: BoxDecoration(
-                                color: _useHttps
-                                    ? Colors.green.withValues(alpha: 0.1)
-                                    : theme.colorScheme.surfaceContainerHighest
-                                          .withValues(alpha: 0.3),
-                                borderRadius: BorderRadius.circular(12),
-                                border: _useHttps
-                                    ? Border.all(
-                                        color: Colors.green.withValues(
-                                          alpha: 0.5,
-                                        ),
-                                      )
-                                    : null,
-                              ),
-                              child: Column(
-                                children: [
-                                  Icon(
-                                    _useHttps
-                                        ? Icons.lock_rounded
-                                        : Icons.lock_open_rounded,
-                                    size: 18,
-                                    color: _useHttps
-                                        ? Colors.green
-                                        : theme.colorScheme.onSurface
-                                              .withValues(alpha: 0.6),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                      child: Row(
+                        children: [
+                          PilotIconBox(
+                            icon: Icons.dns_rounded,
+                            tone: tokens.primary,
+                            size: 38,
+                            iconSize: 19,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  l10n.addNewServer,
+                                  style: TextStyle(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: tokens.textPrimary,
+                                    letterSpacing: -0.2,
                                   ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    "HTTPS",
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                      color: _useHttps
-                                          ? Colors.green
-                                          : theme.colorScheme.onSurface
-                                                .withValues(alpha: 0.6),
-                                    ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  isZh
+                                      ? '接入局域网或公网 RemoCard 远端智能卡读卡服务'
+                                      : 'Connect a LAN or public RemoCard smart-card endpoint',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: tokens.textSecondary,
                                   ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
                           ),
+                        ],
+                      ),
+                    ),
+                    Divider(height: 1, color: tokens.borderSubtle),
+                    Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        onTap: () => settings.setAutoLoadRemoteDevices(
+                          !settings.autoLoadRemoteDevices,
                         ),
-                        const SizedBox(width: 12),
-
-                        Expanded(
-                          child: Column(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
+                          child: Row(
                             children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    flex: 2,
-                                    child: TextField(
-                                      controller: _hostController,
-                                      enabled: !_isConnecting,
-                                      decoration: InputDecoration(
-                                        labelText: AppLocalizations.of(
-                                          context,
-                                        )!.hostIpLabel,
-                                        hintText: '192.168.1.10',
-                                        filled: true,
-                                        fillColor: theme
-                                            .colorScheme
-                                            .surfaceContainerHighest
-                                            .withValues(alpha: 0.3),
-                                        border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
-                                          borderSide: BorderSide.none,
-                                        ),
-                                        contentPadding:
-                                            const EdgeInsets.symmetric(
-                                              horizontal: 12,
-                                              vertical: 14,
-                                            ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      l10n.autoLoadRemotes,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: tokens.textPrimary,
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    flex: 1,
-                                    child: TextField(
-                                      controller: _portController,
-                                      enabled: !_isConnecting,
-                                      keyboardType: TextInputType.number,
-                                      decoration: InputDecoration(
-                                        labelText: AppLocalizations.of(
-                                          context,
-                                        )!.portLabel,
-                                        filled: true,
-                                        fillColor: theme
-                                            .colorScheme
-                                            .surfaceContainerHighest
-                                            .withValues(alpha: 0.3),
-                                        border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
-                                          borderSide: BorderSide.none,
-                                        ),
-                                        contentPadding:
-                                            const EdgeInsets.symmetric(
-                                              horizontal: 12,
-                                              vertical: 14,
-                                            ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      l10n.autoLoadRemotesSubtitle,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: tokens.textSecondary,
                                       ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                              const SizedBox(height: 8),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: TextField(
-                                      controller: _passwordController,
-                                      enabled: !_isConnecting,
-                                      obscureText: true,
-                                      decoration: InputDecoration(
-                                        labelText: AppLocalizations.of(
-                                          context,
-                                        )!.passwordOptionalLabel,
-                                        filled: true,
-                                        fillColor: theme
-                                            .colorScheme
-                                            .surfaceContainerHighest
-                                            .withValues(alpha: 0.3),
-                                        border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
-                                          borderSide: BorderSide.none,
-                                        ),
-                                        prefixIcon: const Icon(
-                                          Icons.password_rounded,
-                                          size: 18,
-                                        ),
-                                        contentPadding:
-                                            const EdgeInsets.symmetric(
-                                              horizontal: 12,
-                                              vertical: 14,
-                                            ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  if (_isConnecting)
-                                    SizedBox(
-                                      width: 48,
-                                      height: 48,
-                                      child: Center(child: LoadingSpinner()),
-                                    )
-                                  else
-                                    IconButton.filled(
-                                      onPressed: _connectAndAdd,
-                                      icon: const Icon(Icons.add),
-                                      style: IconButton.styleFrom(
-                                        padding: const EdgeInsets.all(12),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                ],
+                              const SizedBox(width: 8),
+                              PilotSwitch(
+                                value: settings.autoLoadRemoteDevices,
+                                onChanged: settings.setAutoLoadRemoteDevices,
                               ),
                             ],
                           ),
                         ),
-                      ],
+                      ),
                     ),
-
-                    if (_connectionError != null) ...[
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.error.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.error_outline,
-                              size: 20,
-                              color: theme.colorScheme.error,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                _connectionError!,
-                                style: TextStyle(
-                                  color: theme.colorScheme.error,
-                                  fontSize: 13,
+                    Divider(height: 1, color: tokens.borderSubtle),
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          PilotSegmentedBar(
+                            compact: true,
+                            selectedIndex: _useHttps ? 1 : 0,
+                            onChanged: (idx) =>
+                                setState(() => _useHttps = idx == 1),
+                            items: [
+                              PilotSegmentItem(
+                                label: isZh ? 'HTTP 局域网' : 'HTTP',
+                                icon: Icons.lock_open_rounded,
+                              ),
+                              PilotSegmentItem(
+                                label: isZh ? 'HTTPS 加密传输' : 'HTTPS TLS',
+                                icon: Icons.lock_rounded,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          // 70% : 30% Business-Proportional Host : Port Grid
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                flex: 70,
+                                child: PilotLabeledField(
+                                  label: l10n.hostIpLabel,
+                                  child: SizedBox(
+                                    height: 44,
+                                    child: TextField(
+                                      controller: _hostController,
+                                      enabled: !_isConnecting,
+                                      style: tokens.monoStyle(fontSize: 13),
+                                      decoration: _inputDecoration(
+                                        tokens,
+                                        hintText: '192.168.1.10',
+                                        prefixIcon: Icons.lan_outlined,
+                                      ),
+                                    ),
+                                  ),
                                 ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                flex: 30,
+                                child: PilotLabeledField(
+                                  label: l10n.portLabel,
+                                  child: SizedBox(
+                                    height: 44,
+                                    child: TextField(
+                                      controller: _portController,
+                                      enabled: !_isConnecting,
+                                      keyboardType: TextInputType.number,
+                                      style: tokens.tabularStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                      decoration: _inputDecoration(
+                                        tokens,
+                                        hintText: '33777',
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Expanded(
+                                child: PilotLabeledField(
+                                  label: l10n.passwordOptionalLabel,
+                                  child: SizedBox(
+                                    height: 44,
+                                    child: TextField(
+                                      controller: _passwordController,
+                                      enabled: !_isConnecting,
+                                      obscureText: true,
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        color: tokens.textPrimary,
+                                      ),
+                                      decoration: _inputDecoration(
+                                        tokens,
+                                        hintText: isZh
+                                            ? '留空则使用全局默认密码'
+                                            : 'Optional server password',
+                                        prefixIcon: Icons.password_rounded,
+                                      ),
+                                      onSubmitted: (_) => _connectAndAdd(),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              SizedBox(
+                                height: 44,
+                                child: FilledButton.icon(
+                                  onPressed: _isConnecting
+                                      ? null
+                                      : _connectAndAdd,
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: tokens.primarySolid,
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(
+                                        tokens.smallRadius,
+                                      ),
+                                    ),
+                                  ),
+                                  icon: _isConnecting
+                                      ? const LoadingSpinner(
+                                          size: 16,
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        )
+                                      : const Icon(Icons.add_rounded, size: 18),
+                                  label: Text(
+                                    isZh ? '验证并添加' : 'Connect',
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (_connectionError != null) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: tokens.semanticPillDecoration(
+                                tokens.danger,
+                                radius: tokens.smallRadius,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.error_outline_rounded,
+                                    size: 18,
+                                    color: tokens.danger,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      _connectionError!,
+                                      style: TextStyle(
+                                        color: tokens.danger,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ],
-                        ),
+                        ],
                       ),
-                    ],
+                    ),
                   ],
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
 
-              // Default Configuration Section
+              // Default Password Card
               Container(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.surface,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: AppTheme.surfaceSubtle(context)),
+                  color: tokens.surface,
+                  borderRadius: BorderRadius.circular(tokens.cardRadius),
+                  border: Border.all(color: tokens.border),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      "Default Password",
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: theme.colorScheme.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      "Used when no password is specified in the URL.",
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppTheme.onSurfaceSubtle(context),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
                     Row(
                       children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _globalPasswordController,
-                            obscureText: true,
-                            decoration: InputDecoration(
-                              labelText: AppLocalizations.of(
-                                context,
-                              )!.passwordOptionalLabel,
-                              filled: true,
-                              fillColor: theme
-                                  .colorScheme
-                                  .surfaceContainerHighest
-                                  .withValues(alpha: 0.3),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
-                                borderSide: BorderSide.none,
-                              ),
-                              prefixIcon: const Icon(
-                                Icons.vpn_key_rounded,
-                                size: 18,
-                              ),
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 14,
-                              ),
-                            ),
-                          ),
+                        PilotIconBox(
+                          icon: Icons.vpn_key_rounded,
+                          tone: tokens.secondary,
+                          size: 36,
+                          iconSize: 18,
                         ),
                         const SizedBox(width: 12),
-                        IconButton.filledTonal(
-                          onPressed: () {
-                            final val = _globalPasswordController.text.isEmpty
-                                ? null
-                                : _globalPasswordController.text;
-                            AppSettings().setRemoCardPassword(val);
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text("Default password saved"),
-                                backgroundColor: Colors.green,
-                              ),
-                            );
-                            FocusScope.of(context).unfocus();
-                          },
-                          icon: const Icon(Icons.save_rounded),
-                          tooltip: "Save",
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 24),
-
-              if (urls.isNotEmpty) ...[
-                Text(
-                  AppLocalizations.of(context)!.configuredServers,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.onSurfaceSubtle(context),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                ...urls.map((url) => _buildUrlCard(context, url)),
-                const SizedBox(height: 24),
-              ],
-
-              // Download RemoCard Section
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      theme.colorScheme.primary.withValues(alpha: 0.1),
-                      theme.colorScheme.secondary.withValues(alpha: 0.05),
-                    ],
-                  ),
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(
-                    color: theme.colorScheme.primary.withValues(alpha: 0.2),
-                  ),
-                ),
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.primary.withValues(
-                              alpha: 0.1,
-                            ),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            Icons.android_rounded,
-                            color: theme.colorScheme.primary,
-                            size: 24,
-                          ),
-                        ),
-                        const SizedBox(width: 16),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                AppLocalizations.of(context)!.downloadRemoCard,
+                                isZh ? '全局默认密码' : 'Default Password',
                                 style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                  color: theme.colorScheme.onSurface,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: tokens.textPrimary,
                                 ),
                               ),
+                              const SizedBox(height: 2),
                               Text(
-                                AppLocalizations.of(
-                                  context,
-                                )!.remoCardAndroidApp,
+                                isZh
+                                    ? '当远端节点 URL 未单独携带凭据时自动启用该默认密码'
+                                    : 'Used when no password is specified in the URL.',
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: AppTheme.onSurfaceSubtle(context),
+                                  color: tokens.textSecondary,
                                 ),
                               ),
                             ],
@@ -559,23 +487,148 @@ class _RemoteSettingsPageState extends State<RemoteSettingsPage> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        onPressed: () => launchUrl(
-                          Uri.parse(
-                            'https://github.com/iebb/remocard/releases',
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SizedBox(
+                            height: 44,
+                            child: TextField(
+                              controller: _globalPasswordController,
+                              obscureText: true,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                color: tokens.textPrimary,
+                              ),
+                              decoration: _inputDecoration(
+                                tokens,
+                                hintText: l10n.passwordOptionalLabel,
+                                prefixIcon: Icons.key_rounded,
+                              ),
+                            ),
                           ),
                         ),
-                        icon: const Icon(Icons.download_rounded),
-                        label: Text(
-                          AppLocalizations.of(context)!.getRemoCardGitHub,
+                        const SizedBox(width: 10),
+                        SizedBox(
+                          height: 44,
+                          child: FilledButton.tonalIcon(
+                            onPressed: () {
+                              final val = _globalPasswordController.text.isEmpty
+                                  ? null
+                                  : _globalPasswordController.text;
+                              AppSettings().setRemoCardPassword(val);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    isZh ? '默认连接密码已保存' : 'Default password saved',
+                                  ),
+                                  backgroundColor: tokens.success,
+                                ),
+                              );
+                              FocusScope.of(context).unfocus();
+                            },
+                            icon: const Icon(Icons.save_rounded, size: 17),
+                            label: Text(
+                              isZh ? '保存' : 'Save',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+
+              if (urls.isNotEmpty) ...[
+                const SizedBox(height: 20),
+                Padding(
+                  padding: const EdgeInsets.only(left: 6, bottom: 8),
+                  child: Text(
+                    l10n.configuredServers.toUpperCase(),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: tokens.textSecondary,
+                      letterSpacing: 1.0,
+                    ),
+                  ),
+                ),
+                for (final url in urls) _buildUrlCard(context, tokens, url),
+              ],
+
+              const SizedBox(height: 20),
+
+              // Download RemoCard Hero Pod
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  gradient: tokens.heroCardGradient,
+                  borderRadius: BorderRadius.circular(tokens.cardRadius),
+                  border: Border.all(color: tokens.border),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        PilotIconBox(
+                          icon: Icons.android_rounded,
+                          tone: tokens.primary,
+                          size: 40,
+                          iconSize: 21,
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                l10n.downloadRemoCard,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: tokens.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                l10n.remoCardAndroidApp,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: tokens.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 45,
+                      child: FilledButton.icon(
+                        onPressed: () => launchUrl(
+                          Uri.parse('https://github.com/iebb/remocard/releases'),
                         ),
                         style: FilledButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          backgroundColor: tokens.primarySolid,
+                          foregroundColor: Colors.white,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
+                            borderRadius: BorderRadius.circular(
+                              tokens.smallRadius + 1,
+                            ),
+                          ),
+                        ),
+                        icon: const Icon(Icons.download_rounded, size: 18),
+                        label: Text(
+                          l10n.getRemoCardGitHub,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
@@ -583,32 +636,48 @@ class _RemoteSettingsPageState extends State<RemoteSettingsPage> {
                   ],
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 16),
 
+              // Usage Instructions Card
               Container(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.surface,
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: AppTheme.surfaceSubtle(context)),
+                  color: tokens.cockpitSurface,
+                  borderRadius: BorderRadius.circular(tokens.cardRadius),
+                  border: Border.all(color: tokens.border),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      AppLocalizations.of(context)!.instructions,
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: theme.colorScheme.primary,
-                      ),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.info_outline_rounded,
+                          size: 17,
+                          color: tokens.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          l10n.instructions,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 10),
                     Text(
-                      '${AppLocalizations.of(context)!.instruction1}\n'
-                      '${AppLocalizations.of(context)!.instruction2}\n'
-                      '${AppLocalizations.of(context)!.instruction3}\n'
-                      '${AppLocalizations.of(context)!.instruction4}',
-                      style: const TextStyle(fontSize: 13, height: 1.5),
+                      '${l10n.instruction1}\n'
+                      '${l10n.instruction2}\n'
+                      '${l10n.instruction3}\n'
+                      '${l10n.instruction4}',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.55,
+                        color: tokens.textSecondary,
+                      ),
                     ),
                   ],
                 ),
@@ -620,79 +689,95 @@ class _RemoteSettingsPageState extends State<RemoteSettingsPage> {
     );
   }
 
-  Widget _buildUrlCard(BuildContext context, String url) {
-    final theme = Theme.of(context);
+  Widget _buildUrlCard(
+    BuildContext context,
+    PilotThemeTokens tokens,
+    String url,
+  ) {
+    final l10n = AppLocalizations.of(context)!;
+    final isHttps = url.startsWith('https');
+    final tone = isHttps ? tokens.success : tokens.info;
+
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.surfaceSubtle(context)),
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.mediumRadius),
+        border: Border.all(color: tokens.border),
       ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: (url.startsWith('https') ? Colors.green : Colors.blue)
-                  .withValues(alpha: 0.1),
-              shape: BoxShape.circle,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Row(
+          children: [
+            PilotIconBox(
+              icon: isHttps ? Icons.lock_rounded : Icons.cloud_outlined,
+              tone: tone,
+              size: 36,
+              iconSize: 18,
             ),
-            child: Icon(
-              url.startsWith('https')
-                  ? Icons.lock_outline
-                  : Icons.cloud_outlined,
-              color: url.startsWith('https') ? Colors.green : Colors.blue,
-              size: 20,
-            ),
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  url,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w500,
-                    fontSize: 13,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    url,
+                    style: tokens.monoStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: tokens.textPrimary,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  url.startsWith('https')
-                      ? AppLocalizations.of(context)!.secureHttps
-                      : AppLocalizations.of(context)!.insecureHttp,
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: AppTheme.onSurfaceVerySubtle(context),
+                  const SizedBox(height: 3),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 1.5,
+                    ),
+                    decoration: tokens.semanticPillDecoration(tone, radius: 5),
+                    child: Text(
+                      isHttps ? l10n.secureHttps : l10n.insecureHttp,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: tone,
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          IconButton(
-            icon: Icon(
-              Icons.copy_rounded,
-              color: AppTheme.onSurfaceSubtle(context),
-              size: 18,
+            IconButton(
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              icon: Icon(
+                Icons.copy_rounded,
+                color: tokens.textSecondary,
+                size: 18,
+              ),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: url));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(l10n.urlCopied),
+                    duration: const Duration(seconds: 1),
+                  ),
+                );
+              },
             ),
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: url));
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(AppLocalizations.of(context)!.urlCopied),
-                  duration: const Duration(seconds: 1),
-                ),
-              );
-            },
-          ),
-          IconButton(
-            icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
-            onPressed: () => AppSettings().removeRemoCardUrl(url),
-          ),
-        ],
+            IconButton(
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              icon: Icon(
+                Icons.delete_outline_rounded,
+                color: tokens.danger,
+                size: 19,
+              ),
+              onPressed: () => AppSettings().removeRemoCardUrl(url),
+            ),
+          ],
+        ),
       ),
     );
   }

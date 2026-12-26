@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import '../../theme/pilot_theme_tokens.dart';
 import '../../utils/mcc_mapper.dart';
 
-/// Vector 8-contact eUICC chip gold-finger emblem (1.75px stroke precision).
+/// Vector 8-contact eUICC chip gold-finger emblem (1.6px stroke precision).
 class EuiccGoldChipIcon extends StatelessWidget {
   const EuiccGoldChipIcon({
     super.key,
@@ -25,12 +25,12 @@ class EuiccGoldChipIcon extends StatelessWidget {
     final strokeColor =
         tint ??
         (active
-            ? (tokens.preset == RoamThemePreset.nomad
-                  ? const Color(0xFFF59E0B)
-                  : tokens.primary)
-            : tokens.textSecondary.withValues(alpha: 0.72));
+            ? (tokens.isDark
+                  ? const Color(0xFFFBBF24)
+                  : const Color(0xFFD97706))
+            : tokens.textTertiary);
     final fillColor = active
-        ? strokeColor.withValues(alpha: tokens.isDark ? 0.16 : 0.11)
+        ? strokeColor.withValues(alpha: tokens.isDark ? 0.16 : 0.12)
         : tokens.surfaceElevated;
 
     return ExcludeSemantics(
@@ -63,21 +63,25 @@ class _EuiccChipPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
-    final rrect = RRect.fromRectAndRadius(rect.deflate(0.9), const Radius.circular(5));
+    final rrect = RRect.fromRectAndRadius(
+      rect.deflate(0.9),
+      const Radius.circular(5),
+    );
 
-    final bgPaint = Paint()
-      ..style = PaintingStyle.fill
-      ..color = fillColor;
-    canvas.drawRRect(rrect, bgPaint);
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..style = PaintingStyle.fill
+        ..color = fillColor,
+    );
 
     final stroke = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6
+      ..strokeWidth = 1.55
       ..strokeCap = StrokeCap.round
       ..color = strokeColor;
     canvas.drawRRect(rrect, stroke);
 
-    // Central silicon die cavity + 8 contact pads (4 left + 4 right)
     final w = size.width;
     final h = size.height;
     final dieRect = RRect.fromRectAndRadius(
@@ -90,7 +94,6 @@ class _EuiccChipPainter extends CustomPainter {
     );
     canvas.drawRRect(dieRect, stroke);
 
-    // Horizontal 3 contact dividers -> 4 pads left + 4 pads right = 8 contacts
     for (final ratio in const [0.30, 0.50, 0.70]) {
       final y = h * ratio;
       canvas.drawLine(Offset(1.4, y), Offset(w * 0.34, y), stroke);
@@ -105,7 +108,8 @@ class _EuiccChipPainter extends CustomPainter {
       oldDelegate.active != active;
 }
 
-/// Geometric ISO 2-letter country / region badge (zero emoji reliance).
+/// Calm Monochrome Titanium ISO 2-letter country micro-keycap (zero rainbow clutter,
+/// zero emoji reliance — adheres to the 90-8-2 Dark-Cockpit color discipline).
 class IsoCountryBadge extends StatelessWidget {
   const IsoCountryBadge({
     super.key,
@@ -142,17 +146,43 @@ class IsoCountryBadge extends StatelessWidget {
     if (digits.startsWith('89853')) return 'MO';
     if (digits.startsWith('89886')) return 'TW';
     if (digits.startsWith('89372')) return 'EE';
+    if (digits.startsWith('89995')) return 'GE';
+    if (digits.startsWith('89351')) return 'PT';
+    if (digits.startsWith('89353')) return 'IE';
+    if (digits.startsWith('89358')) return 'FI';
+    if (digits.startsWith('89971')) return 'AE';
     if (digits.startsWith('8944')) return 'GB';
-    if (digits.startsWith('8901')) return 'US';
-    if (digits.startsWith('8981')) return 'JP';
     if (digits.startsWith('8965')) return 'SG';
-    if (digits.startsWith('8986')) return 'CN';
+    if (digits.startsWith('8948')) return 'PL';
     if (digits.startsWith('8949')) return 'DE';
-    if (digits.startsWith('8933')) return 'FR';
+    if (digits.startsWith('8981')) return 'JP';
+    if (digits.startsWith('8982')) return 'KR';
+    if (digits.startsWith('8963')) return 'PH';
+    if (digits.startsWith('8986')) return 'CN';
+    if (digits.startsWith('8966')) return 'TH';
+    if (digits.startsWith('8960')) return 'MY';
+    if (digits.startsWith('8984')) return 'VN';
+    if (digits.startsWith('8962')) return 'ID';
     if (digits.startsWith('8961')) return 'AU';
+    if (digits.startsWith('8964')) return 'NZ';
+    if (digits.startsWith('8933')) return 'FR';
     if (digits.startsWith('8931')) return 'NL';
+    if (digits.startsWith('8934')) return 'ES';
+    if (digits.startsWith('8939')) return 'IT';
+    if (digits.startsWith('8941')) return 'CH';
+    if (digits.startsWith('8943')) return 'AT';
+    if (digits.startsWith('8901')) return 'US';
 
     final hint = (carrierHint ?? '').toUpperCase();
+    if (hint.contains('ELISA') || hint.contains('ESIM.GG')) {
+      return 'EE';
+    }
+    if (hint.contains('ESTK') || hint.contains('PLAY PL')) {
+      return 'PL';
+    }
+    if (hint.contains('SINGTEL') || hint.contains('ESKIMO')) {
+      return 'SG';
+    }
     if (hint.contains('VOXI') ||
         hint.contains('GIFFGAFF') ||
         hint.contains('VODAFONE UK') ||
@@ -162,24 +192,51 @@ class IsoCountryBadge extends StatelessWidget {
     if (hint.contains('CLUB') || hint.contains('CSL') || hint.contains('3HK')) {
       return 'HK';
     }
-    if (hint.contains('T-MOBILE') || hint.contains('VERIZON') || hint.contains('AT&T')) {
+    if (hint.contains('T-MOBILE') ||
+        hint.contains('VERIZON') ||
+        hint.contains('AT&T')) {
       return 'US';
     }
     return 'GLB';
   }
 
-  static Color _accentForIso(String code, PilotThemeTokens tokens) {
-    return switch (code) {
-      'GB' => const Color(0xFF3B82F6),
-      'US' => const Color(0xFF06B6D4),
-      'HK' => const Color(0xFFEF4444),
-      'JP' => const Color(0xFFF43F5E),
-      'SG' => const Color(0xFF10B981),
-      'DE' => const Color(0xFFF59E0B),
-      'EE' => const Color(0xFF38BDF8),
-      'CN' => const Color(0xFFDC2626),
-      _ => tokens.primary,
-    };
+  static Color _regionalTone(String code, PilotThemeTokens tokens) {
+    switch (code) {
+      case 'HK':
+      case 'CN':
+      case 'TW':
+      case 'MO':
+      case 'SG':
+      case 'JP':
+      case 'KR':
+        return tokens.primary;
+      case 'GB':
+      case 'EE':
+      case 'FI':
+      case 'NL':
+      case 'FR':
+      case 'US':
+        return tokens.info;
+      case 'DE':
+      case 'PL':
+      case 'AT':
+      case 'CH':
+      case 'ES':
+      case 'IT':
+      case 'PT':
+        return tokens.warning;
+      case 'AU':
+      case 'NZ':
+      case 'IE':
+      case 'TH':
+      case 'MY':
+      case 'PH':
+      case 'VN':
+      case 'ID':
+        return tokens.secondary;
+      default:
+        return tokens.primary;
+    }
   }
 
   @override
@@ -192,23 +249,23 @@ class IsoCountryBadge extends StatelessWidget {
       iccid: iccid,
       carrierHint: carrierHint,
     );
-    final accent = _accentForIso(code, tokens);
+    final accent = _regionalTone(code, tokens);
 
     return UnconstrainedBox(
       child: Container(
         constraints: BoxConstraints(
-          minWidth: compact ? 28 : 34,
-          minHeight: compact ? 18 : 22,
+          minWidth: compact ? 29 : 35,
+          minHeight: compact ? 18.5 : 21.5,
         ),
         padding: EdgeInsets.symmetric(
-          horizontal: compact ? 5 : 6,
-          vertical: 2,
+          horizontal: compact ? 5.5 : 6.5,
+          vertical: 1.5,
         ),
         decoration: BoxDecoration(
-          color: accent.withValues(alpha: tokens.isDark ? 0.18 : 0.10),
-          borderRadius: BorderRadius.circular(compact ? 4 : 6),
+          color: accent.withValues(alpha: tokens.isDark ? 0.16 : 0.09),
+          borderRadius: BorderRadius.circular(compact ? 5.5 : 6.5),
           border: Border.all(
-            color: accent.withValues(alpha: tokens.isDark ? 0.55 : 0.38),
+            color: accent.withValues(alpha: tokens.isDark ? 0.36 : 0.25),
             width: 1,
           ),
         ),
@@ -217,12 +274,10 @@ class IsoCountryBadge extends StatelessWidget {
           child: Text(
             code,
             style: tokens.tabularStyle(
-              fontSize: compact ? 9.5 : 10.5,
+              fontSize: compact ? 10 : 10.5,
               fontWeight: FontWeight.w800,
-              color: tokens.isDark
-                  ? accent
-                  : Color.lerp(accent, Colors.black, 0.25),
-              letterSpacing: 0.4,
+              color: accent,
+              letterSpacing: 0.45,
             ),
           ),
         ),
@@ -231,7 +286,8 @@ class IsoCountryBadge extends StatelessWidget {
   }
 }
 
-/// 12-segment illuminated NVRAM capacity bar with tabular KB readout.
+/// 10/12-segment NVRAM capacity bar following the 90-8-2 Dark-Cockpit rule:
+/// calm slate-silver when healthy (>=35%), surgical amber when <35%, coral-red when <18%.
 class NvramSegmentedBar extends StatelessWidget {
   const NvramSegmentedBar({
     super.key,
@@ -266,21 +322,13 @@ class NvramSegmentedBar extends StatelessWidget {
           for (var i = 0; i < segments; i++) ...[
             if (i > 0) SizedBox(width: compact ? 2 : 2.5),
             Container(
-              width: compact ? 4.5 : 6,
-              height: compact ? 8 : 10,
+              width: compact ? 4.5 : 5.5,
+              height: compact ? 8 : 9.5,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(2),
                 color: i < litCount
                     ? barColor
-                    : tokens.border.withValues(alpha: tokens.isDark ? 0.55 : 0.7),
-                boxShadow: (i < litCount && tokens.preset == RoamThemePreset.tactical)
-                    ? [
-                        BoxShadow(
-                          color: barColor.withValues(alpha: 0.45),
-                          blurRadius: 4,
-                        ),
-                      ]
-                    : null,
+                    : tokens.border.withValues(alpha: tokens.isDark ? 0.55 : 0.75),
               ),
             ),
           ],
@@ -290,10 +338,7 @@ class NvramSegmentedBar extends StatelessWidget {
   }
 }
 
-/// Overlays the active theme's signature industrial geometry onto an active card:
-/// - Tactical: 4 corner tactical reticles (`┌ ┐ └ ┘`)
-/// - Bento Swiss: top-right 20px physical SIM diagonal bevel accent
-/// - Nomad Passport: left/right semicircular boarding-pass notches + gold perf line
+/// Subtle top specular micro-rim overlay for active Titanium cards.
 class ThemeIndustrialOverlay extends StatelessWidget {
   const ThemeIndustrialOverlay({
     super.key,
@@ -305,105 +350,374 @@ class ThemeIndustrialOverlay extends StatelessWidget {
   final bool active;
 
   @override
+  Widget build(BuildContext context) => child;
+}
+
+/// Unified 46×26dp Precision Hardware Toggle Switch (`PilotSwitch`)
+/// inside a >=48×48dp accessible hit target, featuring internal `✓` / `🔒` / spinner
+/// state glyphs so color is never the sole indicator.
+class PilotSwitch extends StatelessWidget {
+  const PilotSwitch({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.isLoading = false,
+    this.isLocked = false,
+    this.activeColor,
+    this.semanticLabel,
+  });
+
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+  final bool isLoading;
+  final bool isLocked;
+  final Color? activeColor;
+  final String? semanticLabel;
+
+  @override
   Widget build(BuildContext context) {
     final tokens = PilotThemeTokens.of(context);
-    if (!active) return child;
-    return CustomPaint(
-      foregroundPainter: _IndustrialCardOverlayPainter(tokens: tokens),
-      child: child,
+    final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final duration = Duration(milliseconds: reduceMotion ? 0 : 180);
+    final effectiveActive = activeColor ?? tokens.primarySolid;
+    final interactive = !isLoading && onChanged != null;
+
+    final trackColor = value
+        ? effectiveActive.withValues(alpha: (isLocked || !interactive) ? 0.72 : 1.0)
+        : tokens.cockpitSurface;
+    final borderColor = value
+        ? effectiveActive.withValues(alpha: 0.85)
+        : tokens.border;
+
+    return Semantics(
+      button: true,
+      toggled: value,
+      enabled: interactive,
+      label: semanticLabel,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: interactive
+            ? () {
+                HapticFeedback.lightImpact();
+                onChanged!(!value);
+              }
+            : null,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          child: Center(
+            child: AnimatedContainer(
+              duration: duration,
+              curve: Curves.easeOutCubic,
+              width: 46,
+              height: 26,
+              padding: const EdgeInsets.all(2.5),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(999),
+                color: trackColor,
+                border: Border.all(color: borderColor, width: 1.2),
+              ),
+              child: isLoading
+                  ? Center(
+                      child: SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.0,
+                          color: value ? Colors.white : tokens.primary,
+                        ),
+                      ),
+                    )
+                  : AnimatedAlign(
+                      duration: duration,
+                      curve: Curves.easeOutCubic,
+                      alignment: value
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
+                      child: Container(
+                        width: 19,
+                        height: 19,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.white,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.20),
+                              blurRadius: 3,
+                              offset: const Offset(0, 1.5),
+                            ),
+                          ],
+                        ),
+                        child: Center(
+                          child: isLocked
+                              ? Icon(
+                                  Icons.lock_rounded,
+                                  size: 10.5,
+                                  color: value
+                                      ? effectiveActive
+                                      : tokens.textSecondary,
+                                )
+                              : (value
+                                    ? Icon(
+                                        Icons.check_rounded,
+                                        size: 12,
+                                        color: effectiveActive,
+                                      )
+                                    : Container(
+                                        width: 4.5,
+                                        height: 4.5,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: tokens.textTertiary.withValues(
+                                            alpha: 0.55,
+                                          ),
+                                        ),
+                                      )),
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
 
-class _IndustrialCardOverlayPainter extends CustomPainter {
-  const _IndustrialCardOverlayPainter({required this.tokens});
+/// Item descriptor for [PilotSegmentedBar].
+class PilotSegmentItem {
+  const PilotSegmentItem({
+    this.key,
+    required this.label,
+    this.icon,
+    this.showLiveDot = false,
+    this.badgeText,
+  });
 
-  final PilotThemeTokens tokens;
+  final Key? key;
+  final String label;
+  final IconData? icon;
+  final bool showLiveDot;
+  final String? badgeText;
+}
+
+/// Unified Sliding Ceramic Capsule Switcher (`PilotSegmentedBar`) replacing
+/// disparate full-primary blocks and raw underline TabBars across all hubs.
+class PilotSegmentedBar extends StatelessWidget {
+  const PilotSegmentedBar({
+    super.key,
+    required this.items,
+    required this.selectedIndex,
+    required this.onChanged,
+    this.compact = false,
+  });
+
+  final List<PilotSegmentItem> items;
+  final int selectedIndex;
+  final ValueChanged<int> onChanged;
+  final bool compact;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    if (tokens.hasCornerReticles) {
-      final paint = Paint()
-        ..color = tokens.primary
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0
-        ..strokeCap = StrokeCap.square;
-      const inset = 6.0;
-      const arm = 9.0;
-      // Top-left
-      canvas.drawLine(const Offset(inset, inset + arm), const Offset(inset, inset), paint);
-      canvas.drawLine(const Offset(inset, inset), const Offset(inset + arm, inset), paint);
-      // Top-right
-      canvas.drawLine(Offset(size.width - inset - arm, inset), Offset(size.width - inset, inset), paint);
-      canvas.drawLine(Offset(size.width - inset, inset), Offset(size.width - inset, inset + arm), paint);
-      // Bottom-left
-      canvas.drawLine(Offset(inset, size.height - inset - arm), Offset(inset, size.height - inset), paint);
-      canvas.drawLine(Offset(inset, size.height - inset), Offset(inset + arm, size.height - inset), paint);
-      // Bottom-right
-      canvas.drawLine(Offset(size.width - inset - arm, size.height - inset), Offset(size.width - inset, size.height - inset), paint);
-      canvas.drawLine(Offset(size.width - inset, size.height - inset - arm), Offset(size.width - inset, size.height - inset), paint);
-    } else if (tokens.hasSimBevel) {
-      // Subtle SIM bevel corner triangle in top-right
-      const cut = 18.0;
-      final path = Path()
-        ..moveTo(size.width - cut, 0)
-        ..lineTo(size.width, 0)
-        ..lineTo(size.width, cut)
-        ..close();
-      canvas.drawPath(
-        path,
-        Paint()..color = tokens.primary.withValues(alpha: tokens.isDark ? 0.22 : 0.14),
-      );
-      canvas.drawLine(
-        Offset(size.width - cut, 1),
-        Offset(size.width - 1, cut),
-        Paint()
-          ..color = tokens.primary.withValues(alpha: 0.55)
-          ..strokeWidth = 1.4,
-      );
-    } else if (tokens.hasPassportNotch) {
-      // Semicircular punch notches on left & right midpoints
-      final midY = size.height * 0.5;
-      final notchFill = Paint()..color = tokens.background;
-      final notchStroke = Paint()
-        ..color = tokens.borderActive.withValues(alpha: 0.65)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.3;
-      canvas.drawArc(
-        Rect.fromCircle(center: Offset(0, midY), radius: 6.5),
-        -math.pi / 2,
-        math.pi,
-        true,
-        notchFill,
-      );
-      canvas.drawArc(
-        Rect.fromCircle(center: Offset(0, midY), radius: 6.5),
-        -math.pi / 2,
-        math.pi,
-        false,
-        notchStroke,
-      );
-      canvas.drawArc(
-        Rect.fromCircle(center: Offset(size.width, midY), radius: 6.5),
-        math.pi / 2,
-        math.pi,
-        true,
-        notchFill,
-      );
-      canvas.drawArc(
-        Rect.fromCircle(center: Offset(size.width, midY), radius: 6.5),
-        math.pi / 2,
-        math.pi,
-        false,
-        notchStroke,
-      );
-    }
+  Widget build(BuildContext context) {
+    final tokens = PilotThemeTokens.of(context);
+    final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final outerRadius = tokens.mediumRadius;
+    final innerRadius = tokens.smallRadius;
+
+    return Container(
+      padding: const EdgeInsets.all(3.5),
+      decoration: BoxDecoration(
+        color: tokens.cockpitSurface,
+        borderRadius: BorderRadius.circular(outerRadius),
+        border: Border.all(color: tokens.border),
+      ),
+      child: Row(
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const SizedBox(width: 3),
+            Expanded(
+              child: _buildSegment(
+                context,
+                tokens: tokens,
+                item: items[i],
+                index: i,
+                isSelected: i == selectedIndex,
+                innerRadius: innerRadius,
+                reduceMotion: reduceMotion,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
+  Widget _buildSegment(
+    BuildContext context, {
+    required PilotThemeTokens tokens,
+    required PilotSegmentItem item,
+    required int index,
+    required bool isSelected,
+    required double innerRadius,
+    required bool reduceMotion,
+  }) {
+    final fg = isSelected ? tokens.primary : tokens.textSecondary;
+    final dense4 = items.length >= 4;
+    final dense3 = items.length == 3;
+    final hPad = dense4
+        ? 4.0
+        : (dense3 ? (compact ? 5.0 : 6.0) : (compact ? 7.0 : 10.0));
+    final iconSize = dense4 ? 13.5 : (dense3 ? 14.0 : 15.5);
+    final iconGap = dense4 ? 3.0 : (dense3 ? 4.0 : 5.0);
+    final labelSize = dense4
+        ? 11.5
+        : (dense3 ? (compact ? 11.5 : 12.0) : (compact ? 12.0 : 13.0));
+
+    return Semantics(
+      key: item.key,
+      button: true,
+      selected: isSelected,
+      label: item.label,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(innerRadius),
+          onTap: () {
+            if (index != selectedIndex) {
+              HapticFeedback.selectionClick();
+              onChanged(index);
+            }
+          },
+          child: AnimatedContainer(
+            duration: Duration(milliseconds: reduceMotion ? 0 : 170),
+            curve: Curves.easeOutCubic,
+            constraints: BoxConstraints(minHeight: compact ? 36 : 40),
+            padding: EdgeInsets.symmetric(
+              horizontal: hPad,
+              vertical: compact ? 6 : 7,
+            ),
+            decoration: BoxDecoration(
+              color: isSelected ? tokens.surface : Colors.transparent,
+              borderRadius: BorderRadius.circular(innerRadius),
+              border: Border.all(
+                color: isSelected
+                    ? tokens.primary.withValues(alpha: tokens.isDark ? 0.42 : 0.28)
+                    : Colors.transparent,
+              ),
+              boxShadow: isSelected
+                  ? [
+                      BoxShadow(
+                        color: Colors.black.withValues(
+                          alpha: tokens.isDark ? 0.28 : 0.05,
+                        ),
+                        blurRadius: 6,
+                        offset: const Offset(0, 1.5),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (item.showLiveDot) ...[
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: isSelected ? tokens.success : tokens.textTertiary,
+                    ),
+                  ),
+                  SizedBox(width: iconGap),
+                ] else if (item.icon != null) ...[
+                  Icon(item.icon, size: iconSize, color: fg),
+                  SizedBox(width: iconGap),
+                ],
+                Flexible(
+                  child: Text(
+                    item.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: labelSize,
+                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                      color: fg,
+                      letterSpacing: dense4 ? -0.2 : -0.1,
+                    ),
+                  ),
+                ),
+                if (item.badgeText != null) ...[
+                  const SizedBox(width: 4),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      color: fg.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: Text(
+                      item.badgeText!,
+                      style: tokens.tabularStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        color: fg,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Standardized external field label + child container for business-proportional
+/// 44dp / 74dp form grids.
+class PilotLabeledField extends StatelessWidget {
+  const PilotLabeledField({
+    super.key,
+    required this.label,
+    required this.child,
+    this.trailing,
+  });
+
+  final String label;
+  final Widget child;
+  final Widget? trailing;
+
   @override
-  bool shouldRepaint(covariant _IndustrialCardOverlayPainter oldDelegate) =>
-      oldDelegate.tokens.preset != tokens.preset ||
-      oldDelegate.tokens.isDark != tokens.isDark;
+  Widget build(BuildContext context) {
+    final tokens = PilotThemeTokens.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textSecondary,
+                ),
+              ),
+            ),
+            ?trailing,
+          ],
+        ),
+        const SizedBox(height: 5),
+        child,
+      ],
+    );
+  }
 }
 
 /// 3-3 Dimensional Split Keycap OTP Cabin (`[4][8][2] • [9][1][0]`)
@@ -426,7 +740,9 @@ class SplitKeycapOtpCabin extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = PilotThemeTokens.of(context);
     final chars = otp.trim().split('');
-    final splitIndex = chars.length >= 4 ? (chars.length / 2).ceil() : chars.length;
+    final splitIndex = chars.length >= 4
+        ? (chars.length / 2).ceil()
+        : chars.length;
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final elapsedMs = receivedAtMillis == null
@@ -442,91 +758,116 @@ class SplitKeycapOtpCabin extends StatelessWidget {
               ? '已超过 10m 鲜活期'
               : '鲜活余量 ${(remainSec ~/ 60).toString().padLeft(2, '0')}:${(remainSec % 60).toString().padLeft(2, '0')}');
     final barColor = remainRatio <= 0
-        ? tokens.textSecondary.withValues(alpha: 0.4)
-        : (remainRatio < 0.35 ? tokens.warning : tokens.secondary);
+        ? tokens.textTertiary.withValues(alpha: 0.4)
+        : (remainRatio < 0.35 ? tokens.warning : tokens.success);
+
+    Widget buildKeycaps() {
+      return FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < chars.length; i++) ...[
+              if (i > 0 && !(i == splitIndex && chars.length >= 4))
+                const SizedBox(width: 4),
+              if (i == splitIndex && chars.length >= 4)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 5),
+                  child: Text(
+                    '•',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w900,
+                      color: tokens.textTertiary,
+                    ),
+                  ),
+                ),
+              Container(
+                width: 30,
+                height: 36,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: tokens.keycapBg,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: tokens.keycapBorder),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(
+                        alpha: tokens.isDark ? 0.42 : 0.08,
+                      ),
+                      offset: const Offset(0, 2),
+                      blurRadius: 0,
+                    ),
+                  ],
+                ),
+                child: Text(
+                  chars[i],
+                  style: tokens.tabularStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w800,
+                    color: tokens.primary,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    Widget buildCopyButton({bool fullWidth = false}) {
+      return SizedBox(
+        width: fullWidth ? double.infinity : null,
+        height: 40,
+        child: FilledButton.icon(
+          onPressed: () {
+            Clipboard.setData(ClipboardData(text: otp.trim()));
+            HapticFeedback.lightImpact();
+            if (onCopied != null) {
+              onCopied!();
+            } else {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('已复制验证码 ${otp.trim()}')),
+              );
+            }
+          },
+          icon: const Icon(Icons.copy_rounded, size: 15),
+          label: Text('复制验证码 ${otp.trim()}'),
+        ),
+      );
+    }
 
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
-        color: tokens.surfaceElevated,
-        borderRadius: BorderRadius.circular(tokens.smallRadius),
+        color: tokens.cockpitSurface,
+        borderRadius: BorderRadius.circular(tokens.mediumRadius),
         border: Border.all(color: tokens.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            alignment: WrapAlignment.spaceBetween,
-            children: [
-              Wrap(
-                spacing: 4,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  for (var i = 0; i < chars.length; i++) ...[
-                    if (i == splitIndex && chars.length >= 4)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 2),
-                        child: Text(
-                          '•',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w900,
-                            color: tokens.textSecondary,
-                          ),
-                        ),
-                      ),
-                    Container(
-                      width: 32,
-                      height: 38,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: tokens.keycapBg,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: tokens.keycapBorder),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(
-                              alpha: tokens.isDark ? 0.42 : 0.08,
-                            ),
-                            offset: const Offset(0, 2),
-                            blurRadius: 0,
-                          ),
-                        ],
-                      ),
-                      child: Text(
-                        chars[i],
-                        style: tokens.tabularStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: tokens.primary,
-                        ),
-                      ),
-                    ),
+          LayoutBuilder(
+            builder: (context, box) {
+              final stackCopyBtn = box.maxWidth < 356;
+              if (stackCopyBtn) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    buildKeycaps(),
+                    const SizedBox(height: 8),
+                    buildCopyButton(fullWidth: true),
                   ],
+                );
+              }
+              return Row(
+                children: [
+                  Flexible(child: buildKeycaps()),
+                  const SizedBox(width: 10),
+                  buildCopyButton(),
                 ],
-              ),
-              SizedBox(
-                height: 44,
-                child: FilledButton.icon(
-                  onPressed: () {
-                    Clipboard.setData(ClipboardData(text: otp.trim()));
-                    HapticFeedback.lightImpact();
-                    if (onCopied != null) {
-                      onCopied!();
-                    } else {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('已复制验证码 ${otp.trim()}')),
-                      );
-                    }
-                  },
-                  icon: const Icon(Icons.copy_rounded, size: 16),
-                  label: Text('复制验证码 ${otp.trim()}'),
-                ),
-              ),
-            ],
+              );
+            },
           ),
           if (receivedAtMillis != null) ...[
             const SizedBox(height: 8),
@@ -568,14 +909,16 @@ class SplitKeycapOtpCabin extends StatelessWidget {
   }
 }
 
-/// Circular Keep-Alive Ring Dial for Keep-Alive Ledger & Temporary 5m Session.
+/// Circular Keep-Alive Ring Dial for Keep-Alive Ledger & 3D Consistency.
+/// Enforces inner-chord safe padding + `FittedBox` so center metrics can never
+/// touch or collide with the circular arc stroke at any text length or font scale.
 class KeepAliveRingDial extends StatelessWidget {
   const KeepAliveRingDial({
     super.key,
     required this.progress,
     required this.centerText,
     this.subText,
-    this.size = 52,
+    this.size = 54,
     this.accentColor,
   });
 
@@ -593,6 +936,8 @@ class KeepAliveRingDial extends StatelessWidget {
         (progress <= 0.08
             ? tokens.danger
             : (progress <= 0.22 ? tokens.warning : tokens.primary));
+    final strokeWidth = (size * 0.064).clamp(2.8, 3.6);
+    final chordInset = (size * 0.175).clamp(7.5, 12.0);
 
     return SizedBox(
       width: size,
@@ -600,31 +945,44 @@ class KeepAliveRingDial extends StatelessWidget {
       child: CustomPaint(
         painter: _RingDialPainter(
           progress: progress.clamp(0.0, 1.0),
-          trackColor: tokens.border.withValues(alpha: tokens.isDark ? 0.55 : 0.8),
+          trackColor: tokens.border.withValues(
+            alpha: tokens.isDark ? 0.55 : 0.8,
+          ),
           arcColor: color,
+          strokeWidth: strokeWidth,
         ),
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                centerText,
-                style: tokens.tabularStyle(
-                  fontSize: size * 0.23,
-                  fontWeight: FontWeight.w800,
-                  color: color,
-                ),
-              ),
-              if (subText != null)
-                Text(
-                  subText!,
-                  style: TextStyle(
-                    fontSize: size * 0.16,
-                    color: tokens.textSecondary,
-                    fontWeight: FontWeight.w600,
+        child: Padding(
+          padding: EdgeInsets.all(chordInset),
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    centerText,
+                    style: tokens.tabularStyle(
+                      fontSize: (size * 0.24).clamp(11.0, 15.0),
+                      fontWeight: FontWeight.w800,
+                      color: color,
+                      height: 1.08,
+                    ),
                   ),
-                ),
-            ],
+                  if (subText != null) ...[
+                    const SizedBox(height: 1),
+                    Text(
+                      subText!,
+                      style: TextStyle(
+                        fontSize: (size * 0.165).clamp(8.5, 10.5),
+                        color: tokens.textSecondary,
+                        fontWeight: FontWeight.w600,
+                        height: 1.08,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -637,25 +995,28 @@ class _RingDialPainter extends CustomPainter {
     required this.progress,
     required this.trackColor,
     required this.arcColor,
+    required this.strokeWidth,
   });
 
   final double progress;
   final Color trackColor;
   final Color arcColor;
+  final double strokeWidth;
 
   @override
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
-    final radius = (math.min(size.width, size.height) / 2) - 3.5;
+    final radius =
+        (math.min(size.width, size.height) / 2) - (strokeWidth / 2) - 0.5;
     final track = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.5
+      ..strokeWidth = strokeWidth
       ..color = trackColor;
     canvas.drawCircle(center, radius, track);
 
     final arc = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.5
+      ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.round
       ..color = arcColor;
     canvas.drawArc(
@@ -671,15 +1032,16 @@ class _RingDialPainter extends CustomPainter {
   bool shouldRepaint(covariant _RingDialPainter oldDelegate) =>
       oldDelegate.progress != progress ||
       oldDelegate.arcColor != arcColor ||
-      oldDelegate.trackColor != trackColor;
+      oldDelegate.trackColor != trackColor ||
+      oldDelegate.strokeWidth != strokeWidth;
 }
 
-/// 3D Linkage Consistency Ring & Real-Time Signal Area Sparkline for 3D Linkage Hub.
+/// Real-Time Signal Area Sparkline for 3D Linkage Hub.
 class SignalAreaSparkline extends StatelessWidget {
   const SignalAreaSparkline({
     super.key,
     required this.samplesDbm,
-    this.height = 46,
+    this.height = 48,
   });
 
   final List<int> samplesDbm;
@@ -696,8 +1058,7 @@ class SignalAreaSparkline extends StatelessWidget {
           painter: _SparklinePainter(
             samples: samplesDbm,
             lineColor: tokens.primary,
-            fillColor: tokens.primary.withValues(alpha: 0.18),
-            gridColor: tokens.border.withValues(alpha: 0.45),
+            gridColor: tokens.borderSubtle,
           ),
         ),
       ),
@@ -709,13 +1070,11 @@ class _SparklinePainter extends CustomPainter {
   const _SparklinePainter({
     required this.samples,
     required this.lineColor,
-    required this.fillColor,
     required this.gridColor,
   });
 
   final List<int> samples;
   final Color lineColor;
-  final Color fillColor;
   final Color gridColor;
 
   @override
@@ -734,8 +1093,8 @@ class _SparklinePainter extends CustomPainter {
     final count = samples.length;
     for (var i = 0; i < count; i++) {
       final x = count == 1 ? size.width * 0.5 : (i / (count - 1)) * size.width;
-      // Map -120..-55 dBm -> 0.1..0.9 height
-      final normalized = ((samples[i].clamp(-120, -55) + 120) / 65.0).clamp(0.08, 0.92);
+      final normalized =
+          ((samples[i].clamp(-120, -55) + 120) / 65.0).clamp(0.08, 0.92);
       final y = size.height * (1.0 - normalized);
       pts.add(Offset(x, y));
     }
@@ -751,7 +1110,19 @@ class _SparklinePainter extends CustomPainter {
     areaPath
       ..lineTo(pts.last.dx, size.height)
       ..close();
-    canvas.drawPath(areaPath, Paint()..color = fillColor);
+    final rect = Offset.zero & size;
+    canvas.drawPath(
+      areaPath,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            lineColor.withValues(alpha: 0.28),
+            lineColor.withValues(alpha: 0.0),
+          ],
+        ).createShader(rect),
+    );
 
     final linePath = Path()..moveTo(pts.first.dx, pts.first.dy);
     for (var i = 1; i < pts.length; i++) {
@@ -762,7 +1133,7 @@ class _SparklinePainter extends CustomPainter {
       Paint()
         ..color = lineColor
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0
+        ..strokeWidth = 2.1
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
@@ -773,8 +1144,8 @@ class _SparklinePainter extends CustomPainter {
       oldDelegate.samples != samples || oldDelegate.lineColor != lineColor;
 }
 
-/// Vector SimPilot brand emblem (chamfered eUICC SIM silhouette + 45° compass
-/// flight vector + gold micro-pads), adapting seamlessly to all 4 themes.
+/// Vector SimPilot brand emblem (chamfered Titanium SIM silhouette + 45° compass
+/// flight vector + gold micro-pads).
 class SimPilotBrandMark extends StatelessWidget {
   const SimPilotBrandMark({
     super.key,
@@ -810,13 +1181,12 @@ class _SimPilotBrandPainter extends CustomPainter {
     final plateRadius = Radius.circular(s * 0.26);
     final plateRRect = RRect.fromRectAndRadius(rect, plateRadius);
 
-    // Architectural dark instrument plate so the brand emblem stays iconic in both modes
     final plateBg = LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
       colors: tokens.isDark
-          ? [tokens.surfaceElevated, tokens.background]
-          : [const Color(0xFF0F1B33), const Color(0xFF17294A)],
+          ? [tokens.surfaceElevated, const Color(0xFF0A0E1A)]
+          : [const Color(0xFF141B30), const Color(0xFF1F2A48)],
     );
     canvas.drawRRect(
       plateRRect,
@@ -827,10 +1197,9 @@ class _SimPilotBrandPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.0
-        ..color = tokens.primary.withValues(alpha: tokens.isDark ? 0.55 : 0.45),
+        ..color = const Color(0xFF818CF8).withValues(alpha: 0.50),
     );
 
-    // Chamfered SIM outline inside plate
     double sx(double v) => (v / 108.0) * s;
     final simPath = Path()
       ..moveTo(sx(36), sx(23))
@@ -844,7 +1213,7 @@ class _SimPilotBrandPainter extends CustomPainter {
       ..quadraticBezierTo(sx(30), sx(23), sx(36), sx(23))
       ..close();
 
-    final accent = tokens.isDark ? tokens.primary : const Color(0xFF60A5FA);
+    const accent = Color(0xFF818CF8);
     canvas.drawPath(
       simPath,
       Paint()
@@ -854,7 +1223,6 @@ class _SimPilotBrandPainter extends CustomPainter {
         ..color = accent,
     );
 
-    // Gold micro-pads (bottom-left)
     final goldPaint = Paint()..color = const Color(0xFFF59E0B);
     canvas.drawRRect(
       RRect.fromRectAndRadius(
@@ -878,7 +1246,6 @@ class _SimPilotBrandPainter extends CustomPainter {
       Paint()..color = const Color(0xFFFBBF24),
     );
 
-    // Dual-facet Pilot flight vector
     final upperWing = Path()
       ..moveTo(sx(69), sx(37))
       ..lineTo(sx(45), sx(48.5))
@@ -899,7 +1266,6 @@ class _SimPilotBrandPainter extends CustomPainter {
 }
 
 /// Restrained tonal squircle icon badge for settings rows, tool hubs, and menus.
-/// Replaces rainbow circle icons with cohesive theme-driven instrument styling.
 class PilotIconBox extends StatelessWidget {
   const PilotIconBox({
     super.key,
@@ -918,16 +1284,23 @@ class PilotIconBox extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = PilotThemeTokens.of(context);
     final effective = tone ?? tokens.primary;
-    final radius = math.min(tokens.smallRadius, size * 0.28);
+    final radius = math.min(tokens.smallRadius + 1, size * 0.28);
     return Container(
       width: size,
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: effective.withValues(alpha: tokens.isDark ? 0.14 : 0.08),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            effective.withValues(alpha: tokens.isDark ? 0.22 : 0.13),
+            effective.withValues(alpha: tokens.isDark ? 0.12 : 0.06),
+          ],
+        ),
         borderRadius: BorderRadius.circular(radius),
         border: Border.all(
-          color: effective.withValues(alpha: tokens.isDark ? 0.28 : 0.18),
+          color: effective.withValues(alpha: tokens.isDark ? 0.38 : 0.26),
           width: 1,
         ),
       ),

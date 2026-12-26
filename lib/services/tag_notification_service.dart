@@ -121,29 +121,33 @@ class TagNotificationService {
     if (existing != null) return; // Already scheduled for this text/date
 
     if (!context.mounted) return;
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
 
     // Use cleaned nickname (without tags) or fallback to name
-    String profileInfo = "";
+    String profileLabel = "";
     if (profileNickname != null && profileNickname.isNotEmpty) {
       final cleanedNickname = ProfileTagUtils.parse(
         profileNickname,
         regionCode: regionCode,
       ).displayName;
       if (cleanedNickname.isNotEmpty) {
-        profileInfo = " for $cleanedNickname";
+        profileLabel = cleanedNickname;
       }
     }
-    if (profileInfo.isEmpty && profileName != null && profileName.isNotEmpty) {
-      profileInfo = " for $profileName";
+    if (profileLabel.isEmpty && profileName != null && profileName.isNotEmpty) {
+      profileLabel = profileName;
     }
 
     // Display raw tag in quotes if no note
     final displayTag = tag.note ?? '"${tag.raw}"';
+    final dateStr = DateFormat('yyyy-MM-dd').format(tag.date.toLocal());
 
     final confirmed = await _showPrompt(
       context,
-      "Schedule Reminder",
-      "Would you like to schedule a notification for $displayTag$profileInfo on ${DateFormat('yyyy-MM-dd').format(tag.date.toLocal())}?",
+      isZh ? "添加日程提醒" : "Schedule Reminder",
+      isZh
+          ? "是否为${profileLabel.isNotEmpty ? '「$profileLabel」的' : ''}标签 $displayTag 添加 $dateStr 的到期提醒通知？"
+          : "Would you like to schedule a notification for $displayTag${profileLabel.isNotEmpty ? ' for $profileLabel' : ''} on $dateStr?",
     );
 
     if (confirmed == true) {
@@ -196,30 +200,34 @@ class TagNotificationService {
     }
 
     if (!context.mounted) return;
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
 
     // Use cleaned nickname (without tags) or fallback to name
-    String profileInfo = "";
+    String profileLabel = "";
     if (profileNickname != null && profileNickname.isNotEmpty) {
       final cleanedNickname = ProfileTagUtils.parse(
         profileNickname,
         regionCode: regionCode,
       ).displayName;
       if (cleanedNickname.isNotEmpty) {
-        profileInfo = " for $cleanedNickname";
+        profileLabel = cleanedNickname;
       }
     }
-    if (profileInfo.isEmpty && profileName != null && profileName.isNotEmpty) {
-      profileInfo = " for $profileName";
+    if (profileLabel.isEmpty && profileName != null && profileName.isNotEmpty) {
+      profileLabel = profileName;
     }
 
     // Display raw tag in quotes if no note
     final displayTag = newTag.note ?? '"${newTag.raw}"';
     final newTagLabel = newTag.note ?? newTag.raw;
+    final dateStr = DateFormat('yyyy-MM-dd').format(newTag.date.toLocal());
 
     final confirmed = await _showPrompt(
       context,
-      "Update Reminder",
-      "The date tag has changed to $displayTag (${DateFormat('yyyy-MM-dd').format(newTag.date.toLocal())})$profileInfo. Would you like to update your scheduled reminder?",
+      isZh ? "更新日程提醒" : "Update Reminder",
+      isZh
+          ? "${profileLabel.isNotEmpty ? '「$profileLabel」的' : ''}日期标签已变更为 $displayTag ($dateStr)，是否同步更新定时提醒？"
+          : "The date tag has changed to $displayTag ($dateStr)${profileLabel.isNotEmpty ? ' for $profileLabel' : ''}. Would you like to update your scheduled reminder?",
     );
 
     if (confirmed == true) {
@@ -254,20 +262,21 @@ class TagNotificationService {
     if (existing == null) return;
 
     if (!context.mounted) return;
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
 
     // Use cleaned nickname (without tags) or fallback to name
-    String profileInfo = "";
+    String profileLabel = "";
     if (profileNickname != null && profileNickname.isNotEmpty) {
       final cleanedNickname = ProfileTagUtils.parse(
         profileNickname,
         regionCode: regionCode,
       ).displayName;
       if (cleanedNickname.isNotEmpty) {
-        profileInfo = " for $cleanedNickname";
+        profileLabel = cleanedNickname;
       }
     }
-    if (profileInfo.isEmpty && profileName != null && profileName.isNotEmpty) {
-      profileInfo = " for $profileName";
+    if (profileLabel.isEmpty && profileName != null && profileName.isNotEmpty) {
+      profileLabel = profileName;
     }
 
     // Display raw tag in quotes if no note
@@ -275,8 +284,10 @@ class TagNotificationService {
 
     final confirmed = await _showPrompt(
       context,
-      "Remove Reminder",
-      "The date tag $displayTag$profileInfo was removed. Would you like to also remove the scheduled notification?",
+      isZh ? "移除日程提醒" : "Remove Reminder",
+      isZh
+          ? "${profileLabel.isNotEmpty ? '「$profileLabel」的' : ''}日期标签 $displayTag 已移除，是否一并取消该定时提醒通知？"
+          : "The date tag $displayTag${profileLabel.isNotEmpty ? ' for $profileLabel' : ''} was removed. Would you like to also remove the scheduled notification?",
     );
 
     if (confirmed == true) {
@@ -290,14 +301,20 @@ class TagNotificationService {
       if (!status.isGranted) {
         final result = await Permission.notification.request();
         if (!result.isGranted && context.mounted) {
+          final isZh = Localizations.localeOf(
+            context,
+          ).languageCode.startsWith('zh');
+          final tokens = PilotThemeTokens.of(context);
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: const Text(
-                "Refused permissions to schedule notification.",
+              content: Text(
+                isZh
+                    ? "未授予系统通知权限，无法发送定时提醒。"
+                    : "Refused permissions to schedule notification.",
               ),
-              backgroundColor: Theme.of(context).colorScheme.error,
+              backgroundColor: tokens.danger,
               action: SnackBarAction(
-                label: "Settings",
+                label: isZh ? "前往设置" : "Settings",
                 onPressed: () => openAppSettings(),
                 textColor: Colors.white,
               ),
@@ -316,29 +333,32 @@ class TagNotificationService {
     String title,
     String message,
   ) async {
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     return await showGeneralDialog<bool>(
       context: context,
       barrierDismissible: true,
-      barrierLabel: "Dismiss",
-      barrierColor: Colors.black.withValues(alpha: 0.5),
-      transitionDuration: const Duration(milliseconds: 200),
-      pageBuilder: (context, anim1, anim2) {
+      barrierLabel: isZh ? "关闭" : "Dismiss",
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
+      pageBuilder: (dialogCtx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(dialogCtx);
         return SimpleDialogContainer(
           title: title,
-          primaryActionLabel: "Yes",
-          secondaryActionLabel: "No",
-          onPrimaryAction: () => Navigator.pop(context, true),
-          onSecondaryAction: () => Navigator.pop(context, false),
+          primaryActionLabel: isZh ? "确定" : "Yes",
+          secondaryActionLabel: isZh ? "取消" : "No",
+          onPrimaryAction: () => Navigator.pop(dialogCtx, true),
+          onSecondaryAction: () => Navigator.pop(dialogCtx, false),
           child: Padding(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(20),
             child: Text(
               message,
               style: TextStyle(
                 fontSize: 14,
-                color: AppTheme.onSurfaceSubtle(context),
-                height: 1.4,
+                color: tokens.textSecondary,
+                height: 1.5,
               ),
-              textAlign: TextAlign.center,
             ),
           ),
         );

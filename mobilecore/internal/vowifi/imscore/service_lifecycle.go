@@ -55,6 +55,7 @@ func (s *Service) Start(ctx context.Context) error {
 	s.lifecycleID++
 	s.inviteRecoveryUsed = false
 	s.registrationRecovery = make(chan struct{}, 1)
+	s.stateChanges = make(chan struct{}, 1)
 	lifecycleID := s.lifecycleID
 	s.starting = true
 	s.lifecycleCtx = lifecycleCtx
@@ -228,6 +229,7 @@ func (s *Service) activateRegisteredRuntime(lifecycleCtx context.Context, lifecy
 	s.started = true
 	s.starting = false
 	s.stateMu.Unlock()
+	s.notifyStateChange()
 
 	if runtime != nil {
 		s.logTCPWriterLoop(lifecycleCtx, portCConn)

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
-import '../../services/profile_metadata_service.dart';
-import '../../utils/iccid_formatter.dart';
-import '../../theme/app_theme.dart';
-import '../../widgets/styled_header_scaffold.dart';
 
 import '../l10n/app_localizations.dart';
+import '../services/profile_metadata_service.dart';
+import '../theme/pilot_theme_tokens.dart';
+import '../utils/iccid_formatter.dart';
+import '../widgets/common/loading_spinner.dart';
+import '../widgets/common/pilot_visuals.dart';
+import '../widgets/styled_header_scaffold.dart';
 
 class ReminderDetailsPage extends StatefulWidget {
   final String iccid;
@@ -34,9 +36,6 @@ class _ReminderDetailsPageState extends State<ReminderDetailsPage> {
     final s = await ProfileMetadataService.getInstance();
     final p = await s.getProfile(widget.iccid);
 
-    // Fallback if not found by strict ICCID, maybe search logic?
-    // User requested "eid it was on".
-
     if (mounted) {
       setState(() {
         _profile = p;
@@ -48,100 +47,111 @@ class _ReminderDetailsPageState extends State<ReminderDetailsPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
+    final bottomPad = MediaQuery.paddingOf(context).bottom + 28;
+
     if (_isLoading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return StyledHeaderScaffold(
+        title: l10n.reminderDetails,
+        body: Center(child: LoadingSpinner(color: tokens.primary)),
+      );
     }
 
     if (_profile == null) {
       return StyledHeaderScaffold(
         title: l10n.reminderDetails,
         body: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.error_outline,
-                size: 64,
-                color: AppTheme.onSurfaceSubtle(context),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 360),
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                borderRadius: BorderRadius.circular(tokens.cardRadius),
+                border: Border.all(color: tokens.border),
               ),
-              const SizedBox(height: 16),
-              Text(l10n.profileNotFound),
-              const SizedBox(height: 8),
-              Text("${l10n.iccid}: ${IccidFormatter.forDisplay(widget.iccid)}"),
-            ],
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  PilotIconBox(
+                    icon: Icons.error_outline_rounded,
+                    tone: tokens.warning,
+                    size: 48,
+                    iconSize: 22,
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    l10n.profileNotFound,
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${l10n.iccid}: ${IccidFormatter.forDisplay(widget.iccid)}',
+                    style: tokens.monoStyle(
+                      fontSize: 12,
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       );
     }
 
     final p = _profile!;
-    final theme = Theme.of(context);
 
     return StyledHeaderScaffold(
       title: l10n.reminderDetails,
+      subtitle: p.displayName,
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+        padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPad),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header Card
             Container(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: theme.colorScheme.surface,
-                borderRadius: BorderRadius.circular(24),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(
-                      alpha: theme.brightness == Brightness.dark ? 0.3 : 0.05,
-                    ),
-                    blurRadius: 20,
-                    offset: const Offset(0, 10),
-                  ),
-                ],
+                color: tokens.surface,
+                borderRadius: BorderRadius.circular(tokens.cardRadius),
+                border: Border.all(color: tokens.border),
               ),
               child: Column(
                 children: [
                   Row(
                     children: [
-                      // Icon placeholder if no widget
-                      Container(
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.primaryContainer,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Center(
-                          child: Text(
-                            p.displayName.isNotEmpty
-                                ? p.displayName[0].toUpperCase()
-                                : '?',
-                            style: TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                              color: theme.colorScheme.onPrimaryContainer,
-                            ),
-                          ),
-                        ),
+                      IsoCountryBadge(
+                        isoCode: p.flag,
+                        mcc: p.mcc,
+                        mnc: p.mnc,
+                        iccid: p.iccid,
+                        carrierHint: p.providerName,
                       ),
-                      const SizedBox(width: 16),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               p.displayName,
-                              style: const TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.bold,
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                                color: tokens.textPrimary,
                               ),
                             ),
-                            const SizedBox(height: 4),
+                            const SizedBox(height: 2),
                             Text(
                               p.providerName ?? l10n.unknownProvider,
                               style: TextStyle(
-                                color: AppTheme.onSurfaceSubtle(context),
+                                fontSize: 12.5,
+                                color: tokens.textSecondary,
                               ),
                             ),
                           ],
@@ -149,87 +159,117 @@ class _ReminderDetailsPageState extends State<ReminderDetailsPage> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 14),
+                  Divider(height: 1, color: tokens.borderSubtle),
+                  const SizedBox(height: 10),
                   _buildDetailRow(
-                    context,
+                    tokens,
                     l10n.iccid,
                     IccidFormatter.forDisplay(p.iccid),
                   ),
                   _buildDetailRow(
-                    context,
-                    "EID",
+                    tokens,
+                    'EID',
                     IccidFormatter.forDisplay(
                       widget.eid.isEmpty
                           ? (p.eid ?? l10n.unavailable)
                           : widget.eid,
                     ),
-                  ), // Use notification EID if valid
+                  ),
                   _buildDetailRow(
-                    context,
+                    tokens,
                     l10n.lastSeen,
                     p.lastSeen.toString(),
                   ),
                 ],
               ),
             ),
-
-            const SizedBox(height: 24),
-            Text(
-              l10n.tags.toUpperCase(),
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 1.2,
+            const SizedBox(height: 20),
+            Padding(
+              padding: const EdgeInsets.only(left: 6, bottom: 8),
+              child: Text(
+                l10n.tags.toUpperCase(),
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.0,
+                  color: tokens.textSecondary,
+                ),
               ),
             ),
-            const SizedBox(height: 12),
-
-            if (p.tags.isEmpty)
-              Text(
-                l10n.noTags,
-                style: TextStyle(color: AppTheme.onSurfaceSubtle(context)),
-              )
-            else
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: p.tags
-                    .map(
-                      (t) => Chip(
-                        label: Text(t),
-                        backgroundColor:
-                            theme.colorScheme.surfaceContainerHighest,
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                borderRadius: BorderRadius.circular(tokens.cardRadius),
+                border: Border.all(color: tokens.border),
+              ),
+              child: p.tags.isEmpty
+                  ? Text(
+                      l10n.noTags,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: tokens.textSecondary,
                       ),
                     )
-                    .toList(),
-              ),
+                  : Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: p.tags
+                          .map(
+                            (t) => Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: tokens.semanticPillDecoration(
+                                tokens.primary,
+                                radius: 8,
+                              ),
+                              child: Text(
+                                t,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: tokens.primary,
+                                ),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    ),
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildDetailRow(BuildContext context, String label, String value) {
+  Widget _buildDetailRow(PilotThemeTokens tokens, String label, String value) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 80,
+            width: 84,
             child: Text(
               label,
               style: TextStyle(
-                color: AppTheme.onSurfaceSubtle(context),
-                fontWeight: FontWeight.w500,
+                fontSize: 12.5,
+                color: tokens.textSecondary,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ),
           Expanded(
-            child: Text(
+            child: SelectableText(
               value,
-              style: AppTheme.mono(
-                const TextStyle(fontWeight: FontWeight.w500),
+              style: tokens.monoStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: tokens.textPrimary,
               ),
             ),
           ),

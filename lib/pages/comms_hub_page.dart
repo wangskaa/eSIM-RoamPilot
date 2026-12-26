@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
-import '../settings/app_settings.dart';
+import '../services/remote_gateway_service.dart';
 import '../theme/pilot_theme_tokens.dart';
 import '../utils/platform_adapter.dart';
+import '../vowifi/session_owner.dart';
 import '../vowifi/vowifi_console_page.dart';
-import '../widgets/glass/glass_surface.dart';
+import '../widgets/common/pilot_visuals.dart';
 import '../widgets/lazy_tab_body.dart';
 import 'sms_relay_page.dart';
 
@@ -30,142 +30,160 @@ class _CommsHubPageState extends State<CommsHubPage> {
   @override
   Widget build(BuildContext context) {
     final tokens = PilotThemeTokens.of(context);
-    final isGlass = AppSettings().enableGlassUi || tokens.isGlass;
     final hasVoWifi = PlatformX.isAndroid || PlatformX.isIOS;
-    final entries = <({String id, String label, IconData icon, WidgetBuilder builder})>[
-      if (hasVoWifi)
-        (
-          id: 'vowifi',
-          label: 'Wi-Fi 通话与 USSD',
-          icon: Icons.wifi_calling_3_rounded,
-          builder: (_) => const VoWifiConsolePage(embeddedInMainTab: true),
-        ),
-      if (widget.smsRelayAvailable)
-        (
-          id: 'sms-gateway',
-          label: '短信接码与远控网关',
-          icon: Icons.mark_chat_unread_rounded,
-          builder: (_) => const SmsRelayPage(embeddedInHub: true),
-        ),
-    ];
+    final entries =
+        <({String id, String label, IconData icon, WidgetBuilder builder})>[
+          if (hasVoWifi)
+            (
+              id: 'vowifi',
+              label: 'Wi-Fi 通话与 USSD',
+              icon: Icons.wifi_calling_3_rounded,
+              builder: (_) => const VoWifiConsolePage(embeddedInMainTab: true),
+            ),
+          if (widget.smsRelayAvailable)
+            (
+              id: 'sms-gateway',
+              label: '短信接码与远控',
+              icon: Icons.mark_chat_unread_rounded,
+              builder: (_) => const SmsRelayPage(embeddedInHub: true),
+            ),
+        ];
 
     if (entries.isEmpty) {
       return const SmsRelayPage();
     }
-    if (entries.length == 1) {
-      return entries.single.builder(context);
-    }
 
     final activeIdx = _index.clamp(0, entries.length - 1);
 
-    final switcherBar = Container(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        8 + MediaQuery.of(context).padding.top,
-        16,
-        8,
-      ),
-      decoration: BoxDecoration(
-        color: isGlass ? Colors.transparent : tokens.surface,
-        border: Border(bottom: BorderSide(color: tokens.border)),
-      ),
-      child: Container(
-        padding: const EdgeInsets.all(4),
-        decoration: BoxDecoration(
-          color: tokens.surfaceElevated,
-          borderRadius: BorderRadius.circular(tokens.smallRadius + 2),
-          border: Border.all(color: tokens.border),
-        ),
-        child: Row(
-          children: [
-            for (var i = 0; i < entries.length; i++)
-              Expanded(
-                child: Semantics(
-                  button: true,
-                  selected: i == activeIdx,
-                  label: entries[i].label,
-                  child: Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(tokens.smallRadius),
-                      onTap: () {
-                        if (_index != i) {
-                          setState(() => _index = i);
-                          HapticFeedback.selectionClick();
-                        }
-                      },
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        constraints: const BoxConstraints(minHeight: 44),
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        decoration: BoxDecoration(
-                          color: i == activeIdx
-                              ? tokens.primary
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(tokens.smallRadius),
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        VoWifiSessionOwner.instance,
+        RemoteGatewayService.instance.runningState,
+      ]),
+      builder: (context, _) {
+        final activeSvc = VoWifiSessionOwner.instance.activeService;
+        final imsLive = activeSvc?.registered == true;
+        final botLive = RemoteGatewayService.instance.isRunning;
+        final anyLive = imsLive || botLive;
+        final statusTone = anyLive ? tokens.success : tokens.textSecondary;
+        final pillText = imsLive && botLive
+            ? 'IMS · BOT LIVE'
+            : (imsLive
+                  ? 'IMS LIVE · SMS'
+                  : (botLive ? 'BOT LIVE · SMS' : 'IMS · SMS · BOT'));
+
+        return Scaffold(
+          backgroundColor: tokens.background,
+          body: Column(
+            children: [
+              Container(
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  10 + MediaQuery.paddingOf(context).top,
+                  16,
+                  10,
+                ),
+                decoration: BoxDecoration(
+                  color: tokens.surface,
+                  border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        PilotIconBox(
+                          icon: Icons.wifi_calling_3_rounded,
+                          tone: anyLive ? tokens.success : tokens.primary,
+                          size: 32,
+                          iconSize: 17,
                         ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(
-                              entries[i].icon,
-                              size: 16,
-                              color: i == activeIdx
-                                  ? tokens.onPrimary
-                                  : tokens.textSecondary,
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            '通信与接码中枢',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.textPrimary,
+                              letterSpacing: -0.3,
                             ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                entries[i].label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: i == activeIdx
-                                      ? FontWeight.w700
-                                      : FontWeight.w600,
-                                  color: i == activeIdx
-                                      ? tokens.onPrimary
-                                      : tokens.textSecondary,
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3.5,
+                          ),
+                          decoration: anyLive
+                              ? tokens.semanticPillDecoration(
+                                  statusTone,
+                                  radius: 999,
+                                )
+                              : tokens.neutralPillDecoration(radius: 999),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: statusTone,
                                 ),
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 5),
+                              Text(
+                                pillText,
+                                style: tokens.tabularStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: statusTone,
+                                  letterSpacing: 0.4,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
+                      ],
                     ),
-                  ),
+                    if (entries.length > 1) ...[
+                      const SizedBox(height: 10),
+                      PilotSegmentedBar(
+                        selectedIndex: activeIdx,
+                        onChanged: (next) => setState(() => _index = next),
+                        items: [
+                          for (var i = 0; i < entries.length; i++)
+                            PilotSegmentItem(
+                              label: entries[i].label,
+                              icon: entries[i].icon,
+                              showLiveDot:
+                                  (entries[i].id == 'vowifi' && imsLive) ||
+                                  (entries[i].id == 'sms-gateway' && botLive),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ],
                 ),
               ),
-          ],
-        ),
-      ),
-    );
-
-    return Scaffold(
-      backgroundColor: isGlass ? Colors.transparent : tokens.background,
-      body: Column(
-        children: [
-          if (isGlass)
-            GlassSurface(borderRadius: BorderRadius.zero, child: switcherBar)
-          else
-            switcherBar,
-          Expanded(
-            child: IndexedStack(
-              index: activeIdx,
-              children: [
-                for (var i = 0; i < entries.length; i++)
-                  LazyTabBody(
-                    key: ValueKey('comms:${entries[i].id}'),
-                    active: i == activeIdx,
-                    builder: entries[i].builder,
-                  ),
-              ],
-            ),
+              Expanded(
+                child: IndexedStack(
+                  index: activeIdx,
+                  children: [
+                    for (var i = 0; i < entries.length; i++)
+                      LazyTabBody(
+                        key: ValueKey('comms:${entries[i].id}'),
+                        active: i == activeIdx,
+                        builder: entries[i].builder,
+                      ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

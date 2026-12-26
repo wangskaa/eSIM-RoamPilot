@@ -2,6 +2,7 @@ import 'l10n.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../theme/pilot_theme_tokens.dart';
 import 'privacy_redaction.dart';
 import 'glass_surface.dart';
 
@@ -44,11 +45,12 @@ class AppleDialer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final foreground = CupertinoColors.label.resolveFrom(context);
+    final tokens = PilotThemeTokens.of(context);
+    final foreground = tokens.textPrimary;
     return Scaffold(
-      backgroundColor: CupertinoColors.systemBackground.resolveFrom(context),
+      backgroundColor: tokens.background,
       appBar: AppBar(
-        backgroundColor: CupertinoColors.systemBackground.resolveFrom(context),
+        backgroundColor: tokens.background,
         surfaceTintColor: Colors.transparent,
         automaticallyImplyLeading: false,
         centerTitle: false,
@@ -223,8 +225,7 @@ class AppleDialer extends StatelessWidget {
                                       error!,
                                       textAlign: TextAlign.center,
                                       style: messageStyle.copyWith(
-                                        color: CupertinoColors.systemRed
-                                            .resolveFrom(context),
+                                        color: tokens.danger,
                                       ),
                                     ),
                                   ),
@@ -264,14 +265,15 @@ class AppleDialer extends StatelessWidget {
                                     label: voWifiL10n(context).voWifiCall,
                                     onPressed: onCall,
                                     color: onCall == null
-                                        ? CupertinoColors.systemGrey3
-                                              .resolveFrom(context)
-                                        : CupertinoColors.systemGreen
-                                              .resolveFrom(context),
+                                        ? tokens.surfaceElevated
+                                        : tokens.success,
+                                    borderColor: onCall == null
+                                        ? tokens.border
+                                        : null,
                                     child: const Icon(
                                       CupertinoIcons.phone_fill,
                                       size: 34,
-                                      color: CupertinoColors.white,
+                                      color: Colors.white,
                                     ),
                                   ),
                                 ),
@@ -308,6 +310,7 @@ class AppleDialer extends StatelessWidget {
   }
 
   Widget _key(BuildContext context, String digit, double diameter) {
+    final tokens = PilotThemeTokens.of(context);
     final letters =
         const {
           '2': 'ABC',
@@ -321,7 +324,7 @@ class AppleDialer extends StatelessWidget {
           '0': '+',
         }[digit] ??
         '';
-    final foreground = CupertinoColors.label.resolveFrom(context);
+    final foreground = tokens.textPrimary;
     return SizedBox(
       width: diameter,
       height: diameter,
@@ -338,7 +341,8 @@ class AppleDialer extends StatelessWidget {
                 onDigit('+');
               }
             : null,
-        color: CupertinoColors.tertiarySystemFill.resolveFrom(context),
+        color: tokens.surface,
+        borderColor: tokens.border,
         child: Padding(
           padding: const EdgeInsets.all(6),
           child: FittedBox(
@@ -354,7 +358,7 @@ class AppleDialer extends StatelessWidget {
                     height: 1.1,
                     letterSpacing: 1.5,
                     fontWeight: FontWeight.w500,
-                    color: foreground,
+                    color: tokens.textSecondary,
                   ),
                 ),
               ],
@@ -379,9 +383,8 @@ class AppleDialer extends StatelessWidget {
     VoidCallback onTap,
     double labelHeight,
   ) {
-    final color = selected
-        ? CupertinoColors.systemBlue.resolveFrom(context)
-        : CupertinoColors.secondaryLabel.resolveFrom(context);
+    final tokens = PilotThemeTokens.of(context);
+    final color = selected ? tokens.primary : tokens.textSecondary;
     return Expanded(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 3),
@@ -393,7 +396,12 @@ class AppleDialer extends StatelessWidget {
           selected: selected,
           onPressed: onTap,
           radius: 22,
-          color: selected ? color.withValues(alpha: .10) : Colors.transparent,
+          color: selected
+              ? color.withValues(alpha: tokens.isDark ? .16 : .10)
+              : Colors.transparent,
+          borderColor: selected
+              ? color.withValues(alpha: tokens.isDark ? .36 : .24)
+              : null,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
             child: Column(
@@ -431,6 +439,7 @@ class _DialPressButton extends StatefulWidget {
     required this.child,
     this.onLongPress,
     this.color = Colors.transparent,
+    this.borderColor,
     this.radius,
     this.selected,
   });
@@ -438,6 +447,7 @@ class _DialPressButton extends StatefulWidget {
   final VoidCallback? onPressed, onLongPress;
   final Widget child;
   final Color color;
+  final Color? borderColor;
   final double? radius;
   final bool? selected;
   @override
@@ -497,6 +507,9 @@ class _DialPressButtonState extends State<_DialPressButton> {
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: widget.color,
+                  border: widget.borderColor == null
+                      ? null
+                      : Border.all(color: widget.borderColor!),
                   shape: widget.radius == null
                       ? BoxShape.circle
                       : BoxShape.rectangle,

@@ -332,8 +332,6 @@ func (s *Session) connectOnce() error {
 		s.Logger.Debug("正在连接到 ePDG", logger.String("addr", s.cfg.EpDGAddr))
 	}
 
-	go s.logSessionStats(60 * time.Second)
-
 	resumed := false
 	// 检查是否有存活的 Ticket，实施 RFC 5723 快速恢复
 	if s.canResumeAuthenticatedSession() && len(s.resumeTicket) > 0 && len(s.resumeOldSKd) > 0 {

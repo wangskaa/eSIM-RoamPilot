@@ -93,6 +93,7 @@ type Engine struct {
 	terminal                 bool
 	imei                     string
 	audio                    *net.UDPConn
+	audioNotify              chan struct{}
 	audioToken               string
 	audioPort                int
 	ikeAuthDiagnostic        *ikeAuthDiagnosticStatus
@@ -104,7 +105,7 @@ func NewEngine(host Host) *Engine {
 	// The production logger otherwise defaults to info and may log subscriber
 	// identity. Mobile diagnostics are explicit structured events instead.
 	_ = logger.Init("error", "json")
-	return &Engine{host: host, phase: "idle", imei: makeDeviceIMEI()}
+	return &Engine{host: host, phase: "idle", imei: makeDeviceIMEI(), audioNotify: make(chan struct{})}
 }
 
 func (e *Engine) Start(configJSON string) error {
@@ -145,6 +146,9 @@ func (e *Engine) Start(configJSON string) error {
 	e.ikeStage, e.attempt = "", 0
 	e.ikeAuthDiagnostic, e.connectionPolicy = nil, nil
 	e.ikeAuthRequestDiagnostic = nil
+	if e.audioNotify == nil {
+		e.audioNotify = make(chan struct{})
+	}
 	e.mu.Unlock()
 	go e.serve(run)
 	return nil
@@ -164,6 +168,7 @@ func (e *Engine) Stop() error {
 		run.cancel()
 	}
 	e.closeAudioLocked()
+	e.signalAudioLocked()
 	e.mu.Unlock()
 	if run != nil {
 		select {
@@ -559,9 +564,37 @@ func (e *Engine) connectCycle(run *runningSession, config engineConfig, effectiv
 		}()
 	}
 	var renewalFailure error
-	ticker := time.NewTicker(250 * time.Millisecond)
+	stateChanges := service.StateChanges()
+	const (
+		idleStatusInterval = 15 * time.Second
+		callStatusInterval = 1 * time.Second
+	)
+	currentInterval := idleStatusInterval
+	ticker := time.NewTicker(currentInterval)
 	defer ticker.Stop()
 	lastStatus := ""
+	syncCallAndStatus := func() error {
+		call := service.CallStatus()
+		if renewalFailure != nil && !registrationRecoveryMustWait(call) {
+			return renewalFailure
+		}
+		e.syncAudio(call)
+		inCall := call.State != "" && call.State != "idle" && call.State != "ended" && call.State != "failed" && call.State != "unavailable"
+		desiredInterval := idleStatusInterval
+		if inCall {
+			desiredInterval = callStatusInterval
+		}
+		if desiredInterval != currentInterval {
+			currentInterval = desiredInterval
+			ticker.Reset(currentInterval)
+		}
+		status := e.Status()
+		if status != lastStatus {
+			e.host.OnEvent(status)
+			lastStatus = status
+		}
+		return nil
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -607,6 +640,9 @@ func (e *Engine) connectCycle(run *runningSession, config engineConfig, effectiv
 				} else if checking {
 					startMaintenance(true)
 				}
+				if syncErr := syncCallAndStatus(); syncErr != nil {
+					return syncErr
+				}
 				continue
 			}
 			operation := "registration renewal"
@@ -626,6 +662,9 @@ func (e *Engine) connectCycle(run *runningSession, config engineConfig, effectiv
 				e.lastError = "IMS " + operation + " failed; current call is preserved, reconnecting after hangup"
 			}
 			e.mu.Unlock()
+			if syncErr := syncCallAndStatus(); syncErr != nil {
+				return syncErr
+			}
 		case err := <-tunnelDone:
 			if err == nil {
 				return errors.New("tunnel disconnected")
@@ -636,16 +675,13 @@ func (e *Engine) connectCycle(run *runningSession, config engineConfig, effectiv
 				return errors.New("IMS transport disconnected")
 			}
 			return err
-		case <-ticker.C:
-			call := service.CallStatus()
-			if renewalFailure != nil && !registrationRecoveryMustWait(call) {
-				return renewalFailure
+		case <-stateChanges:
+			if syncErr := syncCallAndStatus(); syncErr != nil {
+				return syncErr
 			}
-			e.syncAudio(call)
-			status := e.Status()
-			if status != lastStatus {
-				e.host.OnEvent(status)
-				lastStatus = status
+		case <-ticker.C:
+			if syncErr := syncCallAndStatus(); syncErr != nil {
+				return syncErr
 			}
 		}
 	}

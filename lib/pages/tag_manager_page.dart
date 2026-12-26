@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
+
+import '../l10n/app_localizations.dart';
 import '../services/profile_metadata_service.dart';
+import '../theme/pilot_theme_tokens.dart';
+import '../utils/iccid_formatter.dart';
 import '../utils/profile_tag_utils.dart';
-import '../theme/app_theme.dart';
+import '../widgets/common/loading_spinner.dart';
 import '../widgets/common/pilot_visuals.dart';
 import '../widgets/styled_header_scaffold.dart';
-import '../utils/iccid_formatter.dart';
-import '../l10n/app_localizations.dart';
 
 class TagManagerPage extends StatefulWidget {
   const TagManagerPage({super.key});
@@ -18,7 +20,7 @@ class _TagManagerPageState extends State<TagManagerPage> {
   bool _isLoading = true;
   Map<String, List<ProfileMetadata>> _tagsToProfiles = {};
   List<String> _sortedTags = [];
-  String _searchQuery = "";
+  String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
 
   @override
@@ -43,16 +45,8 @@ class _TagManagerPageState extends State<TagManagerPage> {
       for (final profile in profiles) {
         for (final tagStr in profile.tags) {
           try {
-            // Re-parse to ensure consistency? Or trust DB string?
-            // The DB stores them as raw strings (e.g. "t:Work" or "d:251231:Note").
-            // We should group by the raw string itself as it represents identity.
-            if (!map.containsKey(tagStr)) {
-              map[tagStr] = [];
-            }
-            map[tagStr]!.add(profile);
-          } catch (e) {
-            // Ignore parse errors
-          }
+            map.putIfAbsent(tagStr, () => []).add(profile);
+          } catch (_) {}
         }
       }
 
@@ -66,9 +60,16 @@ class _TagManagerPageState extends State<TagManagerPage> {
       });
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
+        final isZh = Localizations.localeOf(
           context,
-        ).showSnackBar(SnackBar(content: Text("Failed to load tags: $e")));
+        ).languageCode.startsWith('zh');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isZh ? '加载标签失败：$e' : 'Failed to load tags: $e',
+            ),
+          ),
+        );
         setState(() => _isLoading = false);
       }
     }
@@ -82,68 +83,103 @@ class _TagManagerPageState extends State<TagManagerPage> {
       final profiles = _tagsToProfiles[tagStr] ?? [];
       return profiles.any(
         (p) =>
-            (p.displayName.toLowerCase().contains(query)) ||
-            (p.iccid.toLowerCase().contains(query)),
+            p.displayName.toLowerCase().contains(query) ||
+            p.iccid.toLowerCase().contains(query),
       );
     }).toList();
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
     final filtered = _filteredTags;
+    final bottomPad = MediaQuery.paddingOf(context).bottom + 28;
 
     return StyledHeaderScaffold(
-      title: AppLocalizations.of(context)!.tagManager,
-      subtitle: AppLocalizations.of(
-        context,
-      )!.activeTagsCount(_sortedTags.length),
+      title: l10n.tagManager,
+      subtitle: l10n.activeTagsCount(_sortedTags.length),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? Center(child: LoadingSpinner(color: tokens.primary))
           : Column(
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                  child: TextField(
-                    controller: _searchController,
-                    decoration: InputDecoration(
-                      hintText: AppLocalizations.of(
-                        context,
-                      )!.searchTagsOrProfiles,
-                      prefixIcon: const Icon(Icons.search),
-                      suffixIcon: _searchQuery.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear),
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _searchQuery = "");
-                              },
-                            )
-                          : null,
-                      filled: true,
-                      fillColor: theme.colorScheme.surface,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        borderSide: BorderSide(
-                          color: AppTheme.surfaceSubtle(context),
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                  child: SizedBox(
+                    height: 42,
+                    child: TextField(
+                      controller: _searchController,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.textPrimary,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: l10n.searchTagsOrProfiles,
+                        hintStyle: TextStyle(
+                          fontSize: 13,
+                          color: tokens.textTertiary,
+                        ),
+                        prefixIcon: Icon(
+                          Icons.search_rounded,
+                          size: 18,
+                          color: tokens.textSecondary,
+                        ),
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: Icon(
+                                  Icons.clear_rounded,
+                                  size: 17,
+                                  color: tokens.textSecondary,
+                                ),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                              )
+                            : null,
+                        filled: true,
+                        fillColor: tokens.surface,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(
+                            tokens.mediumRadius,
+                          ),
+                          borderSide: BorderSide(color: tokens.border),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(
+                            tokens.mediumRadius,
+                          ),
+                          borderSide: BorderSide(
+                            color: tokens.borderActive,
+                            width: 1.4,
+                          ),
                         ),
                       ),
+                      onChanged: (v) => setState(() => _searchQuery = v),
                     ),
-                    onChanged: (v) => setState(() => _searchQuery = v),
                   ),
                 ),
                 Expanded(
                   child: filtered.isEmpty
-                      ? _buildEmptyState()
+                      ? _buildEmptyState(tokens, l10n)
                       : ListView.builder(
-                          padding: const EdgeInsets.all(20),
+                          padding: EdgeInsets.fromLTRB(16, 10, 16, bottomPad),
                           itemCount: filtered.length,
                           itemBuilder: (context, index) {
                             final tagStr = filtered[index];
                             final profiles = _tagsToProfiles[tagStr] ?? [];
                             final tag = ProfileTag.parse(tagStr);
-
-                            return _buildTagExpansionTile(tag, profiles);
+                            return _buildTagExpansionTile(
+                              tokens,
+                              l10n,
+                              tag,
+                              profiles,
+                            );
                           },
                         ),
                 ),
@@ -152,160 +188,190 @@ class _TagManagerPageState extends State<TagManagerPage> {
     );
   }
 
-  Widget _buildEmptyState() {
+  Widget _buildEmptyState(PilotThemeTokens tokens, AppLocalizations l10n) {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.label_off_outlined,
-            size: 64,
-            color: AppTheme.onSurfaceVerySubtle(context),
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 360),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(tokens.cardRadius),
+            border: Border.all(color: tokens.border),
           ),
-          const SizedBox(height: 16),
-          Text(
-            AppLocalizations.of(context)!.noTagsFound,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-              color: AppTheme.onSurfaceSubtle(context),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 40),
-            child: Text(
-              AppLocalizations.of(context)!.addTagsFromProfileMenu,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 14,
-                color: AppTheme.onSurfaceVerySubtle(context),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              PilotIconBox(
+                icon: Icons.label_off_outlined,
+                tone: tokens.textTertiary,
+                size: 52,
+                iconSize: 24,
               ),
-            ),
+              const SizedBox(height: 14),
+              Text(
+                l10n.noTagsFound,
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                l10n.addTagsFromProfileMenu,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.45,
+                  color: tokens.textSecondary,
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 
   Widget _buildTagExpansionTile(
+    PilotThemeTokens tokens,
+    AppLocalizations l10n,
     ProfileTag tag,
     List<ProfileMetadata> profiles,
   ) {
-    final theme = Theme.of(context);
     final isDate = tag is DateTag;
     final color = isDate
-        ? (tag).countdown.isNegative
-              ? Colors.red
-              : theme.colorScheme.secondary
-        : theme.colorScheme.primary;
+        ? (tag.countdown.isNegative ? tokens.danger : tokens.secondary)
+        : tokens.primary;
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.surfaceSubtle(context)),
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(color: tokens.border),
       ),
-      child: ExpansionTile(
-        shape: const RoundedRectangleBorder(side: BorderSide.none),
-        collapsedShape: const RoundedRectangleBorder(side: BorderSide.none),
-        leading: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Icon(
-            isDate ? Icons.calendar_today : Icons.label_outline,
-            size: 18,
-            color: color,
-          ),
-        ),
-        title: Text(
-          isDate ? (tag).displayDate : (tag as TextTag).text,
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w600,
-            color: theme.colorScheme.onSurface,
-          ),
-        ),
-        subtitle: Text(
-          AppLocalizations.of(context)!.profileCount(profiles.length),
-          style: TextStyle(
-            fontSize: 12,
-            color: AppTheme.onSurfaceSubtle(context),
-          ),
-        ),
-        trailing: isDate
-            ? Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  _formatCountdown(context, (tag).countdown),
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: color,
-                  ),
-                ),
-              )
-            : null,
-        children: [
-          const Divider(height: 1),
-          ...profiles.map(
-            (p) => ListTile(
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        child: Material(
+          type: MaterialType.transparency,
+          child: Theme(
+            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              tilePadding: const EdgeInsets.symmetric(
+                horizontal: 14,
                 vertical: 4,
               ),
-              leading: IsoCountryBadge(
-                isoCode: p.flag,
-                mcc: p.mcc,
-                mnc: p.mnc,
-                iccid: p.iccid,
-                compact: true,
+              iconColor: tokens.textSecondary,
+              collapsedIconColor: tokens.textSecondary,
+              leading: PilotIconBox(
+                icon: isDate
+                    ? Icons.calendar_today_rounded
+                    : Icons.label_outline_rounded,
+                tone: color,
+                size: 36,
+                iconSize: 18,
               ),
               title: Text(
-                ProfileTagUtils.parse(
-                  p.nickname,
-                  regionCode: p.flag,
-                ).displayName,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
+                isDate ? tag.displayDate : (tag as TextTag).text,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
                 ),
               ),
-              subtitle: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    "${AppLocalizations.of(context)!.iccid}: ${IccidFormatter.forDisplay(p.iccid)}",
-                    style: AppTheme.mono(
-                      TextStyle(
-                        fontSize: 11,
-                        color: AppTheme.onSurfaceSubtle(context),
+              subtitle: Text(
+                l10n.profileCount(profiles.length),
+                style: TextStyle(fontSize: 12, color: tokens.textSecondary),
+              ),
+              trailing: isDate
+                  ? Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3.5,
                       ),
-                    ),
-                  ),
-                  if (p.eid != null)
-                    Text(
-                      "EID: ${p.eid}",
-                      style: AppTheme.mono(
-                        TextStyle(
-                          fontSize: 10,
-                          color: AppTheme.onSurfaceVerySubtle(context),
+                      decoration: tokens.semanticPillDecoration(
+                        color,
+                        radius: 6,
+                      ),
+                      child: Text(
+                        _formatCountdown(context, tag.countdown),
+                        style: tokens.tabularStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: color,
                         ),
                       ),
-                    ),
+                    )
+                  : null,
+              children: [
+                Divider(height: 1, color: tokens.borderSubtle),
+                for (var i = 0; i < profiles.length; i++) ...[
+                  if (i > 0)
+                    Divider(height: 1, indent: 60, color: tokens.borderSubtle),
+                  _buildProfileRow(tokens, l10n, profiles[i]),
                 ],
-              ),
-              onTap: () {
-                // Future: Navigate and select this profile
-              },
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProfileRow(
+    PilotThemeTokens tokens,
+    AppLocalizations l10n,
+    ProfileMetadata p,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      child: Row(
+        children: [
+          IsoCountryBadge(
+            isoCode: p.flag,
+            mcc: p.mcc,
+            mnc: p.mnc,
+            iccid: p.iccid,
+            compact: true,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  ProfileTagUtils.parse(
+                    p.nickname,
+                    regionCode: p.flag,
+                  ).displayName,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${l10n.iccid}: ${IccidFormatter.forDisplay(p.iccid)}',
+                  style: tokens.monoStyle(
+                    fontSize: 11,
+                    color: tokens.textSecondary,
+                  ),
+                ),
+                if (p.eid != null)
+                  Text(
+                    'EID: ${p.eid}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: tokens.monoStyle(
+                      fontSize: 10.5,
+                      color: tokens.textTertiary,
+                    ),
+                  ),
+              ],
             ),
           ),
         ],

@@ -29,6 +29,25 @@ import java.util.concurrent.atomic.AtomicReference
  */
 class VoWiFiEngineForegroundService : Service() {
     companion object {
+        @Suppress("DEPRECATION")
+        internal fun wifiLockModeForState(inCall: Boolean, sdkInt: Int): Int =
+            if (inCall && sdkInt >= Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
+
+        private fun resolveBrandSmallIcon(context: Context, fallbackResId: Int): Int {
+            val brandRes = runCatching {
+                context.resources.getIdentifier(
+                    "ic_launcher_mono_vec",
+                    "drawable",
+                    context.packageName,
+                )
+            }.getOrDefault(0)
+            return if (brandRes != 0) brandRes else fallbackResId
+        }
+
         private const val TAG = "VoWiFiForegroundSvc"
         private const val CHANNEL_STATUS = "esim_roampilot_vowifi_status"
         private const val CHANNEL_CALL = "esim_roampilot_vowifi_call"
@@ -129,8 +148,9 @@ class VoWiFiEngineForegroundService : Service() {
                 Notification.Builder(context)
             }
             builder
-                .setSmallIcon(android.R.drawable.sym_call_incoming)
-                .setContentTitle("Wi-Fi 通话来电")
+                .setSmallIcon(resolveBrandSmallIcon(context, android.R.drawable.sym_call_incoming))
+                .setColor(0xFF4F46E5.toInt())
+                .setContentTitle("SimPilot · Wi-Fi 通话来电")
                 .setContentText(peer.ifBlank { "未知号码" })
                 .setOngoing(true)
                 .setAutoCancel(true)
@@ -184,7 +204,7 @@ class VoWiFiEngineForegroundService : Service() {
                 )
             }
 
-            val title = if (sender.isNotBlank()) "Wi-Fi 通话短信 · $sender" else "Wi-Fi 通话新短信"
+            val title = if (sender.isNotBlank()) "SimPilot · Wi-Fi 通话短信 ($sender)" else "SimPilot · Wi-Fi 通话新短信"
             val body = content.ifBlank { "点按打开查看短信内容" }
 
             val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -194,7 +214,8 @@ class VoWiFiEngineForegroundService : Service() {
                 Notification.Builder(context)
             }
             builder
-                .setSmallIcon(android.R.drawable.stat_notify_chat)
+                .setSmallIcon(resolveBrandSmallIcon(context, android.R.drawable.stat_notify_chat))
+                .setColor(0xFF4F46E5.toInt())
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(Notification.BigTextStyle().bigText(body))
@@ -260,7 +281,7 @@ class VoWiFiEngineForegroundService : Service() {
                 nm.createNotificationChannel(
                     NotificationChannel(
                         CHANNEL_SMS,
-                        "VoWiFi Messages",
+                        "Wi-Fi 通话短信提醒",
                         NotificationManager.IMPORTANCE_HIGH,
                     ).apply {
                         description = "Wi-Fi 通话新短信与验证码提醒"
@@ -272,6 +293,11 @@ class VoWiFiEngineForegroundService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private var currentWifiLockMode: Int? = null
+    private var foregroundStarted: Boolean = false
+    private var lastTitle: String? = null
+    private var lastText: String? = null
+    private var lastInCall: Boolean? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -325,7 +351,18 @@ class VoWiFiEngineForegroundService : Service() {
         val text = intent?.getStringExtra(EXTRA_TEXT) ?: "IMS 会话后台保持在线"
         val inCall = intent?.getBooleanExtra(EXTRA_IN_CALL, false) ?: false
 
-        acquireLocks()
+        acquireLocks(inCall)
+        if (foregroundStarted &&
+            intent?.action == ACTION_UPDATE &&
+            title == lastTitle &&
+            text == lastText &&
+            inCall == lastInCall
+        ) {
+            return START_NOT_STICKY
+        }
+        lastTitle = title
+        lastText = text
+        lastInCall = inCall
         val notification = buildNotification(title, text, inCall)
         val hasMicPerm = ContextCompat.checkSelfPermission(
             this,
@@ -343,6 +380,7 @@ class VoWiFiEngineForegroundService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+            foregroundStarted = true
         } catch (e: Throwable) {
             Log.w(TAG, "startForeground fallback: ${e.message}")
             runCatching {
@@ -355,12 +393,17 @@ class VoWiFiEngineForegroundService : Service() {
                 } else {
                     startForeground(NOTIFICATION_ID, notification)
                 }
+                foregroundStarted = true
             }
         }
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        foregroundStarted = false
+        lastTitle = null
+        lastText = null
+        lastInCall = null
         releaseLocks()
         clearIncomingCallNotification(this)
         super.onDestroy()
@@ -393,7 +436,8 @@ class VoWiFiEngineForegroundService : Service() {
             Notification.Builder(this)
         }
         builder
-            .setSmallIcon(android.R.drawable.stat_sys_phone_call)
+            .setSmallIcon(resolveBrandSmallIcon(this, android.R.drawable.stat_sys_phone_call))
+            .setColor(0xFF4F46E5.toInt())
             .setContentTitle(title)
             .setContentText(text)
             .setOngoing(true)
@@ -411,7 +455,7 @@ class VoWiFiEngineForegroundService : Service() {
     }
 
     @Suppress("WakelockTimeout")
-    private fun acquireLocks() {
+    private fun acquireLocks(inCall: Boolean) {
         if (wakeLock?.isHeld != true) {
             val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
             val lock = wakeLock ?: pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "eSIMRoamPilot:VoWiFi")?.apply {
@@ -420,19 +464,23 @@ class VoWiFiEngineForegroundService : Service() {
             wakeLock = lock
             runCatching { lock?.acquire() }
         }
-        if (wifiLock?.isHeld != true) {
+        val desiredWifiMode = wifiLockModeForState(inCall, Build.VERSION.SDK_INT)
+        if (currentWifiLockMode != desiredWifiMode || wifiLock?.isHeld != true) {
             val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
-            } else {
-                @Suppress("DEPRECATION")
-                WifiManager.WIFI_MODE_FULL_HIGH_PERF
-            }
-            val lock = wifiLock ?: wm?.createWifiLock(mode, "eSIMRoamPilot:VoWiFi")?.apply {
+            val previousLock = wifiLock
+            val nextLock = wm?.createWifiLock(desiredWifiMode, "eSIMRoamPilot:VoWiFi")?.apply {
                 setReferenceCounted(false)
             }
-            wifiLock = lock
-            runCatching { lock?.acquire() }
+            // Acquire replacement lock before releasing previous lock (make-before-break)
+            // so Wi-Fi connectivity is never unguarded during standby <-> active call transitions.
+            runCatching { nextLock?.acquire() }
+            if (previousLock != null && previousLock !== nextLock) {
+                runCatching {
+                    if (previousLock.isHeld) previousLock.release()
+                }
+            }
+            wifiLock = nextLock
+            currentWifiLockMode = desiredWifiMode
         }
     }
 
@@ -445,5 +493,6 @@ class VoWiFiEngineForegroundService : Service() {
             if (wifiLock?.isHeld == true) wifiLock?.release()
         }
         wifiLock = null
+        currentWifiLockMode = null
     }
 }

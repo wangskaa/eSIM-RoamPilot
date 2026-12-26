@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../widgets/styled_header_scaffold.dart';
-import '../theme/app_theme.dart';
+
 import '../l10n/app_localizations.dart';
+import '../theme/pilot_theme_tokens.dart';
+import '../widgets/common/pilot_visuals.dart';
+import '../widgets/styled_header_scaffold.dart';
 
 class AramInfoPage extends StatefulWidget {
   const AramInfoPage({super.key});
@@ -49,66 +51,145 @@ class _AramInfoPageState extends State<AramInfoPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
+    final bottomPad = MediaQuery.paddingOf(context).bottom + 28;
+
     return StyledHeaderScaffold(
       title: l10n.aramInfoTitle,
       subtitle: l10n.aramInfoSubtitle,
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
+        padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPad),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildSectionHeader(context, l10n.whatIsAram),
-            const SizedBox(height: 12),
-            Text(
-              l10n.aramDescription,
-              style: TextStyle(
-                color: AppTheme.onSurfaceSubtle(context),
-                height: 1.5,
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                borderRadius: BorderRadius.circular(tokens.cardRadius),
+                border: Border.all(color: tokens.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      PilotIconBox(
+                        icon: Icons.verified_user_outlined,
+                        tone: tokens.primary,
+                        size: 36,
+                        iconSize: 18,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _buildSectionHeader(context, l10n.whatIsAram),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    l10n.aramDescription,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: tokens.textSecondary,
+                      height: 1.5,
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 32),
-            _buildSectionHeader(context, l10n.appCertHashes),
-            const SizedBox(height: 12),
-            Text(
-              l10n.aramSigningHistoryInstruction,
-              style: TextStyle(
-                color: AppTheme.onSurfaceSubtle(context),
-                height: 1.5,
-              ),
-            ),
-            const SizedBox(height: 24),
-            ...(_sha1?.map(
-                  (hash) => Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: _buildHashCard(context, l10n.certSha1Hash, hash),
-                  ),
-                ) ??
-                [
-                  _buildHashCard(
-                    context,
-                    l10n.certSha1Hash,
-                    _loading ? l10n.initializing : l10n.unavailable,
-                    isLoading: _loading,
-                  ),
-                ]),
-            const SizedBox(height: 32),
-            _buildSectionHeader(context, l10n.troubleshooting),
             const SizedBox(height: 16),
-            _buildBulletPoint(context, l10n.troubleStep1, Icons.usb_rounded),
-            _buildBulletPoint(
-              context,
-              l10n.troubleStep2,
-              Icons.sim_card_rounded,
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                borderRadius: BorderRadius.circular(tokens.cardRadius),
+                border: Border.all(color: tokens.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      PilotIconBox(
+                        icon: Icons.key_rounded,
+                        tone: tokens.secondary,
+                        size: 36,
+                        iconSize: 18,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _buildSectionHeader(context, l10n.appCertHashes),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    l10n.aramSigningHistoryInstruction,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: tokens.textSecondary,
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  ...(_sha1?.map(
+                        (hash) => Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: _buildHashCard(
+                            context,
+                            l10n.certSha1Hash,
+                            hash,
+                          ),
+                        ),
+                      ) ??
+                      [
+                        _buildHashCard(
+                          context,
+                          l10n.certSha1Hash,
+                          _loading ? l10n.initializing : l10n.unavailable,
+                          isLoading: _loading,
+                        ),
+                      ]),
+                ],
+              ),
             ),
-            _buildBulletPoint(
-              context,
-              l10n.troubleStep3,
-              Icons.build_circle_outlined,
-            ),
-            _buildBulletPoint(
-              context,
-              l10n.troubleStep4,
-              Icons.shield_outlined,
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                borderRadius: BorderRadius.circular(tokens.cardRadius),
+                border: Border.all(color: tokens.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildSectionHeader(context, l10n.troubleshooting),
+                  const SizedBox(height: 14),
+                  _buildBulletPoint(
+                    context,
+                    l10n.troubleStep1,
+                    Icons.usb_rounded,
+                  ),
+                  _buildBulletPoint(
+                    context,
+                    l10n.troubleStep2,
+                    Icons.sim_card_rounded,
+                  ),
+                  _buildBulletPoint(
+                    context,
+                    l10n.troubleStep3,
+                    Icons.build_circle_outlined,
+                  ),
+                  _buildBulletPoint(
+                    context,
+                    l10n.troubleStep4,
+                    Icons.shield_outlined,
+                    isLast: true,
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -117,12 +198,14 @@ class _AramInfoPageState extends State<AramInfoPage> {
   }
 
   Widget _buildSectionHeader(BuildContext context, String title) {
+    final tokens = PilotThemeTokens.of(context);
     return Text(
       title,
-      style: const TextStyle(
-        fontSize: 18,
-        fontWeight: FontWeight.bold,
-        letterSpacing: -0.5,
+      style: TextStyle(
+        fontSize: 16,
+        fontWeight: FontWeight.w700,
+        color: tokens.textPrimary,
+        letterSpacing: -0.3,
       ),
     );
   }
@@ -133,14 +216,15 @@ class _AramInfoPageState extends State<AramInfoPage> {
     String hash, {
     bool isLoading = false,
   }) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
+    final l10n = AppLocalizations.of(context)!;
 
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: theme.colorScheme.outlineVariant),
+        color: tokens.cockpitSurface,
+        borderRadius: BorderRadius.circular(tokens.mediumRadius),
+        border: Border.all(color: tokens.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -148,44 +232,44 @@ class _AramInfoPageState extends State<AramInfoPage> {
           Text(
             label,
             style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.bold,
-              color: theme.colorScheme.primary,
-              letterSpacing: 0.5,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: tokens.primary,
+              letterSpacing: 0.4,
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 6),
           Row(
             children: [
               Expanded(
                 child: SelectableText(
                   hash,
-                  style: AppTheme.mono(
-                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                  style: tokens.monoStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.textPrimary,
                   ),
                 ),
               ),
-              if (!isLoading && hash != AppLocalizations.of(context)!.unavailable)
+              if (!isLoading && hash != l10n.unavailable)
                 Material(
                   color: Colors.transparent,
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(tokens.smallRadius),
                     onTap: () {
                       Clipboard.setData(ClipboardData(text: hash));
+                      HapticFeedback.lightImpact();
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            AppLocalizations.of(context)!.hashCopied,
-                          ),
-                        ),
+                        SnackBar(content: Text(l10n.hashCopied)),
                       );
                     },
-                    child: Container(
-                      padding: const EdgeInsets.all(8),
+                    child: SizedBox(
+                      width: 44,
+                      height: 40,
                       child: Icon(
                         Icons.copy_rounded,
-                        size: 20,
-                        color: theme.colorScheme.primary,
+                        size: 18,
+                        color: tokens.primary,
                       ),
                     ),
                   ),
@@ -197,29 +281,32 @@ class _AramInfoPageState extends State<AramInfoPage> {
     );
   }
 
-  Widget _buildBulletPoint(BuildContext context, String text, IconData icon) {
-    final theme = Theme.of(context);
+  Widget _buildBulletPoint(
+    BuildContext context,
+    String text,
+    IconData icon, {
+    bool isLast = false,
+  }) {
+    final tokens = PilotThemeTokens.of(context);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16.0),
+      padding: EdgeInsets.only(bottom: isLast ? 0 : 12),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.primary.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(icon, size: 16, color: theme.colorScheme.primary),
+          PilotIconBox(
+            icon: icon,
+            tone: tokens.primary,
+            size: 32,
+            iconSize: 16,
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 12),
           Expanded(
             child: Text(
               text,
               style: TextStyle(
-                color: AppTheme.onSurfaceSubtle(context),
-                height: 1.5,
-                fontSize: 14,
+                color: tokens.textSecondary,
+                height: 1.48,
+                fontSize: 13,
               ),
             ),
           ),

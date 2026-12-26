@@ -371,18 +371,37 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
   Future<bool> _confirmHalDownload({required bool write}) async {
     if (!_isHalDownload) return true;
     final l10n = AppLocalizations.of(context)!;
-    return await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.seHalDownloadTitle),
-        content: Text(write ? l10n.seHalInstallWarning : l10n.seHalPreviewWarning),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(l10n.cancel)),
-          TextButton(onPressed: () => Navigator.pop(context, true), child: Text(write ? l10n.seHalAcceptInstall : l10n.seHalContinuePreview)),
-        ],
-      ),
-    ) ?? false;
+    return await showGeneralDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          barrierLabel: l10n.cancel,
+          barrierColor: Colors.black.withValues(alpha: 0.62),
+          transitionDuration: const Duration(milliseconds: 180),
+          pageBuilder: (dialogCtx, anim1, anim2) {
+            final tokens = PilotThemeTokens.of(dialogCtx);
+            return SimpleDialogContainer(
+              title: l10n.seHalDownloadTitle,
+              secondaryActionLabel: l10n.cancel,
+              onSecondaryAction: () => Navigator.pop(dialogCtx, false),
+              primaryActionLabel: write
+                  ? l10n.seHalAcceptInstall
+                  : l10n.seHalContinuePreview,
+              onPrimaryAction: () => Navigator.pop(dialogCtx, true),
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Text(
+                  write ? l10n.seHalInstallWarning : l10n.seHalPreviewWarning,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.5,
+                    color: tokens.textSecondary,
+                  ),
+                ),
+              ),
+            );
+          },
+        ) ??
+        false;
   }
 
   Future<void> _startPreview() async {
@@ -1231,343 +1250,491 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
   }
 
   Widget _buildLoading(BuildContext context, {bool isFetching = false}) {
+    final tokens = PilotThemeTokens.of(context);
     return SizedBox(
       width: double.infinity,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          if (_progress == null || isFetching)
-            const LoadingSpinner()
-          else
-            Container(
-              width: 400,
-              padding: const EdgeInsets.symmetric(horizontal: 32),
-              child: Column(
-                children: [
-                   LayoutBuilder(
-                     builder: (context, constraints) {
-                       final maxWidth = constraints.maxWidth;
-                       return SizedBox(
-                         height: 50, // Reserve height for turtle
-                         child: Stack(
-                           clipBehavior: Clip.none,
-                           alignment: Alignment.bottomCenter, // Align bar to bottom
-                           children: [
-                              // Progress Bar at bottom
-                              Container(
-                                 margin: const EdgeInsets.only(top: 40), // Push bar down
-                                 child: LinearProgressIndicator(
-                                   value: _progress,
-                                   minHeight: 8,
-                                   borderRadius: BorderRadius.circular(4),
-                                 ),
-                              ),
-                              // Turtle moving on top
-                              if (_progress != null)
-                                 AnimatedPositioned(
-                                     duration: const Duration(milliseconds: 30),
-                                     curve: Curves.easeInOut,
-                                     left: (maxWidth * _progress!) - 24, 
-                                     top: -5, // Slightly moved up to sit on top
-                                     child: Transform.flip(
-                                       flipX: true, // Face direction of progress (Right)
-                                       child: Image.asset(
-                                         'assets/turtle.webp',
-                                         width: 48,
-                                         height: 48,
-                                       ),
-                                     ),
-                                 ),
-                           ],
-                         ),
-                       );
-                     }
-                   ),
-                   const SizedBox(height: 12),
-                   Text("${(_progress! * 100).toInt()}%", style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 18)),
-                ],
-               ),
-             ),
-           const SizedBox(height: 24),
-           Text(isFetching ? AppLocalizations.of(context)!.loadingNotifications : (_statusMessage ?? AppLocalizations.of(context)!.processing), style: TextStyle(fontSize: 16, color: AppTheme.onSurface(context).withValues(alpha: 0.6))),
-         ],
-       ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (_progress == null || isFetching)
+              LoadingSpinner(color: tokens.primary)
+            else
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 400),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Column(
+                    children: [
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final maxWidth = constraints.maxWidth;
+                          return SizedBox(
+                            height: 50,
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              alignment: Alignment.bottomCenter,
+                              children: [
+                                Container(
+                                  margin: const EdgeInsets.only(top: 40),
+                                  child: LinearProgressIndicator(
+                                    value: _progress,
+                                    minHeight: 8,
+                                    backgroundColor: tokens.cockpitSurface,
+                                    valueColor: AlwaysStoppedAnimation<Color>(
+                                      tokens.primary,
+                                    ),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                ),
+                                if (_progress != null)
+                                  AnimatedPositioned(
+                                    duration: const Duration(milliseconds: 30),
+                                    curve: Curves.easeInOut,
+                                    left: (maxWidth * _progress!) - 24,
+                                    top: -5,
+                                    child: Transform.flip(
+                                      flipX: true,
+                                      child: Image.asset(
+                                        'assets/turtle.webp',
+                                        width: 48,
+                                        height: 48,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        "${(_progress! * 100).toInt()}%",
+                        style: tokens.tabularStyle(
+                          weight: FontWeight.w800,
+                          fontSize: 18,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            const SizedBox(height: 20),
+            Text(
+              isFetching
+                  ? AppLocalizations.of(context)!.loadingNotifications
+                  : (_statusMessage ??
+                        AppLocalizations.of(context)!.processing),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 14.5,
+                height: 1.45,
+                color: tokens.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
-    Widget _buildInput(BuildContext context) {
-    final theme = Theme.of(context);
+  Widget _buildInput(BuildContext context) {
+    final tokens = PilotThemeTokens.of(context);
     final l10n = AppLocalizations.of(context)!;
-    final isGlass = AppSettings().enableGlassUi;
+
+    final matchingIdField = PilotLabeledField(
+      label: l10n.matchingIdLabel,
+      child: TextField(
+        controller: _matchingIdController,
+        focusNode: _matchingIdFocusNode,
+        style: tokens.tabularStyle(
+          fontSize: 13.5,
+          color: _matchingIdErrorText != null
+              ? tokens.danger
+              : AppTheme.matchingId(context),
+        ),
+        inputFormatters: [
+          FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9\-]')),
+          TextInputFormatter.withFunction((oldValue, newValue) {
+            return newValue.copyWith(text: newValue.text.toUpperCase());
+          }),
+        ],
+        decoration: InputDecoration(
+          hintText: l10n.matchingIdHint,
+          errorText: _matchingIdErrorText,
+        ),
+      ),
+    );
+
+    final ccField = PilotLabeledField(
+      label: l10n.confirmationCodeLabel,
+      child: TextField(
+        controller: _ccController,
+        focusNode: _ccFocusNode,
+        style: tokens.tabularStyle(
+          fontSize: 13.5,
+          color: AppTheme.confirmationCode(context),
+        ),
+        decoration: InputDecoration(hintText: l10n.confirmationCodeHint),
+      ),
+    );
+
     return DropTarget(
       onDragDone: (detail) async {
         if (detail.files.isNotEmpty) {
-           await _handleImageFile(detail.files.first.path);
+          await _handleImageFile(detail.files.first.path);
         }
       },
       child: SingleChildScrollView(
         physics: const BouncingScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          28 + MediaQuery.paddingOf(context).bottom,
+        ),
         child: Center(
-          child: Container(
-            padding: const EdgeInsets.all(32),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 620),
             child: Column(
-               mainAxisSize: MainAxisSize.min,
-               crossAxisAlignment: CrossAxisAlignment.stretch,
-               children: [
-                  Text(l10n.activationCodeTitle, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: -0.5, color: theme.colorScheme.onSurface)),
-                  const SizedBox(height: 12),
-                  Text(l10n.activationCodeSubtitle, style: TextStyle(fontSize: 15, color: theme.colorScheme.onSurface.withValues(alpha: 0.6), height: 1.4)),
-                  const SizedBox(height: 32),
-                  _buildErrorDisplay(context),
-                    TextField(
-                     controller: _controller,
-                     focusNode: _fullFocusNode,
-                     autofocus: true,
-                     maxLines: null,
-                     keyboardType: TextInputType.multiline,
-                     style: AppTheme.mono(TextStyle(color: theme.colorScheme.onSurface, fontWeight: FontWeight.w400)),
-                    decoration: InputDecoration(
-                      labelText: l10n.fullActivationCodeLabel,
-                      hintText: l10n.fullActivationCodeHint,
-                      errorText: _fullErrorText,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
-                        borderSide: BorderSide(color: theme.colorScheme.outline.withValues(alpha: 0.5)),
-                      ),
-                      suffixIcon: Row(
-                        mainAxisSize: MainAxisSize.min,
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildErrorDisplay(context),
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: tokens.surface,
+                    borderRadius: BorderRadius.circular(tokens.cardRadius),
+                    border: Border.all(color: tokens.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
                         children: [
-                          IconButton(
-                            tooltip: l10n.pasteFromClipboardTooltip,
-                            icon: const Icon(Icons.content_paste_outlined),
-                            onPressed: () async {
-                              final data = await Clipboard.getData(Clipboard.kTextPlain);
-                              final text = data?.text;
-                              if (text != null && mounted) {
-                                // Paste only if it begins with LPA:1$
-                                if (text.startsWith('LPA:1\$')) {
-                                  _controller.text = text;
-                                } else {
-                                  setState(() => _error = l10n.invalidLpaClipboard);
-                                }
-                              }
-                            },
+                          PilotIconBox(
+                            icon: Icons.sim_card_download_rounded,
+                            tone: tokens.primary,
+                            size: 38,
+                            iconSize: 19,
                           ),
-                          IconButton(
-                            tooltip: l10n.selectFromGalleryTooltip,
-                            icon: const Icon(Icons.image_outlined),
-                            onPressed: () async {
-                                final result = await FilePicker.platform.pickFiles(type: FileType.image);
-                                if (!mounted) return;
-                                if (result != null && result.files.single.path != null) {
-                                   await _handleImageFile(result.files.single.path!);
-                                }
-                            },
-                          ),
-                          if (!PlatformX.isWindows && !PlatformX.isLinux)
-                          IconButton(
-                            tooltip: l10n.scanQrCodeTooltip,
-                            icon: const Icon(Icons.qr_code_scanner),
-                            onPressed: () async {
-                              final code = await Navigator.push<String>(
-                                context,
-                                MaterialPageRoute(builder: (context) => const QrScannerPage()),
-                              );
-                              if (code != null && mounted) {
-                                _controller.text = code;
-                              }
-                            },
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  l10n.activationCodeTitle,
+                                  style: TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.3,
+                                    color: tokens.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  l10n.activationCodeSubtitle,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: tokens.textSecondary,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 32),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      TextField(
-                        controller: _smdpController,
-                        focusNode: _smdpFocusNode,
-                        style: AppTheme.mono(TextStyle(
-                          fontSize: 14, 
-                          color: _smdpErrorText != null ? theme.colorScheme.error : AppTheme.smdpAddress(context)
-                        )),
-                        decoration: InputDecoration(
-                          labelText: l10n.smdpAddressLabel,
-                          hintText: l10n.smdpAddressHint,
-                          errorText: _smdpErrorText,
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            borderSide: BorderSide(color: theme.colorScheme.outline.withValues(alpha: 0.5)),
+                      const SizedBox(height: 16),
+                      // Tier L: Multi-line GSMA LPA:1$ Activation Code Payload Box
+                      PilotLabeledField(
+                        label: l10n.fullActivationCodeLabel,
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: l10n.pasteFromClipboardTooltip,
+                              icon: Icon(
+                                Icons.content_paste_rounded,
+                                size: 17,
+                                color: tokens.primary,
+                              ),
+                              onPressed: () async {
+                                final data = await Clipboard.getData(
+                                  Clipboard.kTextPlain,
+                                );
+                                final text = data?.text;
+                                if (text != null && mounted) {
+                                  if (text.startsWith('LPA:1\$')) {
+                                    _controller.text = text;
+                                  } else {
+                                    final parsed = LpaClipboardParser.parse(
+                                      text,
+                                    );
+                                    if (parsed != null) {
+                                      _controller.text = parsed.canonical;
+                                    } else {
+                                      setState(
+                                        () => _error = l10n.invalidLpaClipboard,
+                                      );
+                                    }
+                                  }
+                                }
+                              },
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: l10n.selectFromGalleryTooltip,
+                              icon: Icon(
+                                Icons.image_outlined,
+                                size: 17,
+                                color: tokens.textSecondary,
+                              ),
+                              onPressed: () async {
+                                final result = await FilePicker.platform
+                                    .pickFiles(type: FileType.image);
+                                if (!mounted) return;
+                                if (result != null &&
+                                    result.files.single.path != null) {
+                                  await _handleImageFile(
+                                    result.files.single.path!,
+                                  );
+                                }
+                              },
+                            ),
+                            if (!PlatformX.isWindows && !PlatformX.isLinux)
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: l10n.scanQrCodeTooltip,
+                                icon: Icon(
+                                  Icons.qr_code_scanner_rounded,
+                                  size: 17,
+                                  color: tokens.primary,
+                                ),
+                                onPressed: () async {
+                                  final code = await Navigator.push<String>(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (context) =>
+                                          const QrScannerPage(),
+                                    ),
+                                  );
+                                  if (code != null && mounted) {
+                                    _controller.text = code;
+                                  }
+                                },
+                              ),
+                          ],
+                        ),
+                        child: TextField(
+                          controller: _controller,
+                          focusNode: _fullFocusNode,
+                          autofocus: true,
+                          minLines: 2,
+                          maxLines: 4,
+                          keyboardType: TextInputType.multiline,
+                          style: tokens.tabularStyle(
+                            fontSize: 13,
+                            height: 1.4,
+                            color: tokens.textPrimary,
                           ),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                          decoration: InputDecoration(
+                            hintText: l10n.fullActivationCodeHint,
+                            errorText: _fullErrorText,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      // 100% Width SM-DP+ FQDN Field
+                      PilotLabeledField(
+                        label: l10n.smdpAddressLabel,
+                        child: TextField(
+                          controller: _smdpController,
+                          focusNode: _smdpFocusNode,
+                          style: tokens.tabularStyle(
+                            fontSize: 13.5,
+                            color: _smdpErrorText != null
+                                ? tokens.danger
+                                : AppTheme.smdpAddress(context),
+                          ),
+                          decoration: InputDecoration(
+                            hintText: l10n.smdpAddressHint,
+                            errorText: _smdpErrorText,
+                          ),
                         ),
                       ),
                       const SizedBox(height: 12),
-                      TextField(
-                        controller: _matchingIdController,
-                        focusNode: _matchingIdFocusNode,
-                        style: AppTheme.mono(TextStyle(
-                          fontSize: 14, 
-                          color: _matchingIdErrorText != null ? theme.colorScheme.error : AppTheme.matchingId(context)
-                        )),
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9\-]')),
-                          TextInputFormatter.withFunction((oldValue, newValue) {
-                            return newValue.copyWith(text: newValue.text.toUpperCase());
-                          }),
-                        ],
-                        decoration: InputDecoration(
-                          labelText: l10n.matchingIdLabel,
-                          hintText: l10n.matchingIdHint,
-                          errorText: _matchingIdErrorText,
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            borderSide: BorderSide(color: theme.colorScheme.outline.withValues(alpha: 0.5)),
-                          ),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                        ),
+                      // 64% : 36% Business-Proportional Matching ID + Confirmation Code Split
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final sideBySide =
+                              _showCcInput && constraints.maxWidth >= 340;
+                          if (sideBySide) {
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(flex: 64, child: matchingIdField),
+                                const SizedBox(width: 10),
+                                Expanded(flex: 36, child: ccField),
+                              ],
+                            );
+                          }
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              matchingIdField,
+                              if (_showCcInput) ...[
+                                const SizedBox(height: 12),
+                                ccField,
+                              ],
+                            ],
+                          );
+                        },
                       ),
                       if (_smdpOidController.text.isNotEmpty) ...[
                         const SizedBox(height: 12),
-                        TextField(
-                          controller: _smdpOidController,
-                          readOnly: true,
-                          style: AppTheme.mono(TextStyle(
-                            fontSize: 14, 
-                            color: _oidErrorText != null ? theme.colorScheme.error : AppTheme.smdpOid(context)
-                          )),
-                          decoration: InputDecoration(
-                            labelText: l10n.smdpOidLabel,
-                            errorText: _oidErrorText,
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(16),
-                              borderSide: BorderSide(color: theme.colorScheme.outline.withValues(alpha: 0.5)),
+                        PilotLabeledField(
+                          label: l10n.smdpOidLabel,
+                          child: TextField(
+                            controller: _smdpOidController,
+                            readOnly: true,
+                            style: tokens.tabularStyle(
+                              fontSize: 13,
+                              color: _oidErrorText != null
+                                  ? tokens.danger
+                                  : AppTheme.smdpOid(context),
                             ),
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                            suffixIcon: IconButton(
-                              icon: const Icon(Icons.clear, size: 20),
-                              onPressed: () {
-                                setState(() {
-                                  _touchedFields.add('oid');
-                                  _smdpOidController.clear();
-                                  _updateFullFromSplit();
-                                });
-                              },
+                            decoration: InputDecoration(
+                              errorText: _oidErrorText,
+                              suffixIcon: IconButton(
+                                icon: const Icon(Icons.close_rounded, size: 18),
+                                onPressed: () {
+                                  setState(() {
+                                    _touchedFields.add('oid');
+                                    _smdpOidController.clear();
+                                    _updateFullFromSplit();
+                                  });
+                                },
+                              ),
                             ),
                           ),
                         ),
                       ],
-                      if (_showCcInput) ...[
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: _ccController,
-                          focusNode: _ccFocusNode,
-                          style: AppTheme.mono(TextStyle(fontSize: 14, color: AppTheme.confirmationCode(context))),
-                          decoration: InputDecoration(
-                            labelText: l10n.confirmationCodeLabel,
-                            hintText: l10n.confirmationCodeHint,
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(16),
-                              borderSide: BorderSide(color: theme.colorScheme.outline.withValues(alpha: 0.5)),
+                      const SizedBox(height: 18),
+                      SizedBox(
+                        height: 46,
+                        child: FilledButton.icon(
+                          onPressed: _startPreview,
+                          icon: const Icon(
+                            Icons.arrow_forward_rounded,
+                            size: 18,
+                          ),
+                          label: Text(
+                            _isHalDownload
+                                ? l10n.seHalDownloadUnusedQr
+                                : l10n.continueButton,
+                          ),
+                        ),
+                      ),
+                      if (!_isHalDownload) ...[
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          height: 42,
+                          child: OutlinedButton.icon(
+                            onPressed: _stashCurrentCodeToVault,
+                            icon: const Icon(
+                              Icons.inventory_2_outlined,
+                              size: 17,
                             ),
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                            label: const Text('暂存到未启用卡片保险箱（稍后再写卡）'),
                           ),
                         ),
                       ],
                     ],
                   ),
-                  const SizedBox(height: 32),
-                  FilledButton(
-                    onPressed: _startPreview,
-                    child: Text(_isHalDownload
-                      ? l10n.seHalDownloadUnusedQr
-                      : l10n.continueButton),
-                  ),
-                  if (!_isHalDownload) ...[
-                    const SizedBox(height: 8),
-                    TextButton.icon(
-                      onPressed: _stashCurrentCodeToVault,
-                      icon: const Icon(Icons.inventory_2_outlined, size: 18),
-                      label: const Text('暂存到未启用卡片库（稍后再写卡）'),
+                ),
+                if (!_isHalDownload) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: tokens.surface,
+                      borderRadius: BorderRadius.circular(tokens.cardRadius),
+                      border: Border.all(color: tokens.border),
                     ),
-                    const SizedBox(height: 12),
-                    GlassSurface(
-                      radius: 16,
-                      child: Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: isGlass
-                            ? Colors.white.withValues(alpha: 0.05)
-                            : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: isGlass
-                              ? Colors.white.withValues(alpha: 0.15)
-                              : theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(Icons.speed_outlined, size: 18, color: theme.colorScheme.primary),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Speedtest 公开测试 eSIM（用于测试下卡与删卡）',
-                                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.speed_outlined,
+                              size: 18,
+                              color: tokens.secondary,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Speedtest 公开测试 eSIM（用于验证读写链路）',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: tokens.textPrimary,
                                 ),
                               ),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'LPA:1\$rsp.truphone.com\$QRF-SPEEDTEST',
-                            style: AppTheme.mono(
-                              TextStyle(
-                                fontSize: 12,
-                                color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
-                              ),
                             ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'LPA:1\$rsp.truphone.com\$QRF-SPEEDTEST',
+                          style: tokens.tabularStyle(
+                            fontSize: 11.5,
+                            color: tokens.textSecondary,
                           ),
-                          const SizedBox(height: 10),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              OutlinedButton.icon(
-                                onPressed: () {
-                                  _controller.text = 'LPA:1\$rsp.truphone.com\$QRF-SPEEDTEST';
-                                  setState(() => _error = null);
-                                },
-                                icon: const Icon(Icons.edit_note_outlined, size: 18),
-                                label: const Text('填入测试码'),
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            OutlinedButton.icon(
+                              onPressed: () {
+                                _controller.text =
+                                    'LPA:1\$rsp.truphone.com\$QRF-SPEEDTEST';
+                                setState(() => _error = null);
+                              },
+                              icon: const Icon(
+                                Icons.edit_note_outlined,
+                                size: 17,
                               ),
-                              FilledButton.tonalIcon(
-                                onPressed: () {
-                                  _controller.text = 'LPA:1\$rsp.truphone.com\$QRF-SPEEDTEST';
-                                  setState(() => _error = null);
-                                  _startPreview();
-                                },
-                                icon: const Icon(Icons.rocket_launch_outlined, size: 18),
-                                label: const Text('一键下载 Speedtest 测试 eSIM'),
+                              label: const Text('填入测试码'),
+                            ),
+                            FilledButton.tonalIcon(
+                              onPressed: () {
+                                _controller.text =
+                                    'LPA:1\$rsp.truphone.com\$QRF-SPEEDTEST';
+                                setState(() => _error = null);
+                                _startPreview();
+                              },
+                              icon: const Icon(
+                                Icons.rocket_launch_outlined,
+                                size: 17,
                               ),
-                            ],
-                          ),
-                        ],
-                      ),
+                              label: const Text('一键预检 Speedtest 测试卡'),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
-                    ),
-                  ],
-               ],
+                  ),
+                ],
+              ],
             ),
           ),
         ),
@@ -1710,19 +1877,205 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
       }
     }
 
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final isGlass = AppSettings().enableGlassUi;
+    final infoCard = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      decoration: BoxDecoration(
+        color: isGlass ? Colors.white.withValues(alpha: 0.04) : tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(
+          color: isGlass ? Colors.white.withValues(alpha: 0.15) : tokens.border,
+        ),
+      ),
+      child: Column(
+        children: [
+          _buildElegantInfoRow(
+            Icons.business_rounded,
+            l10n.provider,
+            provider,
+            context,
+          ),
+          _buildElegantInfoRow(
+            Icons.sim_card_rounded,
+            l10n.iccid,
+            iccidDisplay,
+            context,
+            mono: true,
+          ),
+          _buildElegantInfoRow(
+            Icons.public_rounded,
+            l10n.plmn,
+            "$mcc $mnc",
+            context,
+            mono: true,
+          ),
+          if (_authServerResponse
+                  ?.euiccSigned1
+                  ?.euiccInfo2
+                  ?.extCardResource !=
+              null) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      PilotIconBox(
+                        icon: Icons.storage_rounded,
+                        tone: tokens.primary,
+                        size: 28,
+                        iconSize: 14,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        l10n.storage,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      IconButton(
+                        onPressed: () => EuiccInfoDialog.show(
+                          context,
+                          _authServerResponse!.euiccSigned1!.euiccInfo2!,
+                        ),
+                        icon: Icon(
+                          Icons.info_outline_rounded,
+                          size: 17,
+                          color: tokens.primary,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Wrap(
+                          alignment: WrapAlignment.end,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 6,
+                          children: [
+                            Text(
+                              '${SizeFormatter.format(_authServerResponse!.euiccSigned1!.euiccInfo2!.extCardResource?.freeNonVolatileMemory ?? 0)} ${l10n.free.toUpperCase()}',
+                              style: tokens.tabularStyle(
+                                fontSize: 12.5,
+                                weight: FontWeight.w700,
+                                color: tokens.primary,
+                              ),
+                            ),
+                            if (MediaQuery.of(context).size.width > 400)
+                              Text(
+                                '${SizeFormatter.format(_authServerResponse!.euiccSigned1!.euiccInfo2!.extCardResource?.freeVolatileMemory ?? 0)} RAM',
+                                style: tokens.tabularStyle(
+                                  fontSize: 12,
+                                  weight: FontWeight.w600,
+                                  color: tokens.textSecondary,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_predictedSize != null) ...[
+                    const SizedBox(height: 12),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: tokens.semanticPillDecoration(
+                          tokens.info,
+                          radius: tokens.smallRadius,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.analytics_outlined,
+                              size: 14,
+                              color: tokens.info,
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                "${l10n.estimatedDownloadSize}: ${SizeFormatter.format(_predictedSize!)}",
+                                overflow: TextOverflow.ellipsis,
+                                style: tokens.tabularStyle(
+                                  fontSize: 12,
+                                  weight: FontWeight.w700,
+                                  color: tokens.info,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if ((_authServerResponse!
+                                .euiccSigned1!
+                                .euiccInfo2!
+                                .extCardResource
+                                ?.freeNonVolatileMemory ??
+                            0) <
+                        (_predictedSize! * 1.25))
+                      Container(
+                        margin: const EdgeInsets.only(top: 12),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                        decoration: tokens.semanticPillDecoration(
+                          tokens.danger,
+                          radius: tokens.mediumRadius,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.warning_amber_rounded,
+                              size: 16,
+                              color: tokens.danger,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                l10n.insufficientStorageWarning,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: tokens.danger,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
       child: Center(
         child: Container(
           constraints: const BoxConstraints(maxWidth: 600),
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _buildErrorDisplay(context),
-              const SizedBox(height: 24),
+              const SizedBox(height: 16),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -1733,302 +2086,154 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
                       iccid: iccidHex,
                       carrierHint: provider,
                     ),
-                    const SizedBox(width: 14),
+                    const SizedBox(width: 12),
                   ],
-              Flexible(
-                child: Text(
-                  name, 
-                  style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, letterSpacing: -0.8, color: theme.colorScheme.onSurface),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          // Elegant Info Section
-          GlassSurface(
-            radius: 20,
-            child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            decoration: BoxDecoration(
-              color: isGlass
-                  ? Colors.white.withValues(alpha: 0.04)
-                  : theme.colorScheme.surface,
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: isGlass
-                  ? null
-                  : [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.03),
-                        blurRadius: 16,
-                        offset: const Offset(0, 4),
+                  Flexible(
+                    child: Text(
+                      name,
+                      style: TextStyle(
+                        fontSize: 23,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.5,
+                        color: tokens.textPrimary,
                       ),
-                    ],
-              border: Border.all(
-                color: isGlass
-                    ? Colors.white.withValues(alpha: 0.15)
-                    : theme.colorScheme.primary.withValues(alpha: 0.05),
-                width: 1.5,
-              ),
-            ),
-            child: Column(
-              children: [
-                _buildElegantInfoRow(Icons.business_rounded, AppLocalizations.of(context)!.provider, provider, context),
-                _buildElegantInfoRow(Icons.sim_card_rounded, AppLocalizations.of(context)!.iccid, iccidDisplay, context),
-                _buildElegantInfoRow(Icons.public_rounded, AppLocalizations.of(context)!.plmn, "$mcc $mnc", context),
-                
-                if (_authServerResponse?.euiccSigned1?.euiccInfo2?.extCardResource != null) ...[
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                color: theme.colorScheme.primary.withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Icon(Icons.storage_rounded, size: 14, color: theme.colorScheme.primary),
-                            ),
-                            const SizedBox(width: 12),
-                            Text(
-                              AppLocalizations.of(context)!.storage,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                                color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            IconButton(
-                              onPressed: () => EuiccInfoDialog.show(context, _authServerResponse!.euiccSigned1!.euiccInfo2!),
-                              icon: Icon(Icons.info_outline_rounded, size: 18, color: theme.colorScheme.primary.withValues(alpha: 0.6)),
-                              visualDensity: VisualDensity.compact,
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
-                            ),
-                            Expanded(
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                    Text(
-                                      SizeFormatter.format(_authServerResponse!.euiccSigned1!.euiccInfo2!.extCardResource?.freeNonVolatileMemory ?? 0),
-                                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: theme.colorScheme.primary),
-                                    ),
-                                  Text(" ${AppLocalizations.of(context)!.free.toUpperCase()} ", style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: theme.colorScheme.onSurface.withValues(alpha: 0.4), letterSpacing: 0.5)),
-                                  
-                                  if (MediaQuery.of(context).size.width > 400) ...[
-                                    const SizedBox(width: 10),
-                                    Text(
-                                      SizeFormatter.format(_authServerResponse!.euiccSigned1!.euiccInfo2!.extCardResource?.freeVolatileMemory ?? 0),
-                                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: theme.colorScheme.primary),
-                                    ),
-                                      Text(" RAM ", style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: theme.colorScheme.onSurface.withValues(alpha: 0.4), letterSpacing: 0.5)),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (_predictedSize != null) ...[
-                          const SizedBox(height: 8),
-                          const SizedBox(height: 12),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: theme.colorScheme.tertiaryContainer,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(Icons.analytics_outlined, size: 14, color: theme.colorScheme.onTertiaryContainer),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      "${AppLocalizations.of(context)!.estimatedDownloadSize}: ",
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: theme.colorScheme.onTertiaryContainer.withValues(alpha: 0.8),
-                                      ),
-                                    ),
-                                    Text(
-                                      SizeFormatter.format(_predictedSize!),
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        color: theme.colorScheme.onTertiaryContainer,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          if ((_authServerResponse!.euiccSigned1!.euiccInfo2!.extCardResource?.freeNonVolatileMemory ?? 0) < (_predictedSize! * 1.25))
-                            Container(
-                              margin: const EdgeInsets.only(top: 12),
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: theme.colorScheme.errorContainer.withValues(alpha: 0.3),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: theme.colorScheme.error.withValues(alpha: 0.2)),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(Icons.warning_amber_rounded, size: 16, color: theme.colorScheme.error),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Text(
-                                      AppLocalizations.of(context)!.insufficientStorageWarning,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w500,
-                                        color: theme.colorScheme.error,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                        ],
-                      ],
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ],
-              ],
-            ),
-          ),
-          ),
-          
-          // Certificate Export Section (Developer Mode Only, Non-web)
-          if (!kIsWeb && AppSettings().developerModeEnabled && _authServerResponse != null) ...[
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surface,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(
-                  color: theme.colorScheme.primary.withValues(alpha: 0.08),
-                  width: 1.5,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.02),
-                    blurRadius: 12,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.primary.withValues(alpha: 0.1),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(Icons.terminal_rounded, size: 12, color: theme.colorScheme.primary),
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        AppLocalizations.of(context)!.exportCertificates,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: theme.colorScheme.onSurface,
-                          letterSpacing: -0.2,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _buildInlineFilledButton(
-                          context,
-                          onPressed: _authServerResponse?.euiccCertificate != null 
-                            ? () => _exportCert(_authServerResponse!.euiccCertificate!, 'euiccCertificate') 
-                            : null,
-                          icon: Icons.download_rounded,
-                          label: AppLocalizations.of(context)!.euiccCert,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: _buildInlineFilledButton(
-                          context,
-                          onPressed: _authServerResponse?.nextCertInChain != null 
-                            ? () => _exportCert(_authServerResponse!.nextCertInChain!, 'eumCertificate') 
-                            : null,
-                          icon: Icons.download_rounded,
-                          label: AppLocalizations.of(context)!.eumCert,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-          
-          if (_isConfirmationCodeRequired) ...[
-            const SizedBox(height: 32),
-            Container(
-              constraints: const BoxConstraints(maxWidth: 400),
-              child: TextField(
-                controller: _confirmationCodeController,
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context)!.confirmationCodeLabel,
-                  hintText: AppLocalizations.of(context)!.enterConfirmationCode,
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.lock_outline),
-                ),
-              ),
-            ),
-          ],
+              const SizedBox(height: 20),
+              if (isGlass)
+                GlassSurface(radius: tokens.cardRadius, child: infoCard)
+              else
+                infoCard,
 
-          const SizedBox(height: 24),
-          Row(
-            children: [
-              Expanded(
-                child: _buildInlineFilledButton(
-                  context,
-                  onPressed: _cancelPreview,
-                  label: AppLocalizations.of(context)!.cancel,
-                  isGrey: true,
+              // Certificate Export Section (Developer Mode Only, Non-web)
+              if (!kIsWeb &&
+                  AppSettings().developerModeEnabled &&
+                  _authServerResponse != null) ...[
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: tokens.surface,
+                    borderRadius: BorderRadius.circular(tokens.cardRadius),
+                    border: Border.all(color: tokens.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          PilotIconBox(
+                            icon: Icons.terminal_rounded,
+                            tone: tokens.primary,
+                            size: 28,
+                            iconSize: 14,
+                          ),
+                          const SizedBox(width: 10),
+                          Text(
+                            l10n.exportCertificates,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _buildInlineFilledButton(
+                              context,
+                              onPressed:
+                                  _authServerResponse?.euiccCertificate != null
+                                  ? () => _exportCert(
+                                      _authServerResponse!.euiccCertificate!,
+                                      'euiccCertificate',
+                                    )
+                                  : null,
+                              icon: Icons.download_rounded,
+                              label: l10n.euiccCert,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: _buildInlineFilledButton(
+                              context,
+                              onPressed:
+                                  _authServerResponse?.nextCertInChain != null
+                                  ? () => _exportCert(
+                                      _authServerResponse!.nextCertInChain!,
+                                      'eumCertificate',
+                                    )
+                                  : null,
+                              icon: Icons.download_rounded,
+                              label: l10n.eumCert,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _buildInlineFilledButton(
-                  context,
-                  onPressed: () {
-                     if (_isConfirmationCodeRequired) {
-                        final code = _confirmationCodeController.text.trim();
-                        if (code.isEmpty) {
-                           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context)!.confirmationCodeRequired)));
-                           return;
+              ],
+
+              if (_isConfirmationCodeRequired) ...[
+                const SizedBox(height: 20),
+                PilotLabeledField(
+                  label: l10n.confirmationCodeLabel,
+                  child: TextField(
+                    controller: _confirmationCodeController,
+                    style: tokens.monoStyle(fontSize: 13.5),
+                    decoration: InputDecoration(
+                      hintText: l10n.enterConfirmationCode,
+                      prefixIcon: const Icon(Icons.lock_outline_rounded),
+                    ),
+                  ),
+                ),
+              ],
+
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 44,
+                    child: _buildInlineFilledButton(
+                      context,
+                      onPressed: _cancelPreview,
+                      label: l10n.cancel,
+                      isGrey: true,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 56,
+                    child: _buildInlineFilledButton(
+                      context,
+                      onPressed: () {
+                        if (_isConfirmationCodeRequired) {
+                          final code = _confirmationCodeController.text.trim();
+                          if (code.isEmpty) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(l10n.confirmationCodeRequired),
+                              ),
+                            );
+                            return;
+                          }
+                          _session?.setConfirmationCode(code);
                         }
-                        _session?.setConfirmationCode(code);
-                     }
-                     _downloadProfile();
-                  }, 
-                  label: AppLocalizations.of(context)!.download,
-                  isPrimary: true,
-                ),
+                        _downloadProfile();
+                      },
+                      label: l10n.download,
+                      isPrimary: true,
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
             ],
           ),
         ),
@@ -2036,21 +2241,25 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
     );
   }
 
-  Widget _buildElegantInfoRow(IconData icon, String label, String value, BuildContext context) {
-    final theme = Theme.of(context);
+  Widget _buildElegantInfoRow(
+    IconData icon,
+    String label,
+    String value,
+    BuildContext context, {
+    bool mono = false,
+  }) {
+    final tokens = PilotThemeTokens.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.primary.withValues(alpha: 0.05),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(icon, size: 14, color: theme.colorScheme.primary.withValues(alpha: 0.7)),
+          PilotIconBox(
+            icon: icon,
+            tone: tokens.primary,
+            size: 28,
+            iconSize: 14,
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           Expanded(
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2060,17 +2269,24 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w500,
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                    color: tokens.textSecondary,
                   ),
                 ),
+                const SizedBox(width: 12),
                 Flexible(
                   child: Text(
                     value,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: theme.colorScheme.onSurface,
-                    ),
+                    style: mono
+                        ? tokens.monoStyle(
+                            fontSize: 12.5,
+                            weight: FontWeight.w700,
+                            color: tokens.textPrimary,
+                          )
+                        : TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.textPrimary,
+                          ),
                     textAlign: TextAlign.right,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -2091,120 +2307,205 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
     bool isPrimary = false,
     bool isGrey = false,
   }) {
-    final theme = Theme.of(context);
-    Color bgColor = theme.colorScheme.primary.withValues(alpha: 0.08);
-    Color fgColor = theme.colorScheme.primary;
-    
+    final tokens = PilotThemeTokens.of(context);
     if (isPrimary) {
-      bgColor = theme.colorScheme.primary;
-      fgColor = Colors.white;
-    } else if (isGrey) {
-      bgColor = theme.colorScheme.onSurface.withValues(alpha: 0.05);
-      fgColor = theme.colorScheme.onSurface.withValues(alpha: 0.7);
-    }
-    
-    return TextButton.icon(
-      onPressed: onPressed,
-      icon: icon != null ? Icon(icon, size: 16) : const SizedBox.shrink(),
-      label: Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-      style: TextButton.styleFrom(
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        backgroundColor: bgColor,
-        foregroundColor: fgColor,
-        disabledBackgroundColor: theme.colorScheme.onSurface.withValues(alpha: 0.02),
-        disabledForegroundColor: theme.colorScheme.onSurface.withValues(alpha: 0.2),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+      return SizedBox(
+        height: 46,
+        child: FilledButton.icon(
+          onPressed: onPressed,
+          icon: icon != null ? Icon(icon, size: 16) : const SizedBox.shrink(),
+          label: Text(label),
         ),
+      );
+    }
+    if (isGrey) {
+      return SizedBox(
+        height: 46,
+        child: OutlinedButton(
+          onPressed: onPressed,
+          style: OutlinedButton.styleFrom(
+            backgroundColor: tokens.surfaceElevated,
+            foregroundColor: tokens.textPrimary,
+            side: BorderSide(color: tokens.border),
+          ),
+          child: Text(label),
+        ),
+      );
+    }
+    return SizedBox(
+      height: 44,
+      child: FilledButton.tonalIcon(
+        onPressed: onPressed,
+        icon: icon != null ? Icon(icon, size: 16) : const SizedBox.shrink(),
+        label: Text(label),
       ),
     );
   }
 
   Widget _buildSuccessView(BuildContext context) {
-    final theme = Theme.of(context);
-    
+    final tokens = PilotThemeTokens.of(context);
+    final l10n = AppLocalizations.of(context)!;
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final isSmall = constraints.maxWidth < 600;
-        final iconSize = isSmall ? 60.0 : 80.0;
-        final titleSize = isSmall ? 22.0 : 28.0;
-        final horizontalPadding = isSmall ? 24.0 : 0.0;
-        
+        final iconSize = isSmall ? 54.0 : 72.0;
+        final titleSize = isSmall ? 22.0 : 26.0;
+        final horizontalPadding = isSmall ? 20.0 : 0.0;
+
         return SingleChildScrollView(
-          padding: EdgeInsets.symmetric(horizontal: horizontalPadding, vertical: 24),
+          padding: EdgeInsets.symmetric(
+            horizontal: horizontalPadding,
+            vertical: 24,
+          ),
           child: Container(
             width: double.infinity,
             alignment: Alignment.center,
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                SizedBox(height: isSmall ? 24 : 0),
+                SizedBox(height: isSmall ? 16 : 0),
                 Container(
-                  padding: EdgeInsets.all(isSmall ? 16 : 24),
-                  decoration: BoxDecoration(
-                    color: Colors.green.withValues(alpha: 0.1),
-                    shape: BoxShape.circle,
+                  padding: EdgeInsets.all(isSmall ? 16 : 22),
+                  decoration: tokens.semanticPillDecoration(
+                    tokens.success,
+                    radius: 999,
                   ),
-                  child: Icon(Icons.check_circle_outline, color: Colors.green, size: iconSize),
+                  child: Icon(
+                    Icons.check_circle_outline_rounded,
+                    color: tokens.success,
+                    size: iconSize,
+                  ),
                 ),
-                SizedBox(height: isSmall ? 16 : 32),
+                SizedBox(height: isSmall ? 16 : 24),
                 Text(
-                  AppLocalizations.of(context)!.installationSuccessful, 
-                  style: TextStyle(fontSize: titleSize, fontWeight: FontWeight.w600, letterSpacing: -0.8, color: theme.colorScheme.onSurface),
+                  l10n.installationSuccessful,
+                  style: TextStyle(
+                    fontSize: titleSize,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.5,
+                    color: tokens.textPrimary,
+                  ),
                   textAlign: TextAlign.center,
                 ),
-                SizedBox(height: isSmall ? 8 : 12),
+                const SizedBox(height: 8),
                 Text(
-                  AppLocalizations.of(context)!.installationSuccessMessage,
-                  style: TextStyle(fontSize: isSmall ? 14 : 16, color: theme.colorScheme.onSurface.withValues(alpha: 0.6)),
+                  l10n.installationSuccessMessage,
+                  style: TextStyle(
+                    fontSize: isSmall ? 13.5 : 15,
+                    color: tokens.textSecondary,
+                  ),
                   textAlign: TextAlign.center,
                 ),
-                if (_authServerResponse?.euiccSigned1?.euiccInfo2?.extCardResource != null && _finalEuiccInfo2?.extCardResource != null) ...[
-                   SizedBox(height: isSmall ? 16 : 24),
-                   Builder(
-                     builder: (context) {
-                       final initialFree = _authServerResponse!.euiccSigned1!.euiccInfo2!.extCardResource?.freeNonVolatileMemory ?? 0;
-                       final finalFree = _finalEuiccInfo2!.extCardResource?.freeNonVolatileMemory ?? 0;
-                       final consumed = initialFree - finalFree;
-                       
-                       final consumedStr = consumed > 0 ? SizeFormatter.format(consumed) : AppLocalizations.of(context)!.lessThan1Kb;
-                       
-                       return Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.surfaceContainer,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: theme.colorScheme.outlineVariant),
+                if (_authServerResponse
+                            ?.euiccSigned1
+                            ?.euiccInfo2
+                            ?.extCardResource !=
+                        null &&
+                    _finalEuiccInfo2?.extCardResource != null) ...[
+                  SizedBox(height: isSmall ? 16 : 24),
+                  Builder(
+                    builder: (context) {
+                      final initialFree =
+                          _authServerResponse!
+                              .euiccSigned1!
+                              .euiccInfo2!
+                              .extCardResource
+                              ?.freeNonVolatileMemory ??
+                          0;
+                      final finalFree =
+                          _finalEuiccInfo2!
+                              .extCardResource
+                              ?.freeNonVolatileMemory ??
+                          0;
+                      final consumed = initialFree - finalFree;
+                      final consumedStr = consumed > 0
+                          ? SizeFormatter.format(consumed)
+                          : l10n.lessThan1Kb;
+
+                      return Container(
+                        constraints: const BoxConstraints(maxWidth: 400),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: tokens.cockpitSurface,
+                          borderRadius: BorderRadius.circular(
+                            tokens.mediumRadius,
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.storage_rounded, size: 20, color: theme.colorScheme.primary),
-                              const SizedBox(width: 12),
-                              Column(
+                          border: Border.all(color: tokens.borderSubtle),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            PilotIconBox(
+                              icon: Icons.storage_rounded,
+                              tone: tokens.primary,
+                              size: 34,
+                              iconSize: 17,
+                            ),
+                            const SizedBox(width: 12),
+                            Flexible(
+                              child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(AppLocalizations.of(context)!.consumed, style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant)),
-                                  Text(consumedStr, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: theme.colorScheme.onSurface)),
+                                  Text(
+                                    l10n.consumed,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: tokens.textSecondary,
+                                    ),
+                                  ),
+                                  Text(
+                                    consumedStr,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: tokens.tabularStyle(
+                                      fontSize: 14.5,
+                                      weight: FontWeight.w800,
+                                      color: tokens.textPrimary,
+                                    ),
+                                  ),
                                 ],
                               ),
-                              const SizedBox(width: 20),
-                              Container(width: 1, height: 30, color: theme.colorScheme.outlineVariant),
-                              const SizedBox(width: 20),
-                              Column(
+                            ),
+                            const SizedBox(width: 16),
+                            Container(
+                              width: 1,
+                              height: 30,
+                              color: tokens.borderSubtle,
+                            ),
+                            const SizedBox(width: 16),
+                            Flexible(
+                              child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                   Text(AppLocalizations.of(context)!.free, style: TextStyle(fontSize: 12, color: theme.colorScheme.onSurfaceVariant)),
-                                   Text(SizeFormatter.format(finalFree), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: theme.colorScheme.primary)),
+                                  Text(
+                                    l10n.free,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: tokens.textSecondary,
+                                    ),
+                                  ),
+                                  Text(
+                                    SizeFormatter.format(finalFree),
+                                    overflow: TextOverflow.ellipsis,
+                                    style: tokens.tabularStyle(
+                                      fontSize: 14.5,
+                                      weight: FontWeight.w800,
+                                      color: tokens.primary,
+                                    ),
+                                  ),
                                 ],
-                              )
-                            ],
-                          ),
-                       );
-                     },
-                   ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                 ],
-                SizedBox(height: isSmall ? 32 : 48),
+                SizedBox(height: isSmall ? 28 : 40),
                 Container(
                   width: isSmall ? double.infinity : 400,
                   constraints: const BoxConstraints(maxWidth: 400),
@@ -2212,36 +2513,27 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       FilledButton.icon(
-                        onPressed: _isHalDownload ? () => Navigator.pop(context, true) : _handleEnable,
-                        icon: const Icon(Icons.flash_on),
-                        label: Text(_isHalDownload ? AppLocalizations.of(context)!.seHalReturnToEnable : AppLocalizations.of(context)!.enableProfileNow),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: theme.colorScheme.primary,
-                          foregroundColor: theme.colorScheme.onPrimary,
-                          padding: const EdgeInsets.symmetric(vertical: 16),
+                        onPressed: _isHalDownload
+                            ? () => Navigator.pop(context, true)
+                            : _handleEnable,
+                        icon: const Icon(Icons.flash_on_rounded),
+                        label: Text(
+                          _isHalDownload
+                              ? l10n.seHalReturnToEnable
+                              : l10n.enableProfileNow,
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      FilledButton.icon(
+                      const SizedBox(height: 10),
+                      FilledButton.tonalIcon(
                         onPressed: _handleRename,
                         icon: const Icon(Icons.edit_outlined),
-                        label: Text(AppLocalizations.of(context)!.renameProfile),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: theme.colorScheme.secondary,
-                          foregroundColor: theme.colorScheme.onSecondary,
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                        ),
+                        label: Text(l10n.renameProfile),
                       ),
-                      const SizedBox(height: 12),
-                      FilledButton.icon(
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
                         onPressed: () => Navigator.pop(context, true),
                         icon: const Icon(Icons.check_rounded),
-                        label: Text(AppLocalizations.of(context)!.done),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: theme.colorScheme.surfaceContainerHighest,
-                          foregroundColor: theme.colorScheme.onSurface,
-                          padding: const EdgeInsets.symmetric(vertical: 16),
-                        ),
+                        label: Text(l10n.done),
                       ),
                     ],
                   ),
@@ -2282,31 +2574,40 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
       newName = await showGeneralDialog<String>(
         context: context,
         barrierDismissible: true,
-        barrierLabel: "Dismiss",
-        transitionDuration: const Duration(milliseconds: 200),
-        pageBuilder: (context, anim1, anim2) {
+        barrierLabel: AppLocalizations.of(context)!.dismiss,
+        barrierColor: Colors.black.withValues(alpha: 0.62),
+        transitionDuration: const Duration(milliseconds: 180),
+        pageBuilder: (dialogCtx, anim1, anim2) {
+          final tokens = PilotThemeTokens.of(dialogCtx);
+          final l10n = AppLocalizations.of(dialogCtx)!;
           return SimpleDialogContainer(
-            title: AppLocalizations.of(context)!.renameProfile,
-            secondaryActionLabel: AppLocalizations.of(context)!.cancel,
-            primaryActionLabel: AppLocalizations.of(context)!.rename,
-            onPrimaryAction: () => Navigator.pop(context, controller.text),
+            title: l10n.renameProfile,
+            secondaryActionLabel: l10n.cancel,
+            onSecondaryAction: () => Navigator.pop(dialogCtx),
+            primaryActionLabel: l10n.rename,
+            onPrimaryAction: () => Navigator.pop(dialogCtx, controller.text),
             child: Padding(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(18),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    AppLocalizations.of(context)!.enterNewProfileName,
-                    style: TextStyle(fontSize: 14, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6)),
+                    l10n.enterNewProfileName,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: tokens.textSecondary,
+                    ),
                   ),
-                  const SizedBox(height: 24),
-                  TextField(
-                    controller: controller,
-                    autofocus: true,
-                    decoration: InputDecoration(
-                      labelText: AppLocalizations.of(context)!.profileName,
-                      hintText: AppLocalizations.of(context)!.profileNameHint,
+                  const SizedBox(height: 14),
+                  PilotLabeledField(
+                    label: l10n.profileName,
+                    child: TextField(
+                      controller: controller,
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        hintText: l10n.profileNameHint,
+                      ),
                     ),
                   ),
                 ],
@@ -2344,54 +2645,74 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
   }
 
   Widget _buildErrorScreen(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
+    final l10n = AppLocalizations.of(context)!;
     return LayoutBuilder(
       builder: (context, constraints) {
         final isSmall = constraints.maxWidth < 600;
-        final iconSize = isSmall ? 60.0 : 80.0;
-        
+        final iconSize = isSmall ? 54.0 : 72.0;
+
         return SingleChildScrollView(
           physics: const BouncingScrollPhysics(),
           child: Center(
             child: Container(
               constraints: const BoxConstraints(maxWidth: 600),
-              padding: EdgeInsets.symmetric(horizontal: 24, vertical: isSmall ? 32 : 48),
+              padding: EdgeInsets.symmetric(
+                horizontal: 20,
+                vertical: isSmall ? 32 : 48,
+              ),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Container(
-                    padding: EdgeInsets.all(isSmall ? 16 : 24),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.error.withValues(alpha: 0.1),
-                      shape: BoxShape.circle,
+                    padding: EdgeInsets.all(isSmall ? 16 : 22),
+                    decoration: tokens.semanticPillDecoration(
+                      tokens.danger,
+                      radius: 999,
                     ),
-                    child: Icon(Icons.error_outline_rounded, color: theme.colorScheme.error, size: iconSize),
+                    child: Icon(
+                      Icons.error_outline_rounded,
+                      color: tokens.danger,
+                      size: iconSize,
+                    ),
                   ),
-                  SizedBox(height: isSmall ? 24 : 32),
+                  SizedBox(height: isSmall ? 20 : 28),
                   Text(
-                    AppLocalizations.of(context)!.downloadFailed, 
-                    style: TextStyle(fontSize: isSmall ? 24 : 28, fontWeight: FontWeight.w600, letterSpacing: -0.8, color: theme.colorScheme.onSurface),
+                    l10n.downloadFailed,
+                    style: TextStyle(
+                      fontSize: isSmall ? 22 : 26,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.5,
+                      color: tokens.textPrimary,
+                    ),
                   ),
                   const SizedBox(height: 16),
                   Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.all(20),
+                    padding: const EdgeInsets.all(18),
                     decoration: BoxDecoration(
-                      color: theme.colorScheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: theme.colorScheme.error.withValues(alpha: 0.2)),
+                      color: tokens.cockpitSurface,
+                      borderRadius: BorderRadius.circular(tokens.cardRadius),
+                      border: Border.all(
+                        color: tokens.danger.withValues(alpha: 0.36),
+                      ),
                     ),
                     child: Text(
                       _error!,
-                      style: TextStyle(fontSize: 15, color: theme.colorScheme.onSurface.withValues(alpha: 0.8), height: 1.5),
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: tokens.textPrimary,
+                        height: 1.5,
+                      ),
                       textAlign: TextAlign.center,
                     ),
                   ),
-                  SizedBox(height: isSmall ? 32 : 48),
+                  SizedBox(height: isSmall ? 28 : 40),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Expanded(
+                        flex: 44,
                         child: _buildInlineFilledButton(
                           context,
                           onPressed: () {
@@ -2402,16 +2723,17 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
                               _progress = null;
                             });
                           },
-                          label: AppLocalizations.of(context)!.tryAgain,
+                          label: l10n.tryAgain,
                           isGrey: true,
                         ),
                       ),
-                      const SizedBox(width: 16),
+                      const SizedBox(width: 12),
                       Expanded(
+                        flex: 56,
                         child: _buildInlineFilledButton(
                           context,
                           onPressed: () => Navigator.pop(context),
-                          label: AppLocalizations.of(context)!.close,
+                          label: l10n.close,
                           isPrimary: true,
                         ),
                       ),
@@ -2426,60 +2748,48 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
     );
   }
 
-
   Widget _buildErrorDisplay(BuildContext context) {
     if (_error == null) return const SizedBox.shrink();
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
+    final l10n = AppLocalizations.of(context)!;
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 24),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.error.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: theme.colorScheme.error.withValues(alpha: 0.2)),
-        gradient: LinearGradient(
-          colors: [
-            theme.colorScheme.error.withValues(alpha: 0.15),
-            theme.colorScheme.error.withValues(alpha: 0.05),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
+      margin: const EdgeInsets.only(bottom: 18),
+      decoration: tokens.semanticPillDecoration(
+        tokens.danger,
+        radius: tokens.cardRadius,
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.error.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(Icons.error_outline_rounded, color: theme.colorScheme.error, size: 24),
+            PilotIconBox(
+              icon: Icons.error_outline_rounded,
+              tone: tokens.danger,
+              size: 34,
+              iconSize: 17,
             ),
-            const SizedBox(width: 16),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    AppLocalizations.of(context)!.downloadFailed,
+                    l10n.downloadFailed,
                     style: TextStyle(
-                      color: theme.colorScheme.error,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 14,
-                      letterSpacing: -0.2,
+                      color: tokens.danger,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13.5,
                     ),
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 3),
                   Text(
                     _error!,
                     style: TextStyle(
-                      color: theme.colorScheme.error.withValues(alpha: 0.8),
-                      fontSize: 13,
-                      height: 1.4,
+                      color: tokens.textPrimary,
+                      fontSize: 12.5,
+                      height: 1.45,
                     ),
                   ),
                 ],
@@ -2487,8 +2797,7 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
             ),
             IconButton(
               onPressed: () => setState(() => _error = null),
-              icon: Icon(Icons.close_rounded, color: theme.colorScheme.error, size: 20),
-              hoverColor: theme.colorScheme.error.withValues(alpha: 0.1),
+              icon: Icon(Icons.close_rounded, color: tokens.danger, size: 19),
             ),
           ],
         ),
@@ -2522,7 +2831,15 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
     } catch (e) {
       _log.severe('Export error: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Export error: $e')));
+        final isZh = Localizations.localeOf(
+          context,
+        ).languageCode.startsWith('zh');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: PilotThemeTokens.of(context).danger,
+            content: Text(isZh ? '导出证书失败：$e' : 'Export error: $e'),
+          ),
+        );
       }
     }
   }

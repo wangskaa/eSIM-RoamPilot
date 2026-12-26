@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Titanium Cockpit · Ceramic Light AppWidget Tokens -->
+    <color name="pilot_widget_bg">#F7FFFFFF</color>
+    <color name="pilot_widget_border">#FFDFE3EC</color>
+    <color name="pilot_widget_divider">#FFE7EAF2</color>
+    <color name="pilot_widget_text_primary">#FF0F172A</color>
+    <color name="pilot_widget_text_secondary">#FF334155</color>
+    <color name="pilot_widget_text_tertiary">#FF64748B</color>
+    <color name="pilot_widget_badge_bg">#FFEEF2FF</color>
+    <color name="pilot_widget_badge_border">#FFC7D2FE</color>
+    <color name="pilot_widget_badge_ok">#FF4F46E5</color>
+    <color name="pilot_widget_badge_urgent">#FFDC2626</color>
+</resources>

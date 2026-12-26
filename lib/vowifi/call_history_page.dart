@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import 'call_store.dart';
 import 'privacy_redaction.dart';
 import '../settings/app_settings.dart';
+import '../theme/pilot_theme_tokens.dart';
+import '../widgets/common/pilot_visuals.dart';
 
 class VoWifiCallHistoryPage extends StatefulWidget {
   const VoWifiCallHistoryPage({
@@ -112,11 +114,14 @@ class _VoWifiCallHistoryPageState extends State<VoWifiCallHistoryPage> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = PilotThemeTokens.of(context);
     final rows = _calls
         .where((call) => _filter == 'all' || call['outcome'] == 'missed')
         .toList(growable: false);
     return Scaffold(
+      backgroundColor: tokens.background,
       appBar: AppBar(
+        backgroundColor: tokens.surface,
         title: Text(voWifiL10n(context).voWifiCallHistory),
         actions: [
           if (_localPrivacyOverride == null)
@@ -125,7 +130,7 @@ class _VoWifiCallHistoryPageState extends State<VoWifiCallHistoryPage> {
             IconButton(
               key: const ValueKey('vowifi-privacy-toggle'),
               tooltip: _isMasked ? '显示号码' : '开启截图打码',
-              color: _isMasked ? const Color(0xFF0088FF) : Colors.grey,
+              color: _isMasked ? tokens.primary : tokens.textSecondary,
               onPressed: () =>
                   setState(() => _localPrivacyOverride = !_isMasked),
               icon: Icon(
@@ -137,7 +142,7 @@ class _VoWifiCallHistoryPageState extends State<VoWifiCallHistoryPage> {
           IconButton(
             onPressed: _loading ? null : _load,
             tooltip: voWifiL10n(context).voWifiRefreshCallHistory,
-            icon: const Icon(CupertinoIcons.refresh),
+            icon: const Icon(Icons.refresh_rounded),
           ),
         ],
       ),
@@ -153,10 +158,10 @@ class _VoWifiCallHistoryPageState extends State<VoWifiCallHistoryPage> {
                     IconButton(
                       key: const ValueKey('bottom-dial-button'),
                       onPressed: widget.onDial,
-                      icon: const Icon(CupertinoIcons.circle_grid_3x3),
+                      icon: const Icon(Icons.dialpad_rounded),
                       tooltip: voWifiL10n(context).voWifiKeypad,
-                      iconSize: 30,
-                      color: Theme.of(context).colorScheme.primary,
+                      iconSize: 28,
+                      color: tokens.primary,
                       constraints: const BoxConstraints(
                         minWidth: 56,
                         minHeight: 56,
@@ -180,6 +185,8 @@ class _VoWifiCallHistoryPageState extends State<VoWifiCallHistoryPage> {
               child: SizedBox(
                 width: double.infinity,
                 child: CupertinoSlidingSegmentedControl<String>(
+                  backgroundColor: tokens.cockpitSurface,
+                  thumbColor: tokens.surface,
                   groupValue: _filter,
                   children: {
                     'all': Padding(
@@ -205,7 +212,7 @@ class _VoWifiCallHistoryPageState extends State<VoWifiCallHistoryPage> {
                   voWifiL10n(
                     context,
                   ).voWifiCouldNotLoadCallHistoryPullDownToRetry,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  style: TextStyle(color: tokens.danger),
                 ),
               ),
             Expanded(
@@ -215,20 +222,25 @@ class _VoWifiCallHistoryPageState extends State<VoWifiCallHistoryPage> {
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
                   itemCount: rows.isEmpty ? 1 : rows.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  separatorBuilder: (_, _) =>
+                      Divider(height: 1, color: tokens.borderSubtle),
                   itemBuilder: (context, index) {
                     if (rows.isEmpty) {
                       return Padding(
                         padding: const EdgeInsets.symmetric(vertical: 56),
                         child: Column(
                           children: [
-                            Icon(
-                              CupertinoIcons.phone,
-                              size: 36,
-                              color: Theme.of(context).colorScheme.primary,
+                            PilotIconBox(
+                              icon: Icons.phone_outlined,
+                              tone: tokens.primary,
+                              size: 46,
+                              iconSize: 22,
                             ),
                             const SizedBox(height: 12),
-                            Text(voWifiL10n(context).voWifiNoCallHistoryYet),
+                            Text(
+                              voWifiL10n(context).voWifiNoCallHistoryYet,
+                              style: TextStyle(color: tokens.textSecondary),
+                            ),
                           ],
                         ),
                       );
@@ -256,7 +268,7 @@ class _VoWifiCallHistoryPageState extends State<VoWifiCallHistoryPage> {
   }
 
   Widget _callTile(Map<String, Object?> call) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final incoming = call['direction'] == 'incoming';
     final outcome = call['outcome'] as String? ?? '';
     final attention = {'missed', 'failed', 'interrupted'}.contains(outcome);
@@ -288,18 +300,17 @@ class _VoWifiCallHistoryPageState extends State<VoWifiCallHistoryPage> {
     final error = call['last_error'] as String? ?? '';
     final peer = call['peer'] as String? ?? '';
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 16),
+      padding: const EdgeInsets.symmetric(vertical: 14),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            incoming
-                ? CupertinoIcons.phone_arrow_down_left
-                : CupertinoIcons.phone_arrow_up_right,
-            size: 22,
-            color: attention
-                ? theme.colorScheme.error
-                : theme.colorScheme.primary,
+          PilotIconBox(
+            icon: incoming
+                ? Icons.call_received_rounded
+                : Icons.call_made_rounded,
+            tone: attention ? tokens.danger : tokens.primary,
+            size: 36,
+            iconSize: 17,
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -310,35 +321,43 @@ class _VoWifiCallHistoryPageState extends State<VoWifiCallHistoryPage> {
                   peer.isEmpty
                       ? voWifiL10n(context).voWifiUnknownCaller
                       : _phone(peer),
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontSize: 17,
-                    height: 1.3,
-                    fontWeight: FontWeight.w600,
+                  style: tokens.tabularStyle(
+                    fontSize: 15.5,
+                    weight: FontWeight.w700,
+                    color: tokens.textPrimary,
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 3),
                 Text(
                   '$direction · $result',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: attention ? theme.colorScheme.error : null,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: attention ? FontWeight.w700 : FontWeight.w500,
+                    color: attention ? tokens.danger : tokens.textSecondary,
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 3),
                 Text(
                   '$time · ${voWifiL10n(context).voWifiDuration} $duration',
-                  style: theme.textTheme.bodySmall,
+                  style: tokens.tabularStyle(
+                    fontSize: 11.5,
+                    color: tokens.textTertiary,
+                  ),
                 ),
                 if (widget.lineKey == null && suffix.isNotEmpty)
                   Text(
                     'SIM ····${_isMasked ? '••••' : suffix}',
-                    style: theme.textTheme.labelSmall,
+                    style: tokens.tabularStyle(
+                      fontSize: 11,
+                      color: tokens.textTertiary,
+                    ),
                   ),
                 if (error.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: SelectableText(
                       _isMasked ? VoWifiPrivacy.identifiers(error) : error,
-                      style: theme.textTheme.bodySmall,
+                      style: TextStyle(fontSize: 12, color: tokens.danger),
                     ),
                   ),
               ],
@@ -347,8 +366,8 @@ class _VoWifiCallHistoryPageState extends State<VoWifiCallHistoryPage> {
           if (widget.onSelectNumber != null && peer.isNotEmpty)
             IconButton(
               tooltip: voWifiL10n(context).voWifiUseNumberInDialer,
-              color: theme.colorScheme.primary,
-              icon: const Icon(CupertinoIcons.phone),
+              color: tokens.primary,
+              icon: const Icon(Icons.call_outlined),
               onPressed: _selection.editing || _selection.busy
                   ? null
                   : () => widget.onSelectNumber!(line, peer),

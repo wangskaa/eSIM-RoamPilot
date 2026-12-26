@@ -227,13 +227,30 @@ func (tm *TaskManager) pumpQueue() {
 	}
 }
 
-// windowLoop 后台重发机制死循环，处理重试超时惩罚与丢弃。替代了死板的 SendWithRetry。
+// windowLoop 后台重发机制守护循环：当无飞行中 IKE 请求时完全挂起零唤醒，有待确认请求时才按 500ms 精度巡检重传。
 func (tm *TaskManager) windowLoop() {
 	defer close(tm.done)
-	// 定时器触发频率，由于网络惩罚一般以秒为单位，0.5秒能满足大多数精度。
 	const checkInterval = 500 * time.Millisecond
-	ticker := time.NewTicker(checkInterval)
-	defer ticker.Stop()
+	var ticker *time.Ticker
+	var tickCh <-chan time.Time
+	stopTicker := func() {
+		if ticker != nil {
+			ticker.Stop()
+			ticker = nil
+			tickCh = nil
+		}
+	}
+	ensureTicker := func() {
+		if ticker == nil {
+			ticker = time.NewTicker(checkInterval)
+			tickCh = ticker.C
+		}
+	}
+	defer stopTicker()
+
+	if tm.hasPending() {
+		ensureTicker()
+	}
 
 	for {
 		select {
@@ -253,10 +270,24 @@ func (tm *TaskManager) windowLoop() {
 		case <-tm.wakeupCh:
 			// 强制校验一次超时（如果新的发包刚好设定了新的边界）
 			tm.checkTimeouts()
-		case <-ticker.C:
+			if tm.hasPending() {
+				ensureTicker()
+			} else {
+				stopTicker()
+			}
+		case <-tickCh:
 			tm.checkTimeouts()
+			if !tm.hasPending() {
+				stopTicker()
+			}
 		}
 	}
+}
+
+func (tm *TaskManager) hasPending() bool {
+	tm.mu.Lock()
+	defer tm.mu.Unlock()
+	return len(tm.pending) > 0
 }
 
 func (tm *TaskManager) checkTimeouts() {

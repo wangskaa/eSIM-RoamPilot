@@ -1,18 +1,54 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
+
+import '../../config.dart';
+import '../../l10n/app_localizations.dart';
 import '../../settings/app_settings.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/common/pilot_visuals.dart';
-import '../../widgets/styled_header_scaffold.dart';
-import '../../widgets/common/reader_api_icon.dart';
 import '../../utils/platform_adapter.dart';
-import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
-import 'remote_settings_page.dart';
-import '../../l10n/app_localizations.dart';
-import '../../config.dart';
+import '../../widgets/common/pilot_visuals.dart';
+import '../../widgets/common/reader_api_icon.dart';
+import '../../widgets/common/simple_dialog_container.dart';
 import '../../widgets/settings/shizuku_status_tile.dart';
+import '../../widgets/styled_header_scaffold.dart';
+import 'remote_settings_page.dart';
 
 class ReaderTypesSettingsPage extends StatelessWidget {
   const ReaderTypesSettingsPage({super.key});
+
+  Future<void> _toggleSeHalBorrowSlot(
+    BuildContext context, {
+    required int slot,
+    required bool value,
+  }) async {
+    final l10n = AppLocalizations.of(context)!;
+    if (value) {
+      final tokens = PilotThemeTokens.of(context);
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogCtx) => SimpleDialogContainer(
+          title: l10n.seHalBorrowTitle,
+          secondaryActionLabel: l10n.cancel,
+          onSecondaryAction: () => Navigator.pop(dialogCtx, false),
+          primaryActionLabel: l10n.seHalBorrowConfirm,
+          onPrimaryAction: () => Navigator.pop(dialogCtx, true),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Text(
+              l10n.seHalBorrowWarning(slot),
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.5,
+                color: tokens.textSecondary,
+              ),
+            ),
+          ),
+        ),
+      );
+      if (confirmed != true) return;
+    }
+    await AppSettings().setHalUseBorrowed(slot, value);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -20,8 +56,12 @@ class ReaderTypesSettingsPage extends StatelessWidget {
     return ListenableBuilder(
       listenable: AppSettings(),
       builder: (context, _) {
+        final tokens = PilotThemeTokens.of(context);
+        final bottomPad = MediaQuery.paddingOf(context).bottom + 28;
+
         return StyledHeaderScaffold(
           title: l10n.readerTypes,
+          subtitle: l10n.enabledReaderTypesSubtitle,
           body: LayoutBuilder(
             builder: (context, constraints) {
               final double width = constraints.maxWidth;
@@ -31,7 +71,6 @@ class ReaderTypesSettingsPage extends StatelessWidget {
                 _buildSection(
                   context,
                   title: l10n.enabledReaderTypes,
-                  subtitle: l10n.enabledReaderTypesSubtitle,
                   children: [
                     if (!PlatformX.isWeb) _buildCcidConnectorSwitcher(context),
                     if (!PlatformX.isLinux) _buildBleConnectorSwitcher(context),
@@ -41,48 +80,45 @@ class ReaderTypesSettingsPage extends StatelessWidget {
                       _buildQrtrConnectorSwitcher(context),
                       _buildSeHalConnectorSwitcher(context),
                       if (AppSettings().enableSeHalConnector)
-                        ExpansionTile(
-                          title: Text(l10n.seHalAdvancedSettings),
-                          children: [
-                            for (final slot in [1, 2])
-                              SwitchListTile(
-                                title: Text(l10n.seHalBorrowSlot(slot)),
-                                subtitle: Text(l10n.seHalBorrowHint),
-                                value: AppSettings().halUseBorrowed(slot),
-                                onChanged: (value) async {
-                                  if (value) {
-                                    final confirmed = await showDialog<bool>(
-                                      context: context,
-                                      builder: (context) => AlertDialog(
-                                        title: Text(l10n.seHalBorrowTitle),
-                                        content: Text(
-                                          l10n.seHalBorrowWarning(slot),
-                                        ),
-                                        actions: [
-                                          TextButton(
-                                            onPressed: () =>
-                                                Navigator.pop(context, false),
-                                            child: Text(l10n.cancel),
-                                          ),
-                                          TextButton(
-                                            onPressed: () =>
-                                                Navigator.pop(context, true),
-                                            child: Text(
-                                              l10n.seHalBorrowConfirm,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    );
-                                    if (confirmed != true) return;
-                                  }
-                                  await AppSettings().setHalUseBorrowed(
-                                    slot,
-                                    value,
-                                  );
-                                },
+                        Material(
+                          type: MaterialType.transparency,
+                          child: Theme(
+                            data: Theme.of(
+                              context,
+                            ).copyWith(dividerColor: Colors.transparent),
+                            child: ExpansionTile(
+                              tilePadding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 2,
                               ),
-                          ],
+                              leading: PilotIconBox(
+                                icon: Icons.tune_rounded,
+                                tone: tokens.warning,
+                                size: 36,
+                                iconSize: 18,
+                              ),
+                              iconColor: tokens.textSecondary,
+                              collapsedIconColor: tokens.textSecondary,
+                              title: Text(
+                                l10n.seHalAdvancedSettings,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: tokens.textPrimary,
+                                ),
+                              ),
+                              children: [
+                                for (final slot in [1, 2]) ...[
+                                  Divider(
+                                    height: 1,
+                                    indent: 66,
+                                    color: tokens.borderSubtle,
+                                  ),
+                                  _buildSeHalBorrowRow(context, slot),
+                                ],
+                              ],
+                            ),
+                          ),
                         ),
                       _buildOmapiConnectorSwitcher(context),
                       if (kIsPrivileged) _buildTmapiConnectorSwitcher(context),
@@ -99,19 +135,68 @@ class ReaderTypesSettingsPage extends StatelessWidget {
               ];
 
               return MasonryGridView.count(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPad),
                 crossAxisCount: colCount,
                 mainAxisSpacing: 20,
                 crossAxisSpacing: 20,
                 itemCount: sections.length,
-                itemBuilder: (context, index) {
-                  return sections[index];
-                },
+                itemBuilder: (context, index) => sections[index],
               );
             },
           ),
         );
       },
+    );
+  }
+
+  Widget _buildSeHalBorrowRow(BuildContext context, int slot) {
+    final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
+    final current = AppSettings().halUseBorrowed(slot);
+
+    return InkWell(
+      onTap: () => _toggleSeHalBorrowSlot(
+        context,
+        slot: slot,
+        value: !current,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(66, 10, 16, 10),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    l10n.seHalBorrowSlot(slot),
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    l10n.seHalBorrowHint,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: tokens.textSecondary,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            PilotSwitch(
+              value: current,
+              onChanged: (val) =>
+                  _toggleSeHalBorrowSlot(context, slot: slot, value: val),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -127,7 +212,7 @@ class ReaderTypesSettingsPage extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 8),
+          padding: const EdgeInsets.only(left: 6, bottom: 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -135,7 +220,7 @@ class ReaderTypesSettingsPage extends StatelessWidget {
                 title.toUpperCase(),
                 style: AppTheme.defaultFont(
                   fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w800,
                   color: tokens.textSecondary,
                   letterSpacing: 1.0,
                 ),
@@ -177,10 +262,27 @@ class ReaderTypesSettingsPage extends StatelessWidget {
 
   Widget _buildDivider(BuildContext context) {
     final tokens = PilotThemeTokens.of(context);
-    return Divider(
-      height: 1,
-      indent: 66,
-      color: tokens.border,
+    return Divider(height: 1, indent: 66, color: tokens.borderSubtle);
+  }
+
+  Widget _buildApiSquircle(
+    BuildContext context, {
+    required Color tone,
+    required Widget child,
+  }) {
+    final tokens = PilotThemeTokens.of(context);
+    return Container(
+      width: 36,
+      height: 36,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: tone.withValues(alpha: tokens.isDark ? 0.14 : 0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: tone.withValues(alpha: tokens.isDark ? 0.28 : 0.18),
+        ),
+      ),
+      child: child,
     );
   }
 
@@ -197,15 +299,6 @@ class ReaderTypesSettingsPage extends StatelessWidget {
     ),
   }) {
     final tokens = PilotThemeTokens.of(context);
-    Widget normalizedIcon = icon;
-    if (icon is Container && icon.child is Icon) {
-      final inner = icon.child! as Icon;
-      normalizedIcon = PilotIconBox(
-        icon: inner.icon ?? Icons.sensors_rounded,
-        size: 36,
-        iconSize: 18,
-      );
-    }
 
     return Material(
       color: Colors.transparent,
@@ -215,7 +308,7 @@ class ReaderTypesSettingsPage extends StatelessWidget {
           padding: padding,
           child: Row(
             children: [
-              normalizedIcon,
+              icon,
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -259,22 +352,21 @@ class ReaderTypesSettingsPage extends StatelessWidget {
     Function(bool) onChanged, {
     bool enabled = true,
   }) {
-    return Switch(value: value, onChanged: enabled ? onChanged : null);
+    return PilotSwitch(value: value, onChanged: enabled ? onChanged : null);
   }
 
   Widget _buildCcidConnectorSwitcher(BuildContext context) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
 
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.orange.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(Icons.usb_rounded, size: 20, color: Colors.orange),
+      icon: PilotIconBox(
+        icon: Icons.usb_rounded,
+        tone: tokens.primary,
+        size: 36,
+        iconSize: 18,
       ),
       title: l10n.ccidReaderTitle,
       subtitle: l10n.ccidReaderSubtitle,
@@ -291,16 +383,15 @@ class ReaderTypesSettingsPage extends StatelessWidget {
   Widget _buildQrtrConnectorSwitcher(BuildContext context) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
 
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.teal.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(Icons.memory_rounded, size: 20, color: Colors.teal),
+      icon: PilotIconBox(
+        icon: Icons.memory_rounded,
+        tone: tokens.secondary,
+        size: 36,
+        iconSize: 18,
       ),
       title: l10n.qrtrReaderTitle,
       subtitle: l10n.qrtrReaderSubtitle,
@@ -317,16 +408,15 @@ class ReaderTypesSettingsPage extends StatelessWidget {
   Widget _buildSeHalConnectorSwitcher(BuildContext context) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
 
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.teal.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(Icons.memory_rounded, size: 20, color: Colors.teal),
+      icon: PilotIconBox(
+        icon: Icons.developer_board_rounded,
+        tone: tokens.secondary,
+        size: 36,
+        iconSize: 18,
       ),
       title: l10n.seHalReaderTitle,
       subtitle: l10n.seHalReaderSubtitle,
@@ -343,20 +433,15 @@ class ReaderTypesSettingsPage extends StatelessWidget {
   Widget _buildBleConnectorSwitcher(BuildContext context) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
 
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.blue.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.bluetooth_rounded,
-          size: 20,
-          color: Colors.blue,
-        ),
+      icon: PilotIconBox(
+        icon: Icons.bluetooth_rounded,
+        tone: tokens.info,
+        size: 36,
+        iconSize: 18,
       ),
       title: l10n.bluetoothReaderTitle,
       subtitle: l10n.bluetoothReaderSubtitle,
@@ -372,16 +457,15 @@ class ReaderTypesSettingsPage extends StatelessWidget {
   Widget _buildRemoteConnectorSwitcher(BuildContext context) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
 
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.purple.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(Icons.cloud_outlined, size: 20, color: Colors.purple),
+      icon: PilotIconBox(
+        icon: Icons.cloud_outlined,
+        tone: tokens.primary,
+        size: 36,
+        iconSize: 18,
       ),
       title: l10n.remoteReadersTitle,
       subtitle: l10n.remoteReadersConnectorSubtitle,
@@ -398,19 +482,17 @@ class ReaderTypesSettingsPage extends StatelessWidget {
   Widget _buildOmapiConnectorSwitcher(BuildContext context) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
 
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.green.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const ReaderApiIcon(
+      icon: _buildApiSquircle(
+        context,
+        tone: tokens.success,
+        child: ReaderApiIcon(
           type: ReaderApiIconType.omapi,
-          size: 20,
-          color: Colors.green,
+          size: 18,
+          color: tokens.success,
         ),
       ),
       title: l10n.omapiReaderTitle,
@@ -428,19 +510,17 @@ class ReaderTypesSettingsPage extends StatelessWidget {
   Widget _buildTmapiConnectorSwitcher(BuildContext context) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
 
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.teal.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const ReaderApiIcon(
+      icon: _buildApiSquircle(
+        context,
+        tone: tokens.secondary,
+        child: ReaderApiIcon(
           type: ReaderApiIconType.telephony,
-          size: 20,
-          color: Colors.teal,
+          size: 18,
+          color: tokens.secondary,
         ),
       ),
       title: l10n.tmapiReaderTitle,
@@ -457,26 +537,19 @@ class ReaderTypesSettingsPage extends StatelessWidget {
 
   Widget _buildRemoteSettingsLink(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
+
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.purple.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.settings_remote_rounded,
-          size: 20,
-          color: Colors.purple,
-        ),
+      icon: PilotIconBox(
+        icon: Icons.settings_remote_rounded,
+        tone: tokens.primary,
+        size: 36,
+        iconSize: 18,
       ),
       title: l10n.remoteServerConfiguration,
       subtitle: l10n.remoteServerConfigurationSubtitle,
-      child: Icon(
-        Icons.chevron_right,
-        color: AppTheme.onSurfaceVerySubtle(context),
-      ),
+      child: Icon(Icons.chevron_right_rounded, color: tokens.textTertiary),
       onTap: () => Navigator.push(
         context,
         MaterialPageRoute(builder: (context) => const RemoteSettingsPage()),

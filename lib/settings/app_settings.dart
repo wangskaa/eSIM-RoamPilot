@@ -186,7 +186,7 @@ class AppSettings extends ChangeNotifier {
   AppThemeType _themeType = AppThemeType.custom;
   AppThemeType get themeType => _themeType;
 
-  RoamThemePreset _themePreset = RoamThemePreset.bento;
+  RoamThemePreset _themePreset = RoamThemePreset.titanium;
   RoamThemePreset get themePreset => _themePreset;
 
   bool _compactProfileCards = false;
@@ -885,18 +885,9 @@ class AppSettings extends ChangeNotifier {
     _enableQrtrConnector =
         _prefs?.getBool('enableQrtrConnector') ?? await QrtrHost.isSupported();
     _enableSeHalConnector = _prefs?.getBool('enableSeHalConnector') ?? false;
-    _enableGlassUi = _prefs?.getBool('enableGlassUi') ?? false;
+    _enableGlassUi = false;
     final savedPreset = _prefs?.getString('themePreset');
-    if (savedPreset != null && savedPreset.isNotEmpty) {
-      _themePreset = RoamThemePreset.fromName(savedPreset);
-      if (_themePreset == RoamThemePreset.aurora) {
-        _enableGlassUi = true;
-      }
-    } else if (_enableGlassUi) {
-      _themePreset = RoamThemePreset.aurora;
-    } else {
-      _themePreset = RoamThemePreset.bento;
-    }
+    _themePreset = RoamThemePreset.fromName(savedPreset);
     _compactProfileCards = _prefs?.getBool('compactProfileCards') ?? false;
     _glassIntensity = _prefs?.getString('glassIntensity') ?? 'normal';
     _glassDegradeOnScroll =
@@ -1191,9 +1182,9 @@ class AppSettings extends ChangeNotifier {
 
   Future<void> setThemePreset(RoamThemePreset preset) async {
     _themePreset = preset;
-    _enableGlassUi = preset == RoamThemePreset.aurora;
+    _enableGlassUi = false;
     await _prefs?.setString('themePreset', preset.name);
-    await _prefs?.setBool('enableGlassUi', _enableGlassUi);
+    await _prefs?.setBool('enableGlassUi', false);
     notifyListeners();
   }
 

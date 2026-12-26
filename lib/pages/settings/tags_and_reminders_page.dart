@@ -1,17 +1,20 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+
 import 'package:flutter/foundation.dart'
     show kIsWeb, defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/material.dart';
+import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:permission_handler/permission_handler.dart';
+
+import '../../l10n/app_localizations.dart';
+import '../../services/local_notification_service.dart';
 import '../../settings/app_settings.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/common/pilot_visuals.dart';
+import '../../widgets/common/simple_dialog_container.dart';
 import '../../widgets/styled_header_scaffold.dart';
-import '../../l10n/app_localizations.dart';
-import '../../services/local_notification_service.dart';
-import '../tag_manager_page.dart';
 import '../scheduled_notifications_page.dart';
-import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
+import '../tag_manager_page.dart';
 
 class TagsAndRemindersPage extends StatefulWidget {
   const TagsAndRemindersPage({super.key});
@@ -37,6 +40,9 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
     _countdownTimer?.cancel();
     super.dispose();
   }
+
+  bool _isZh(BuildContext context) =>
+      Localizations.localeOf(context).languageCode.startsWith('zh');
 
   Future<void> _checkPermission() async {
     final isUnsupportedPlatform =
@@ -90,24 +96,29 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
       }
 
       if (mounted && status.isPermanentlyDenied) {
-        showDialog(
+        final tokens = PilotThemeTokens.of(context);
+        await showDialog<void>(
           context: context,
-          builder: (context) => AlertDialog(
-            title: Text(l10n.permissionsRequired),
-            content: Text(l10n.notificationsDisabledMessage),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: Text(l10n.cancel),
+          builder: (dialogCtx) => SimpleDialogContainer(
+            title: l10n.permissionsRequired,
+            secondaryActionLabel: l10n.cancel,
+            onSecondaryAction: () => Navigator.pop(dialogCtx),
+            primaryActionLabel: l10n.openSettings,
+            onPrimaryAction: () {
+              openAppSettings();
+              Navigator.pop(dialogCtx);
+            },
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Text(
+                l10n.notificationsDisabledMessage,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.5,
+                  color: tokens.textSecondary,
+                ),
               ),
-              TextButton(
-                onPressed: () {
-                  openAppSettings();
-                  Navigator.pop(context);
-                },
-                child: Text(l10n.openSettings),
-              ),
-            ],
+            ),
           ),
         );
       }
@@ -158,8 +169,14 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
       listenable: AppSettings(),
       builder: (context, _) {
         final l10n = AppLocalizations.of(context)!;
+        final isZh = _isZh(context);
+        final bottomPad = MediaQuery.paddingOf(context).bottom + 28;
+
         return StyledHeaderScaffold(
           title: l10n.tagsAndReminders,
+          subtitle: isZh
+              ? '管理多卡分组标签与本地周期到期提醒推送'
+              : l10n.tagRemindersSubtitle,
           body: LayoutBuilder(
             builder: (context, constraints) {
               final double width = constraints.maxWidth;
@@ -170,7 +187,7 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
                   context,
                   title: l10n.general,
                   children: [
-                    _buildTagManagerTile(context),
+                    _buildTagManagerTile(context, isZh),
                     _buildTagRemindersSwitcher(context),
                   ],
                 ),
@@ -179,15 +196,15 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
                     context,
                     title: l10n.notifications,
                     children: [
-                      _buildPermissionStatusTile(context),
-                      _buildTestNotificationTile(context),
+                      _buildPermissionStatusTile(context, isZh),
+                      _buildTestNotificationTile(context, isZh),
                       _buildViewScheduledRemindersTile(context),
                     ],
                   ),
               ];
 
               return MasonryGridView.count(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPad),
                 crossAxisCount: colCount,
                 mainAxisSpacing: 20,
                 crossAxisSpacing: 20,
@@ -212,12 +229,12 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 8),
+          padding: const EdgeInsets.only(left: 6, bottom: 8),
           child: Text(
             title.toUpperCase(),
             style: AppTheme.defaultFont(
               fontSize: 11.5,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w800,
               color: tokens.textSecondary,
               letterSpacing: 1.0,
             ),
@@ -247,11 +264,7 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
 
   Widget _buildDivider(BuildContext context) {
     final tokens = PilotThemeTokens.of(context);
-    return Divider(
-      height: 1,
-      indent: 66,
-      color: tokens.border,
-    );
+    return Divider(height: 1, indent: 66, color: tokens.borderSubtle);
   }
 
   Widget _buildResponsiveTile(
@@ -267,15 +280,6 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
     ),
   }) {
     final tokens = PilotThemeTokens.of(context);
-    Widget normalizedIcon = icon;
-    if (icon is Container && icon.child is Icon) {
-      final inner = icon.child! as Icon;
-      normalizedIcon = PilotIconBox(
-        icon: inner.icon ?? Icons.label_outline_rounded,
-        size: 36,
-        iconSize: 18,
-      );
-    }
 
     return Material(
       color: Colors.transparent,
@@ -285,7 +289,7 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
           padding: padding,
           child: Row(
             children: [
-              normalizedIcon,
+              icon,
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -329,31 +333,24 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
     Function(bool) onChanged, {
     bool enabled = true,
   }) {
-    return Switch(value: value, onChanged: enabled ? onChanged : null);
+    return PilotSwitch(value: value, onChanged: enabled ? onChanged : null);
   }
 
-  Widget _buildTagManagerTile(BuildContext context) {
+  Widget _buildTagManagerTile(BuildContext context, bool isZh) {
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
+
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.blue.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.label_outline_rounded,
-          size: 20,
-          color: Colors.blue,
-        ),
+      icon: PilotIconBox(
+        icon: Icons.label_outline_rounded,
+        tone: tokens.primary,
+        size: 36,
+        iconSize: 18,
       ),
       title: l10n.tagManager,
-      subtitle: "View and search profile tags",
-      child: Icon(
-        Icons.chevron_right,
-        color: AppTheme.onSurfaceVerySubtle(context),
-      ),
+      subtitle: isZh ? '查看、检索与批量管理卡片标签' : 'View and search profile tags',
+      child: Icon(Icons.chevron_right_rounded, color: tokens.textTertiary),
       onTap: () => Navigator.push(
         context,
         MaterialPageRoute(builder: (context) => const TagManagerPage()),
@@ -364,15 +361,15 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
   Widget _buildTagRemindersSwitcher(BuildContext context) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
+
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.teal.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(Icons.timer_outlined, size: 20, color: Colors.teal),
+      icon: PilotIconBox(
+        icon: Icons.timer_outlined,
+        tone: tokens.secondary,
+        size: 36,
+        iconSize: 18,
       ),
       title: l10n.tagReminders,
       subtitle: l10n.tagRemindersSubtitle,
@@ -387,111 +384,148 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
     );
   }
 
-  Widget _buildPermissionStatusTile(BuildContext context) {
+  Widget _buildPermissionStatusTile(BuildContext context, bool isZh) {
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
+    final tone = _notificationsEnabled ? tokens.success : tokens.warning;
 
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: _notificationsEnabled
-              ? Colors.green.withValues(alpha: 0.1)
-              : Colors.orange.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: Icon(
-          _notificationsEnabled
-              ? Icons.notifications_active_outlined
-              : Icons.notifications_off_outlined,
-          size: 20,
-          color: _notificationsEnabled ? Colors.green : Colors.orange,
-        ),
+      icon: PilotIconBox(
+        icon: _notificationsEnabled
+            ? Icons.notifications_active_outlined
+            : Icons.notifications_off_outlined,
+        tone: tone,
+        size: 36,
+        iconSize: 18,
       ),
-      title: "Notification Permission", // Literal as requested/implied
+      title: isZh ? '系统通知权限' : 'Notification Permission',
       subtitle: _notificationsEnabled
           ? l10n.permissionsActive
           : (_permissionCheckFailed
                 ? l10n.couldNotVerifyStatus
                 : l10n.permissionsRequired),
       child: _notificationsEnabled
-          ? const Icon(
-              Icons.check_circle_outline_rounded,
-              color: Colors.green,
-              size: 20,
+          ? Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: tokens.semanticPillDecoration(
+                tokens.success,
+                radius: 6,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.check_circle_rounded,
+                    color: tokens.success,
+                    size: 14,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    isZh ? '已授权' : 'Active',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.success,
+                    ),
+                  ),
+                ],
+              ),
             )
           : FilledButton.tonal(
               onPressed: _requestPermission,
               style: FilledButton.styleFrom(
-                visualDensity: VisualDensity.compact,
+                minimumSize: const Size(64, 38),
                 padding: const EdgeInsets.symmetric(horizontal: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(tokens.smallRadius),
+                ),
               ),
-              child: Text(l10n.enable, style: const TextStyle(fontSize: 12)),
+              child: Text(
+                l10n.enable,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
       onTap: _notificationsEnabled ? null : _requestPermission,
     );
   }
 
-  Widget _buildTestNotificationTile(BuildContext context) {
+  Widget _buildTestNotificationTile(BuildContext context, bool isZh) {
     final l10n = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
 
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.indigo.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.science_outlined,
-          size: 20,
-          color: Colors.indigo,
-        ),
+      icon: PilotIconBox(
+        icon: Icons.science_outlined,
+        tone: tokens.primary,
+        size: 36,
+        iconSize: 18,
       ),
       title: l10n.testNotification,
       subtitle: _countdownSeconds > 0
-          ? "Sending in $_countdownSeconds seconds..."
-          : "Verify notification delivery",
+          ? (isZh
+                ? '$_countdownSeconds 秒后发送测试提醒…'
+                : 'Sending in $_countdownSeconds seconds...')
+          : (isZh
+                ? '发送 5 秒延迟通知验证系统推送通道'
+                : 'Verify notification delivery'),
       child: _countdownSeconds > 0
           ? SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(
-                value: _countdownSeconds / 5.0,
-                strokeWidth: 3,
-                valueColor: AlwaysStoppedAnimation<Color>(
-                  theme.colorScheme.primary,
-                ),
+              width: 32,
+              height: 32,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  SizedBox.expand(
+                    child: CircularProgressIndicator(
+                      value: _countdownSeconds / 5.0,
+                      strokeWidth: 2.4,
+                      backgroundColor: tokens.border.withValues(alpha: 0.45),
+                      valueColor: AlwaysStoppedAnimation<Color>(tokens.primary),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '$_countdownSeconds',
+                        style: tokens.tabularStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: tokens.primary,
+                          height: 1.0,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             )
-          : Icon(
-              Icons.play_arrow_rounded,
-              color: AppTheme.onSurfaceVerySubtle(context),
-            ),
+          : Icon(Icons.play_arrow_rounded, color: tokens.primary, size: 22),
       onTap: _countdownSeconds > 0 ? null : _startScheduledTest,
     );
   }
 
   Widget _buildViewScheduledRemindersTile(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
+
     return _buildResponsiveTile(
       context,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.teal.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(Icons.list_alt_rounded, size: 20, color: Colors.teal),
+      icon: PilotIconBox(
+        icon: Icons.list_alt_rounded,
+        tone: tokens.secondary,
+        size: 36,
+        iconSize: 18,
       ),
       title: l10n.viewScheduledReminders,
       subtitle: l10n.viewScheduledRemindersSubtitle,
-      child: Icon(
-        Icons.chevron_right,
-        color: AppTheme.onSurfaceVerySubtle(context),
-      ),
+      child: Icon(Icons.chevron_right_rounded, color: tokens.textTertiary),
       onTap: () => Navigator.push(
         context,
         MaterialPageRoute(

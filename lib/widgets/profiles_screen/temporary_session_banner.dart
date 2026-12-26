@@ -4,39 +4,126 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../services/remote_gateway_service.dart';
-import '../../settings/app_settings.dart';
 import '../../theme/pilot_theme_tokens.dart';
-import '../common/pilot_visuals.dart';
-import '../glass/glass_surface.dart';
+import '../common/loading_spinner.dart';
 
-/// Live 5-minute temporary OTP / Keep-Alive session banner with circular
-/// tabular countdown ring and 1-tap rollback to the default primary card.
+/// Live 5-minute temporary OTP / Keep-Alive session banner with unobstructed
+/// tabular countdown keycap, full-width card route strip, linear progress drain,
+/// and 1-tap rollback to the default primary card.
 class TemporaryOtpSessionBanner extends StatefulWidget {
-  const TemporaryOtpSessionBanner({super.key, this.onReverted});
+  const TemporaryOtpSessionBanner({
+    super.key,
+    this.onReverted,
+    @visibleForTesting this.debugSessionSnapshot,
+  });
 
   final Future<void> Function()? onReverted;
+  @visibleForTesting
+  final Map<String, Object?>? debugSessionSnapshot;
 
   @override
   State<TemporaryOtpSessionBanner> createState() =>
       _TemporaryOtpSessionBannerState();
 }
 
-class _TemporaryOtpSessionBannerState extends State<TemporaryOtpSessionBanner> {
+class _TemporaryOtpSessionBannerState extends State<TemporaryOtpSessionBanner>
+    with WidgetsBindingObserver {
   Timer? _ticker;
   bool _reverting = false;
+  bool _tabActive = true;
+  bool _isForeground = _isLifecycleForeground(
+    WidgetsBinding.instance.lifecycleState,
+  );
+
+  static bool _isLifecycleForeground(AppLifecycleState? state) =>
+      state == null ||
+      state == AppLifecycleState.resumed ||
+      state == AppLifecycleState.inactive;
 
   @override
   void initState() {
     super.initState();
-    _ticker = Timer.periodic(const Duration(seconds: 2), (_) {
-      if (mounted) setState(() {});
-    });
+    WidgetsBinding.instance.addObserver(this);
+    RemoteGatewayService.instance.hasActiveTemporarySession.addListener(
+      _onSessionPresenceChanged,
+    );
+    RemoteGatewayService.instance.temporarySessionRevision.addListener(
+      _onSessionPresenceChanged,
+    );
+    _syncTicker();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextTabActive = TickerMode.valuesOf(context).enabled;
+    if (_tabActive == nextTabActive) return;
+    _tabActive = nextTabActive;
+    _syncTicker();
+    if (_tabActive &&
+        _isForeground &&
+        RemoteGatewayService.instance.activeTemporarySession != null) {
+      setState(() {});
+    }
   }
 
   @override
   void dispose() {
     _ticker?.cancel();
+    _ticker = null;
+    RemoteGatewayService.instance.hasActiveTemporarySession.removeListener(
+      _onSessionPresenceChanged,
+    );
+    RemoteGatewayService.instance.temporarySessionRevision.removeListener(
+      _onSessionPresenceChanged,
+    );
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final nextForeground = _isLifecycleForeground(state);
+    if (_isForeground == nextForeground) return;
+    _isForeground = nextForeground;
+    _syncTicker();
+    if (_isForeground &&
+        _tabActive &&
+        mounted &&
+        RemoteGatewayService.instance.activeTemporarySession != null) {
+      setState(() {});
+    }
+  }
+
+  void _onSessionPresenceChanged() {
+    if (!mounted) return;
+    _syncTicker();
+    setState(() {});
+  }
+
+  Map<String, Object?>? get _effectiveSession =>
+      widget.debugSessionSnapshot ??
+      RemoteGatewayService.instance.activeTemporarySession;
+
+  void _syncTicker() {
+    final hasSession = _effectiveSession != null;
+    final shouldTick =
+        widget.debugSessionSnapshot == null &&
+        _isForeground &&
+        _tabActive &&
+        hasSession;
+    if (shouldTick && _ticker == null) {
+      _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) return;
+        if (_effectiveSession == null) {
+          _syncTicker();
+        }
+        setState(() {});
+      });
+    } else if (!shouldTick && _ticker != null) {
+      _ticker?.cancel();
+      _ticker = null;
+    }
   }
 
   Future<void> _handleRevertNow() async {
@@ -63,19 +150,23 @@ class _TemporaryOtpSessionBannerState extends State<TemporaryOtpSessionBanner> {
 
   @override
   Widget build(BuildContext context) {
-    final snap = RemoteGatewayService.instance.activeTemporarySession;
+    final snap = _effectiveSession;
     if (snap == null) return const SizedBox.shrink();
 
     final tokens = PilotThemeTokens.of(context);
-    final isGlass = AppSettings().enableGlassUi || tokens.isGlass;
     final target = (snap['target']?.toString() ?? '临时接码卡').trim();
     final returnTo = (snap['returnTo']?.toString() ?? '默认主卡').trim();
     final state = snap['state']?.toString() ?? 'ready';
-    final remainSec = (snap['remainingSeconds'] as int?) ?? 0;
-    final totalSec = math.max(300, remainSec);
+    final remainSec = math.max(0, (snap['remainingSeconds'] as int?) ?? 0);
+    final reportedTotal = (snap['totalSeconds'] as int?) ?? 300;
+    final totalSec = math.max(reportedTotal, math.max(1, remainSec));
     final progress = (remainSec / totalSec).clamp(0.02, 1.0);
     final mm = (remainSec ~/ 60).toString().padLeft(2, '0');
     final ss = (remainSec % 60).toString().padLeft(2, '0');
+    final isReady = state == 'ready';
+    final accentTone = isReady && remainSec > 45
+        ? tokens.success
+        : tokens.warning;
 
     final stateLabel = switch (state) {
       'waiting_for_service' => '基带搜网握手中',
@@ -83,109 +174,268 @@ class _TemporaryOtpSessionBannerState extends State<TemporaryOtpSessionBanner> {
       _ => '切卡同步中',
     };
 
-    final content = Container(
-      padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
-      decoration: BoxDecoration(
-        color: isGlass ? Colors.transparent : tokens.surfaceActive,
-        borderRadius: BorderRadius.circular(tokens.cardRadius),
-        border: isGlass
-            ? null
-            : Border.all(color: tokens.warning.withValues(alpha: 0.6), width: 1.4),
-      ),
-      child: Row(
-        children: [
-          KeepAliveRingDial(
-            progress: progress,
-            centerText: '$mm:$ss',
-            subText: '倒计时',
-            size: 50,
-            accentColor: tokens.warning,
+    return Semantics(
+      container: true,
+      label: '$stateLabel，剩余 $mm 分 $ss 秒，当前驻留 $target，到期回滚主卡 $returnTo',
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Container(
+          key: const ValueKey('temporary-otp-session-banner'),
+          padding: const EdgeInsets.fromLTRB(13, 11, 13, 11),
+          decoration: BoxDecoration(
+            color: tokens.surfaceActive,
+            borderRadius: BorderRadius.circular(tokens.cardRadius),
+            border: Border.all(
+              color: accentTone.withValues(alpha: 0.65),
+              width: 1.4,
+            ),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: tokens.warning.withValues(alpha: 0.16),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        stateLabel,
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w800,
-                          color: tokens.warning,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Row 1: Semantic live badge + unobstructed tabular countdown keycap + 1-tap rollback CTA
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Wrap(
+                      spacing: 7,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: tokens.semanticPillDecoration(
+                            accentTone,
+                            radius: 7,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: accentTone,
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                stateLabel,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: accentTone,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        target,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w700,
-                          color: tokens.textPrimary,
+                        Container(
+                          key: const ValueKey('temporary-session-countdown-pill'),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 3.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: tokens.keycapBg,
+                            borderRadius: BorderRadius.circular(7),
+                            border: Border.all(
+                              color: accentTone.withValues(alpha: 0.45),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.timer_outlined,
+                                size: 13.5,
+                                color: accentTone,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                '$mm:$ss',
+                                style: tokens.tabularStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: accentTone,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
+                      ],
                     ),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  '到期后自动回滚至主卡：$returnTo',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: tokens.textSecondary,
                   ),
+                  const SizedBox(width: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 44),
+                    child: Center(
+                      child: SizedBox(
+                        height: 36,
+                        child: FilledButton.tonalIcon(
+                          onPressed: _reverting ? null : _handleRevertNow,
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 11),
+                            visualDensity: VisualDensity.compact,
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                tokens.smallRadius,
+                              ),
+                            ),
+                          ),
+                          icon: _reverting
+                              ? LoadingSpinner(
+                                  size: 13.5,
+                                  strokeWidth: 2,
+                                  color: tokens.primary,
+                                )
+                              : const Icon(Icons.undo_rounded, size: 15),
+                          label: const Text(
+                            '切回主卡',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              // Row 2: Full-width Card Route Strip (both current temporary card & rollback primary card visible!)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6.5,
                 ),
-              ],
-            ),
+                decoration: BoxDecoration(
+                  color: tokens.cockpitSurface,
+                  borderRadius: BorderRadius.circular(tokens.smallRadius),
+                  border: Border.all(color: tokens.borderSubtle),
+                ),
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    final compactRoute = box.maxWidth < 250;
+                    if (compactRoute) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _buildRouteSegment(
+                            icon: Icons.sim_card_rounded,
+                            iconColor: accentTone,
+                            prefix: '当前驻留',
+                            cardName: target,
+                            nameColor: tokens.textPrimary,
+                          ),
+                          const SizedBox(height: 4),
+                          _buildRouteSegment(
+                            icon: Icons.home_rounded,
+                            iconColor: tokens.primary,
+                            prefix: '到期回主卡',
+                            cardName: returnTo,
+                            nameColor: tokens.primary,
+                          ),
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(
+                          child: _buildRouteSegment(
+                            icon: Icons.sim_card_rounded,
+                            iconColor: accentTone,
+                            prefix: '当前',
+                            cardName: target,
+                            nameColor: tokens.textPrimary,
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          child: Icon(
+                            Icons.trending_flat_rounded,
+                            size: 16,
+                            color: tokens.textTertiary,
+                          ),
+                        ),
+                        Expanded(
+                          child: _buildRouteSegment(
+                            icon: Icons.home_rounded,
+                            iconColor: tokens.primary,
+                            prefix: '到期回',
+                            cardName: returnTo,
+                            nameColor: tokens.primary,
+                            alignEnd: true,
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 8),
+              // Row 3: Full-width Precision Countdown Drain Track
+              ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: LinearProgressIndicator(
+                  value: progress,
+                  minHeight: 4.5,
+                  backgroundColor: tokens.border.withValues(alpha: 0.45),
+                  valueColor: AlwaysStoppedAnimation<Color>(accentTone),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          SizedBox(
-            height: 44,
-            child: FilledButton.tonalIcon(
-              onPressed: _reverting ? null : _handleRevertNow,
-              icon: _reverting
-                  ? const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.undo_rounded, size: 16),
-              label: const Text('切回主卡'),
-            ),
-          ),
-        ],
+        ),
       ),
     );
+  }
 
-    if (isGlass) {
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: GlassSurface(
-          radius: tokens.cardRadius,
-          accentColor: tokens.warning,
-          child: content,
+  Widget _buildRouteSegment({
+    required IconData icon,
+    required Color iconColor,
+    required String prefix,
+    required String cardName,
+    required Color nameColor,
+    bool alignEnd = false,
+  }) {
+    final tokens = PilotThemeTokens.of(context);
+    return Row(
+      mainAxisAlignment: alignEnd
+          ? MainAxisAlignment.end
+          : MainAxisAlignment.start,
+      children: [
+        Icon(icon, size: 13.5, color: iconColor),
+        const SizedBox(width: 4),
+        Text(
+          '$prefix ',
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: tokens.textSecondary,
+          ),
         ),
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: content,
+        Flexible(
+          child: Text(
+            cardName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: nameColor,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

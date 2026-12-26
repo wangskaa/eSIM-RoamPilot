@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Titanium Cockpit · Obsidian Dark AppWidget Tokens -->
+    <color name="pilot_widget_bg">#F5131824</color>
+    <color name="pilot_widget_border">#FF232C3F</color>
+    <color name="pilot_widget_divider">#FF1D2537</color>
+    <color name="pilot_widget_text_primary">#FFF1F5F9</color>
+    <color name="pilot_widget_text_secondary">#FFCBD5E1</color>
+    <color name="pilot_widget_text_tertiary">#FF7E8CA3</color>
+    <color name="pilot_widget_badge_bg">#FF19223B</color>
+    <color name="pilot_widget_badge_border">#FF313F68</color>
+    <color name="pilot_widget_badge_ok">#FF818CF8</color>
+    <color name="pilot_widget_badge_urgent">#FFF87171</color>
+</resources>

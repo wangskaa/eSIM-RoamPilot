@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../settings/app_settings.dart';
+import '../theme/pilot_theme_tokens.dart';
 
 /// Display-only redaction helpers shared by the VoWiFi screen and its logs.
 class VoWifiPrivacy {
@@ -37,13 +38,14 @@ class VoWifiPrivacyAction extends StatelessWidget {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: AppSettings(),
     builder: (context, _) {
+      final tokens = PilotThemeTokens.of(context);
       final masked = VoWifiPrivacy.isEnabled;
       return IconButton(
         key: const ValueKey('vowifi-privacy-toggle'),
         tooltip: masked
             ? voWifiL10n(context).voWifiShowSensitiveInformation
             : voWifiL10n(context).voWifiHideSensitiveInformation,
-        color: masked ? const Color(0xFF0088FF) : Colors.grey,
+        color: masked ? tokens.primary : tokens.textSecondary,
         onPressed: () =>
             unawaited(AppSettings().toggleSensitiveDataVisibility()),
         icon: Icon(

@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../adapter/ble/nble_sim_adapter.dart';
 import '../../l10n/app_localizations.dart';
-import '../../theme/app_theme.dart';
+import '../../theme/pilot_theme_tokens.dart';
+import '../../widgets/common/loading_spinner.dart';
+import '../../widgets/common/pilot_visuals.dart';
 import '../../widgets/styled_header_scaffold.dart';
 
 class BleDevicesSettingsPage extends StatefulWidget {
@@ -28,49 +30,70 @@ class _BleDevicesSettingsPageState extends State<BleDevicesSettingsPage> {
     });
   }
 
+  bool _isZh(BuildContext context) =>
+      Localizations.localeOf(context).languageCode.startsWith('zh');
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
+    final bottomPad = MediaQuery.paddingOf(context).bottom + 28;
+
     return StyledHeaderScaffold(
       title: l10n.savedBleDevices,
       subtitle: l10n.savedBleDevicesSubtitle,
       actions: [
         IconButton(
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
           tooltip: MaterialLocalizations.of(
             context,
           ).refreshIndicatorSemanticLabel,
           onPressed: _reload,
-          icon: const Icon(Icons.refresh_rounded),
+          icon: Icon(
+            Icons.refresh_rounded,
+            color: tokens.textPrimary,
+            size: 20,
+          ),
         ),
       ],
       body: FutureBuilder<List<NBLESimStoredPassword>>(
         future: _recordsFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return Center(child: LoadingSpinner(color: tokens.primary));
           }
           if (snapshot.hasError) {
             return Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
-                child: Text(snapshot.error.toString()),
+                child: Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: tokens.semanticPillDecoration(
+                    tokens.danger,
+                    radius: tokens.cardRadius,
+                  ),
+                  child: Text(
+                    snapshot.error.toString(),
+                    style: TextStyle(color: tokens.danger, fontSize: 13),
+                  ),
+                ),
               ),
             );
           }
 
           final records = snapshot.data ?? const <NBLESimStoredPassword>[];
           if (records.isEmpty) {
-            return _buildEmptyState(context, l10n);
+            return _buildEmptyState(context, tokens, l10n);
           }
 
           return ListView(
-            padding: const EdgeInsets.all(20),
+            padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPad),
             children: [
-              _buildDescriptionCard(context, l10n),
-              const SizedBox(height: 16),
+              _buildDescriptionCard(context, tokens, l10n),
+              const SizedBox(height: 14),
               for (final record in records) ...[
-                _buildRecordCard(context, record, l10n),
-                const SizedBox(height: 12),
+                _buildRecordCard(context, tokens, record, l10n),
+                const SizedBox(height: 10),
               ],
             ],
           );
@@ -79,23 +102,36 @@ class _BleDevicesSettingsPageState extends State<BleDevicesSettingsPage> {
     );
   }
 
-  Widget _buildDescriptionCard(BuildContext context, AppLocalizations l10n) {
-    final theme = Theme.of(context);
+  Widget _buildDescriptionCard(
+    BuildContext context,
+    PilotThemeTokens tokens,
+    AppLocalizations l10n,
+  ) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: theme.colorScheme.primaryContainer.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(18),
+        color: tokens.cockpitSurface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(color: tokens.border),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.info_outline_rounded, color: theme.colorScheme.primary),
+          PilotIconBox(
+            icon: Icons.info_outline_rounded,
+            tone: tokens.primary,
+            size: 34,
+            iconSize: 17,
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
               l10n.savedBleDevicesDescription,
-              style: TextStyle(color: theme.colorScheme.onSurface),
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.45,
+                color: tokens.textSecondary,
+              ),
             ),
           ),
         ],
@@ -105,85 +141,156 @@ class _BleDevicesSettingsPageState extends State<BleDevicesSettingsPage> {
 
   Widget _buildRecordCard(
     BuildContext context,
+    PilotThemeTokens tokens,
     NBLESimStoredPassword record,
     AppLocalizations l10n,
   ) {
-    final theme = Theme.of(context);
     final revealed = _revealedDevices.contains(record.deviceName);
+    final isZh = _isZh(context);
+
     return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.surfaceSubtle(context)),
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(color: tokens.border),
       ),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-        leading: CircleAvatar(
-          backgroundColor: theme.colorScheme.primaryContainer,
-          child: Icon(
-            Icons.bluetooth_rounded,
-            color: theme.colorScheme.onPrimaryContainer,
-          ),
-        ),
-        title: Text(
-          record.deviceName,
-          style: const TextStyle(fontWeight: FontWeight.w600),
-        ),
-        subtitle: Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Row(
-            children: [
-              Text('${l10n.password}: '),
-              Expanded(
-                child: SelectableText(
-                  revealed ? record.password : '••••••',
-                  style: const TextStyle(fontFamily: 'monospace'),
-                ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Row(
+          children: [
+            PilotIconBox(
+              icon: Icons.bluetooth_rounded,
+              tone: tokens.info,
+              size: 38,
+              iconSize: 19,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    record.deviceName,
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Text(
+                        '${l10n.password}: ',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: tokens.cockpitSurface,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: tokens.borderSubtle),
+                          ),
+                          child: SelectableText(
+                            revealed ? record.password : '••••••••',
+                            style: tokens.monoStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: revealed
+                                  ? tokens.primary
+                                  : tokens.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-            ],
-          ),
-        ),
-        trailing: IconButton(
-          tooltip: revealed ? 'Hide password' : 'Show password',
-          onPressed: () {
-            setState(() {
-              if (revealed) {
-                _revealedDevices.remove(record.deviceName);
-              } else {
-                _revealedDevices.add(record.deviceName);
-              }
-            });
-          },
-          icon: Icon(
-            revealed
-                ? Icons.visibility_off_outlined
-                : Icons.visibility_outlined,
-          ),
+            ),
+            IconButton(
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              tooltip: isZh
+                  ? (revealed ? '隐藏密码' : '显示密码')
+                  : (revealed ? 'Hide password' : 'Show password'),
+              onPressed: () {
+                setState(() {
+                  if (revealed) {
+                    _revealedDevices.remove(record.deviceName);
+                  } else {
+                    _revealedDevices.add(record.deviceName);
+                  }
+                });
+              },
+              icon: Icon(
+                revealed
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                size: 19,
+                color: tokens.textSecondary,
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildEmptyState(BuildContext context, AppLocalizations l10n) {
-    final theme = Theme.of(context);
+  Widget _buildEmptyState(
+    BuildContext context,
+    PilotThemeTokens tokens,
+    AppLocalizations l10n,
+  ) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.bluetooth_disabled_rounded,
-              size: 48,
-              color: theme.colorScheme.outline,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              l10n.noSavedBleDevices,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.titleMedium,
-            ),
-          ],
+        padding: const EdgeInsets.all(24),
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 360),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(tokens.cardRadius),
+            border: Border.all(color: tokens.border),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              PilotIconBox(
+                icon: Icons.bluetooth_disabled_rounded,
+                tone: tokens.textTertiary,
+                size: 52,
+                iconSize: 24,
+              ),
+              const SizedBox(height: 14),
+              Text(
+                l10n.noSavedBleDevices,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                l10n.savedBleDevicesDescription,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.45,
+                  color: tokens.textSecondary,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

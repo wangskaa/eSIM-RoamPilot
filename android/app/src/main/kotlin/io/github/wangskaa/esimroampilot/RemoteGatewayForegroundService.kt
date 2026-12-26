@@ -18,6 +18,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.telephony.SubscriptionManager
 import android.util.Log
 import java.util.concurrent.Executors
@@ -29,8 +30,35 @@ internal class RemoteGatewayForegroundService : Service() {
         private const val CHANNEL_ID = "remote_gateway"
         private const val NOTIFICATION_ID = 49021
         const val ACTION_RECOVER = "io.github.wangskaa.esimroampilot.action.RECOVER_GATEWAY"
-        private val SMS_URI = Uri.parse("content://sms")
-        private val SMS_INBOX_URI = Uri.parse("content://sms/inbox")
+        const val ACTION_WATCHDOG_HEARTBEAT = "io.github.wangskaa.esimroampilot.action.WATCHDOG_HEARTBEAT"
+        internal const val COLD_REVIVAL_WAKE_LOCK_MS = 90_000L
+        internal const val COLD_REVIVAL_WINDOW_MS = 60_000L
+        internal const val OBSERVER_ACTIVE_POLL_SECONDS = 60L
+        internal const val OBSERVER_MISSING_POLL_SECONDS = 15L
+        internal const val INBOX_SCAN_LOOKBACK_MS = 180_000L
+        internal const val INBOX_DEDUP_WINDOW_MS = 60_000L
+        private val SMS_URI: Uri
+            get() = Uri.parse("content://sms")
+        private val SMS_INBOX_URI: Uri
+            get() = Uri.parse("content://sms/inbox")
+
+        internal fun recoveryWakeLockTimeoutMs(
+            action: String?,
+            alreadyAcquiredSinceCreate: Boolean,
+            elapsedSinceCreateMs: Long,
+        ): Long = when (action) {
+            ACTION_RECOVER -> COLD_REVIVAL_WAKE_LOCK_MS
+            ACTION_WATCHDOG_HEARTBEAT ->
+                if (!alreadyAcquiredSinceCreate && elapsedSinceCreateMs in 0L..COLD_REVIVAL_WINDOW_MS) {
+                    COLD_REVIVAL_WAKE_LOCK_MS
+                } else {
+                    0L
+                }
+            else -> 0L
+        }
+
+        internal fun fallbackInboxPollIntervalSeconds(hasContentObserver: Boolean): Long =
+            if (hasContentObserver) OBSERVER_ACTIVE_POLL_SECONDS else OBSERVER_MISSING_POLL_SECONDS
 
         fun start(context: Context, action: String? = null) {
             val intent = Intent(context, RemoteGatewayForegroundService::class.java).apply {
@@ -57,9 +85,16 @@ internal class RemoteGatewayForegroundService : Service() {
     private var smsObserver: ContentObserver? = null
     private var inboxPollTask: java.util.concurrent.ScheduledFuture<*>? = null
     private var recoverWakeLock: PowerManager.WakeLock? = null
+    private var createdAtElapsedMs: Long = 0L
+    private var coldRevivalWakeLockAcquired: Boolean = false
 
     override fun onCreate() {
         super.onCreate()
+        if (BuildConfig.FLAVOR == "m") {
+            MainApplication.ensureFlutterEngine(applicationContext)
+        }
+        createdAtElapsedMs = SystemClock.elapsedRealtime()
+        coldRevivalWakeLockAcquired = false
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
         initSmsInboxObserver()
@@ -93,11 +128,20 @@ internal class RemoteGatewayForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (BuildConfig.FLAVOR == "m") {
+            MainApplication.ensureFlutterEngine(applicationContext)
+        }
         if (smsObserver == null) {
             initSmsInboxObserver()
         }
         GatewayWatchdogAlarm.scheduleHeartbeat(applicationContext)
-        if (intent?.action == ACTION_RECOVER) {
+        val elapsedSinceCreateMs = (SystemClock.elapsedRealtime() - createdAtElapsedMs).coerceAtLeast(0L)
+        val lockTimeoutMs = recoveryWakeLockTimeoutMs(
+            action = intent?.action,
+            alreadyAcquiredSinceCreate = coldRevivalWakeLockAcquired,
+            elapsedSinceCreateMs = elapsedSinceCreateMs,
+        )
+        if (lockTimeoutMs > 0L) {
             runCatching {
                 val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
                 val lock = recoverWakeLock ?: pm?.newWakeLock(
@@ -107,7 +151,12 @@ internal class RemoteGatewayForegroundService : Service() {
                     setReferenceCounted(false)
                     recoverWakeLock = this
                 }
-                lock?.acquire(90_000L)
+                if (lock != null) {
+                    lock.acquire(lockTimeoutMs)
+                    if (intent?.action == ACTION_WATCHDOG_HEARTBEAT) {
+                        coldRevivalWakeLockAcquired = true
+                    }
+                }
             }
         }
         return START_STICKY
@@ -135,11 +184,19 @@ internal class RemoteGatewayForegroundService : Service() {
         }
         // Every onStartCommand retries registration while smsObserver is null, so
         // this may run repeatedly; replace the fallback poller instead of adding
-        // another 3-second scan each time.
+        // another scan each time. When ContentObserver is registered, a 60s low-rate
+        // sweep preserves MIUI/OEM anti-interception coverage while cutting SQLite
+        // IPC wakeups by 95%.
         inboxPollTask?.cancel(false)
         if (!inboxScanner.isShutdown) {
+            val pollSeconds = fallbackInboxPollIntervalSeconds(smsObserver != null)
             inboxPollTask = runCatching {
-                inboxScanner.scheduleWithFixedDelay({ scanNewInboxSms() }, 3L, 3L, TimeUnit.SECONDS)
+                inboxScanner.scheduleWithFixedDelay(
+                    { scanNewInboxSms() },
+                    pollSeconds,
+                    pollSeconds,
+                    TimeUnit.SECONDS,
+                )
             }.getOrNull()
         }
     }
@@ -191,7 +248,7 @@ internal class RemoteGatewayForegroundService : Service() {
             if (lastObservedSmsId < 0L) lastObservedSmsId = 0L
         }
         try {
-            val cutoffMillis = System.currentTimeMillis() - 90_000L
+            val cutoffMillis = System.currentTimeMillis() - INBOX_SCAN_LOOKBACK_MS
             contentResolver.query(
                 SMS_INBOX_URI,
                 arrayOf("_id", "address", "body", "date", "sub_id"),
@@ -216,7 +273,7 @@ internal class RemoteGatewayForegroundService : Service() {
                             body = body,
                             origin = origin,
                             receivedAtMillis = date,
-                            dedupWindowMillis = 25_000L,
+                            dedupWindowMillis = INBOX_DEDUP_WINDOW_MS,
                         )
                     }
                 }
@@ -275,9 +332,10 @@ internal class RemoteGatewayForegroundService : Service() {
             Notification.Builder(this)
         }
         return builder
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setContentTitle("SimPilot 正在运行")
-            .setContentText("短信实时转发与远程切卡网关已就绪")
+            .setSmallIcon(R.drawable.ic_launcher_mono_vec)
+            .setColor(0xFF4F46E5.toInt())
+            .setContentTitle("SimPilot · 远控接码座舱常驻中")
+            .setContentText("短信实时转发与 Telegram / Web 远程切卡网关已就绪")
             .setCategory(Notification.CATEGORY_SERVICE)
             .setOngoing(true)
             .setContentIntent(pendingIntent)

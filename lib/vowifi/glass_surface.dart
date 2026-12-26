@@ -1,6 +1,7 @@
 import 'dart:ui';
-import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../theme/pilot_theme_tokens.dart';
 
 /// Shared short transitions; accessibility must never depend on motion.
 Duration communicationMotion(BuildContext context, [int milliseconds = 140]) =>
@@ -65,19 +66,18 @@ class _CommunicationGlassState extends State<CommunicationGlass>
 
   @override
   Widget build(BuildContext context) {
+    final tokens = PilotThemeTokens.of(context);
     final opaque =
         reduceTransparency ||
         MediaQuery.accessibleNavigationOf(context) ||
         MediaQuery.highContrastOf(context);
-    final dark = CupertinoTheme.brightnessOf(context) == Brightness.dark;
     final surface = DecoratedBox(
       decoration: BoxDecoration(
-        color: (dark ? const Color(0xFF252529) : const Color(0xFFF6F6F8))
-            .withValues(alpha: opaque ? 1 : .88),
+        color: tokens.surface.withValues(alpha: opaque ? 1 : .88),
         borderRadius: BorderRadius.circular(widget.radius),
         border: Border.all(
-          color: dark ? const Color(0x33FFFFFF) : const Color(0xFFFFFFFF),
-          width: .5,
+          color: tokens.border,
+          width: 1,
         ),
       ),
       // Cursor, press and other child repaints stop before the backdrop layer.

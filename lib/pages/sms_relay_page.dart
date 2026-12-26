@@ -13,7 +13,7 @@ import 'location_console_page.dart';
 import 'proxy_console_page.dart';
 import '../theme/pilot_theme_tokens.dart';
 import '../widgets/common/pilot_visuals.dart';
-import '../widgets/glass/glass_surface.dart';
+import '../widgets/common/simple_dialog_container.dart';
 import '../widgets/styled_header_scaffold.dart';
 class SmsRelayPage extends StatefulWidget {
   const SmsRelayPage({super.key, this.embeddedInHub = false});
@@ -424,24 +424,36 @@ class _SmsRelayPageState extends State<SmsRelayPage>
         token: _tokenController.text.trim(),
       );
       if (!mounted) return;
-      final confirmed = await showDialog<bool>(
+      final confirmed = await showGeneralDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: Text(l10n.smsRelayConfirmPrivateChat),
-          content: Text(
-            l10n.smsRelayDiscoveredPrivateChat(chat.displayName, chat.chatId),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(l10n.cancel),
+        barrierDismissible: true,
+        barrierLabel: l10n.cancel,
+        barrierColor: Colors.black.withValues(alpha: 0.62),
+        transitionDuration: const Duration(milliseconds: 180),
+        pageBuilder: (dialogCtx, anim1, anim2) {
+          final tokens = PilotThemeTokens.of(dialogCtx);
+          return SimpleDialogContainer(
+            title: l10n.smsRelayConfirmPrivateChat,
+            secondaryActionLabel: l10n.cancel,
+            onSecondaryAction: () => Navigator.pop(dialogCtx, false),
+            primaryActionLabel: l10n.smsRelayUsePrivateChat,
+            onPrimaryAction: () => Navigator.pop(dialogCtx, true),
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Text(
+                l10n.smsRelayDiscoveredPrivateChat(
+                  chat.displayName,
+                  chat.chatId,
+                ),
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.5,
+                  color: tokens.textSecondary,
+                ),
+              ),
             ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(l10n.smsRelayUsePrivateChat),
-            ),
-          ],
-        ),
+          );
+        },
       );
       if (confirmed == true && mounted) {
         _chatIdController.text = chat.chatId;
@@ -516,6 +528,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
   }
 
   Widget _buildDualDeliveryBanner() {
+    final tokens = PilotThemeTokens.of(context);
     final activeChannels = <String>[
       if (_telegramTokenConfigured && (_savedChatId?.isNotEmpty ?? false))
         'Telegram Bot',
@@ -527,32 +540,29 @@ class _SmsRelayPageState extends State<SmsRelayPage>
         'Webhook',
     ];
     final isMulti = activeChannels.length >= 2;
-    final colorScheme = Theme.of(context).colorScheme;
-    final bgColor = isMulti
-        ? Colors.green.withValues(alpha: 0.12)
-        : colorScheme.surfaceContainerHighest.withValues(alpha: 0.4);
-    final borderColor = isMulti
-        ? Colors.green.withValues(alpha: 0.35)
-        : colorScheme.outlineVariant.withValues(alpha: 0.5);
-    final iconColor = isMulti ? Colors.green.shade700 : colorScheme.onSurfaceVariant;
     final text = isMulti
         ? '已启用多通道同时双发：${activeChannels.join(' + ')}（收到短信与来电将并行送达，互不阻塞）'
         : '支持同时双发：分别保存「Telegram Bot」与「Cloudflare 加密隧道」后，收到短信与来电将自动双发至两个通道。';
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: borderColor),
-      ),
+      decoration: isMulti
+          ? tokens.semanticPillDecoration(
+              tokens.success,
+              radius: tokens.mediumRadius,
+            )
+          : BoxDecoration(
+              color: tokens.cockpitSurface,
+              borderRadius: BorderRadius.circular(tokens.mediumRadius),
+              border: Border.all(color: tokens.borderSubtle),
+            ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Icon(
             isMulti ? Icons.hub_rounded : Icons.info_outline_rounded,
-            size: 18,
-            color: iconColor,
+            size: 17,
+            color: isMulti ? tokens.success : tokens.textSecondary,
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -561,7 +571,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
               style: TextStyle(
                 fontSize: 12,
                 height: 1.4,
-                color: isMulti ? colorScheme.onSurface : colorScheme.onSurfaceVariant,
+                color: isMulti ? tokens.textPrimary : tokens.textSecondary,
               ),
             ),
           ),
@@ -698,16 +708,33 @@ class _SmsRelayPageState extends State<SmsRelayPage>
       return;
     }
     if (isTelegram && telegramChatId != _savedChatId) {
-      final confirmed = await showDialog<bool>(
+      final confirmed = await showGeneralDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: Text(l10n.smsRelayConfirmPrivateChat),
-          content: Text('${l10n.smsRelayPrivacy}\n\nChat ID: $telegramChatId'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(l10n.cancel)),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(l10n.save)),
-          ],
-        ),
+        barrierDismissible: true,
+        barrierLabel: l10n.cancel,
+        barrierColor: Colors.black.withValues(alpha: 0.62),
+        transitionDuration: const Duration(milliseconds: 180),
+        pageBuilder: (dialogCtx, anim1, anim2) {
+          final tokens = PilotThemeTokens.of(dialogCtx);
+          return SimpleDialogContainer(
+            title: l10n.smsRelayConfirmPrivateChat,
+            secondaryActionLabel: l10n.cancel,
+            onSecondaryAction: () => Navigator.pop(dialogCtx, false),
+            primaryActionLabel: l10n.save,
+            onPrimaryAction: () => Navigator.pop(dialogCtx, true),
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Text(
+                '${l10n.smsRelayPrivacy}\n\nChat ID: $telegramChatId',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.5,
+                  color: tokens.textSecondary,
+                ),
+              ),
+            ),
+          );
+        },
       );
       if (confirmed != true || !mounted) return;
     }
@@ -760,22 +787,34 @@ class _SmsRelayPageState extends State<SmsRelayPage>
 
   Future<void> _clearToken() async {
     final l10n = AppLocalizations.of(context)!;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showGeneralDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.smsRelayClearToken),
-        content: Text(l10n.smsRelayClearTokenConfirm),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(l10n.cancel),
+      barrierDismissible: true,
+      barrierLabel: l10n.cancel,
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (dialogCtx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(dialogCtx);
+        return SimpleDialogContainer(
+          title: l10n.smsRelayClearToken,
+          secondaryActionLabel: l10n.cancel,
+          onSecondaryAction: () => Navigator.pop(dialogCtx, false),
+          primaryActionLabel: l10n.smsRelayForgetToken,
+          isPrimaryDestructive: true,
+          onPrimaryAction: () => Navigator.pop(dialogCtx, true),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Text(
+              l10n.smsRelayClearTokenConfirm,
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.5,
+                color: tokens.textSecondary,
+              ),
+            ),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(l10n.smsRelayForgetToken),
-          ),
-        ],
-      ),
+        );
+      },
     );
     if (confirmed != true) return;
 
@@ -834,34 +873,71 @@ class _SmsRelayPageState extends State<SmsRelayPage>
   Widget _buildCardContainer({
     required Widget child,
     Color? color,
+    Color? borderColor,
     EdgeInsetsGeometry? padding = const EdgeInsets.all(16),
     EdgeInsetsGeometry? margin,
   }) {
-    final glass = AppSettings().enableGlassUi;
-    if (glass) {
-      return Padding(
-        padding: margin ?? EdgeInsets.zero,
-        child: GlassSurface(
-          radius: 20,
-          child: Container(
-            decoration: BoxDecoration(
-              color: color ?? Colors.white.withValues(alpha: 0.05),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.18),
-                width: 1,
+    final tokens = PilotThemeTokens.of(context);
+    return Container(
+      margin: margin,
+      padding: padding,
+      decoration: BoxDecoration(
+        color: color ?? tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(color: borderColor ?? tokens.border),
+      ),
+      child: Material(type: MaterialType.transparency, child: child),
+    );
+  }
+
+  Widget _buildSwitchRow({
+    required String title,
+    String? subtitle,
+    required bool value,
+    required ValueChanged<bool>? onChanged,
+  }) {
+    final tokens = PilotThemeTokens.of(context);
+    return InkWell(
+      borderRadius: BorderRadius.circular(tokens.smallRadius),
+      onTap: onChanged != null ? () => onChanged(!value) : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
-            padding: padding,
-            child: child,
-          ),
+            const SizedBox(width: 8),
+            PilotSwitch(
+              value: value,
+              onChanged: onChanged,
+              semanticLabel: title,
+            ),
+          ],
         ),
-      );
-    }
-    return Card(
-      color: color,
-      margin: margin,
-      child: padding != null ? Padding(padding: padding, child: child) : child,
+      ),
     );
   }
 
@@ -877,53 +953,75 @@ class _SmsRelayPageState extends State<SmsRelayPage>
     String? subtitle,
     List<Widget> actions = const <Widget>[],
   }) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     return _buildCardContainer(
       padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkWell(
-            onTap: onToggle,
-            borderRadius: BorderRadius.circular(20),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-              child: Row(
-                children: [
-                  Icon(icon, color: theme.colorScheme.primary),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        if (subtitle != null)
-                          Text(subtitle, style: theme.textTheme.bodySmall),
-                      ],
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onToggle,
+              borderRadius: BorderRadius.circular(tokens.cardRadius),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 10, 12),
+                child: Row(
+                  children: [
+                    PilotIconBox(
+                      icon: icon,
+                      tone: tokens.primary,
+                      size: 34,
+                      iconSize: 17,
                     ),
-                  ),
-                  ...actions,
-                  Icon(
-                    expanded ? Icons.expand_less : Icons.expand_more,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ],
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.textPrimary,
+                            ),
+                          ),
+                          if (subtitle != null) ...[
+                            const SizedBox(height: 1),
+                            Text(
+                              subtitle,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: tokens.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    ...actions,
+                    Icon(
+                      expanded
+                          ? Icons.expand_less_rounded
+                          : Icons.expand_more_rounded,
+                      color: tokens.textSecondary,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-          if (expanded)
+          if (expanded) ...[
+            Divider(height: 1, color: tokens.borderSubtle),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: children,
               ),
             ),
+          ],
         ],
       ),
     );
@@ -1004,22 +1102,34 @@ class _SmsRelayPageState extends State<SmsRelayPage>
   }
 
   Future<void> _clearAllHistory() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showGeneralDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('清空短信转发记录'),
-        content: const Text('确定要删除所有本地保存的历史短信转发记录吗？此操作不可恢复。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+      barrierDismissible: true,
+      barrierLabel: '取消',
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (dialogCtx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(dialogCtx);
+        return SimpleDialogContainer(
+          title: '清空短信转发记录',
+          secondaryActionLabel: '取消',
+          onSecondaryAction: () => Navigator.pop(dialogCtx, false),
+          primaryActionLabel: '确认清空',
+          isPrimaryDestructive: true,
+          onPrimaryAction: () => Navigator.pop(dialogCtx, true),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Text(
+              '确定要删除所有本地保存的历史短信转发记录吗？此操作不可恢复。',
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.5,
+                color: tokens.textSecondary,
+              ),
+            ),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('确认清空'),
-          ),
-        ],
-      ),
+        );
+      },
     );
     if (confirmed != true) return;
     try {
@@ -1154,31 +1264,38 @@ class _SmsRelayPageState extends State<SmsRelayPage>
       final req = await RemoteGatewayService.instance.requestDeleteProfile(iccid);
       final token = '${req['token'] ?? ''}';
       if (!mounted) return;
-      final confirmed = await showDialog<bool>(
+      final confirmed = await showGeneralDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('确认永久删除 eSIM 卡片'),
-          content: Text(
-            '即将从物理 eUICC 芯片中彻底抹除以下卡片：\n\n'
-            '• 名称：$alias\n'
-            '• ICCID：$iccid\n'
-            '• 安全确认码：$token\n\n'
-            '删除后不可撤销（系统将自动向运营商服务器发送删除通知以释放二维码）。确定继续吗？',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: Theme.of(context).colorScheme.error,
+        barrierDismissible: true,
+        barrierLabel: '取消',
+        barrierColor: Colors.black.withValues(alpha: 0.62),
+        transitionDuration: const Duration(milliseconds: 180),
+        pageBuilder: (dialogCtx, anim1, anim2) {
+          final tokens = PilotThemeTokens.of(dialogCtx);
+          return SimpleDialogContainer(
+            title: '确认永久删除 eSIM 卡片',
+            secondaryActionLabel: '取消',
+            onSecondaryAction: () => Navigator.pop(dialogCtx, false),
+            primaryActionLabel: '确认彻底删除',
+            isPrimaryDestructive: true,
+            onPrimaryAction: () => Navigator.pop(dialogCtx, true),
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Text(
+                '即将从物理 eUICC 芯片中彻底抹除以下卡片：\n\n'
+                '• 名称：$alias\n'
+                '• ICCID：$iccid\n'
+                '• 安全确认码：$token\n\n'
+                '删除后不可撤销（系统将自动向运营商服务器发送删除通知以释放二维码）。确定继续吗？',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.5,
+                  color: tokens.textSecondary,
+                ),
               ),
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('确认彻底删除'),
             ),
-          ],
-        ),
+          );
+        },
       );
       if (confirmed != true || !mounted) return;
       setState(() => _remoteOpStatus = '正在从芯片抹除【$alias】并同步通知服务器...');
@@ -1207,8 +1324,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
   /// card's country. Both are applied by RemoteGatewayService, so this card only
   /// writes AppSettings.
   Widget _buildLinkageCard() {
-    final theme = Theme.of(context);
-    final subtle = theme.colorScheme.onSurfaceVariant;
+    final tokens = PilotThemeTokens.of(context);
     return _buildCollapsibleCard(
       title: '切卡自动化',
       icon: Icons.bolt_outlined,
@@ -1223,9 +1339,8 @@ class _SmsRelayPageState extends State<SmsRelayPage>
               _linkageStatus!,
               style: TextStyle(
                 fontSize: 12,
-                color: _linkageStatusIsError
-                    ? theme.colorScheme.error
-                    : theme.colorScheme.primary,
+                fontWeight: FontWeight.w600,
+                color: _linkageStatusIsError ? tokens.danger : tokens.primary,
               ),
             ),
           ),
@@ -1233,34 +1348,27 @@ class _SmsRelayPageState extends State<SmsRelayPage>
       children: [
         Text(
           '流量卫士只在这里；代理与定位的开关、节点和坐标都在各自的控制台里。',
-          style: TextStyle(fontSize: 12, color: subtle),
+          style: TextStyle(fontSize: 12, color: tokens.textSecondary),
         ),
-        const Divider(height: 24),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('流量卫士：切卡时关闭移动数据'),
-            subtitle: Text(
-              '需要特权构建（MODIFY_PHONE_STATE）或 root；都没有时只提示、不强制',
-              style: TextStyle(fontSize: 12, color: subtle),
-            ),
-            value: _guardEnabled,
-            onChanged: _linkageBusy
-                ? null
-                : (value) => _toggleLinkage(() => _guardEnabled = value),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('切回默认卡时恢复数据开关'),
-            subtitle: Text(
-              '按切卡前记录的状态还原，不会把主卡数据永久关掉',
-              style: TextStyle(fontSize: 12, color: subtle),
-            ),
-            value: _guardRestoreOnRevert,
-            onChanged: _linkageBusy
-                ? null
-                : (value) => _toggleLinkage(() => _guardRestoreOnRevert = value),
-          ),
-          const Divider(height: 24),
+        Divider(height: 20, color: tokens.borderSubtle),
+        _buildSwitchRow(
+          title: '流量卫士：切卡时关闭移动数据',
+          subtitle: '需要特权构建（MODIFY_PHONE_STATE）或 root；都没有时只提示、不强制',
+          value: _guardEnabled,
+          onChanged: _linkageBusy
+              ? null
+              : (value) => _toggleLinkage(() => _guardEnabled = value),
+        ),
+        const SizedBox(height: 6),
+        _buildSwitchRow(
+          title: '切回默认卡时恢复数据开关',
+          subtitle: '按切卡前记录的状态还原，不会把主卡数据永久关掉',
+          value: _guardRestoreOnRevert,
+          onChanged: _linkageBusy
+              ? null
+              : (value) => _toggleLinkage(() => _guardRestoreOnRevert = value),
+        ),
+        Divider(height: 24, color: tokens.borderSubtle),
           Align(
             alignment: Alignment.centerLeft,
             child: OutlinedButton.icon(
@@ -1313,12 +1421,11 @@ class _SmsRelayPageState extends State<SmsRelayPage>
   }
 
   Widget _buildKeepAliveCard() {
-    final theme = Theme.of(context);
     final tokens = PilotThemeTokens.of(context);
     final running = RemoteGatewayService.instance.isRunning;
     final hasTelegramReady =
         _telegramTokenConfigured && (_savedChatId?.isNotEmpty ?? false);
-    final statusColor = running ? tokens.secondary : theme.colorScheme.outline;
+    final statusColor = running ? tokens.secondary : tokens.textTertiary;
 
     return _buildCardContainer(
       child: Column(
@@ -1326,39 +1433,46 @@ class _SmsRelayPageState extends State<SmsRelayPage>
         children: [
           Row(
             children: [
-              Icon(
-                running
-                    ? Icons.shield_rounded
-                    : Icons.shield_outlined,
-                color: statusColor,
-                size: 20,
+              PilotIconBox(
+                icon: running ? Icons.shield_rounded : Icons.shield_outlined,
+                tone: running ? tokens.secondary : tokens.textSecondary,
+                size: 34,
+                iconSize: 17,
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 10),
               Expanded(
-                child: Text(
-                  '后台常驻与 TG 远控保活',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '后台常驻与远控保活',
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w800,
+                        color: tokens.textPrimary,
+                      ),
+                    ),
                   ),
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                decoration: BoxDecoration(
-                  color: statusColor.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: statusColor.withValues(alpha: 0.4),
-                  ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8.5,
+                  vertical: 3.5,
                 ),
+                decoration: running
+                    ? tokens.semanticPillDecoration(tokens.secondary)
+                    : tokens.neutralPillDecoration(),
                 child: Text(
                   running
-                      ? (hasTelegramReady ? '常驻中 · TG 轮询就绪' : '常驻服务运行中')
+                      ? (hasTelegramReady ? '常驻 · TG 就绪' : '常驻运行中')
                       : '未启动',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: running
-                        ? tokens.secondary
-                        : theme.colorScheme.onSurfaceVariant,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    color: statusColor,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -1368,18 +1482,22 @@ class _SmsRelayPageState extends State<SmsRelayPage>
           const SizedBox(height: 8),
           Text(
             '按返回键或退回桌面时，无界面引擎与前台服务会持续驻留响应 TG 指令；从最近任务上滑清理后，看门狗将在约 2.5 秒内尝试自愈拉起。',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-              height: 1.4,
+            style: TextStyle(
+              fontSize: 12.5,
+              color: tokens.textSecondary,
+              height: 1.45,
             ),
           ),
           const SizedBox(height: 10),
           Wrap(
             spacing: 8,
             runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               OutlinedButton.icon(
-                onPressed: _togglingKeepAlive ? null : _toggleBackgroundKeepAlive,
+                onPressed: _togglingKeepAlive
+                    ? null
+                    : _toggleBackgroundKeepAlive,
                 icon: _togglingKeepAlive
                     ? const SizedBox(
                         width: 14,
@@ -1401,14 +1519,34 @@ class _SmsRelayPageState extends State<SmsRelayPage>
                   label: const Text('开启省电无限制（推荐）'),
                 )
               else
-                Chip(
-                  visualDensity: VisualDensity.compact,
-                  avatar: Icon(
-                    Icons.check_circle_rounded,
-                    size: 16,
-                    color: tokens.secondary,
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
                   ),
-                  label: const Text('省电策略：无限制'),
+                  decoration: tokens.semanticPillDecoration(
+                    tokens.secondary,
+                    radius: tokens.smallRadius,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.check_circle_rounded,
+                        size: 15,
+                        color: tokens.secondary,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        '省电策略：无限制',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.secondary,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               if (!_canScheduleExactAlarms)
                 OutlinedButton.icon(
@@ -1421,9 +1559,10 @@ class _SmsRelayPageState extends State<SmsRelayPage>
           const SizedBox(height: 8),
           Text(
             '国产系统提示（澎湃 HyperOS / MIUI / ColorOS 等）：建议同时在系统设置开启「自启动」，并在最近任务界面下拉卡片加锁，可防止系统深度清理断网。',
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-              height: 1.35,
+            style: TextStyle(
+              fontSize: 11.5,
+              color: tokens.textTertiary,
+              height: 1.4,
             ),
           ),
         ],
@@ -1432,7 +1571,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
   }
 
   Widget _buildHistoryCard(AppLocalizations l10n) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     return _buildCollapsibleCard(
       title: '历史短信转发记录 (${_history.length})',
       icon: Icons.history_edu_outlined,
@@ -1452,7 +1591,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
             icon: Icon(
               Icons.delete_sweep_outlined,
               size: 20,
-              color: theme.colorScheme.error,
+              color: tokens.danger,
             ),
           ),
       ],
@@ -1462,143 +1601,161 @@ class _SmsRelayPageState extends State<SmsRelayPage>
             width: double.infinity,
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-              borderRadius: BorderRadius.circular(12),
+              color: tokens.cockpitSurface,
+              borderRadius: BorderRadius.circular(tokens.mediumRadius),
+              border: Border.all(color: tokens.borderSubtle),
             ),
             child: Text(
               '暂无短信转发记录。收到新短信或发送测试消息后，此处会显示完整内容、发件号码与接收卡槽。',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.45,
+                color: tokens.textSecondary,
               ),
             ),
           )
         else
           ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: _history.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 10),
-                itemBuilder: (context, index) {
-                  final item = _history[index];
-                  final slotLabel = item.slotIndex != null ? 'SIM ${item.slotIndex! + 1}' : null;
-                  final originParts = <String>[
-                    ?slotLabel,
-                    ?item.carrierName,
-                  ];
-                  final originText = originParts.isEmpty ? '本机接收' : originParts.join(' · ');
-                  final statusText = item.delivered
-                      ? '已转发 (${item.mode == SmsRelayMode.telegram ? "Telegram" : item.mode == SmsRelayMode.cfWorker ? "CF Worker" : "Webhook"})'
-                      : '失败 (${item.errorCode ?? "error"})';
-                  return Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: item.delivered
-                            ? theme.colorScheme.outlineVariant.withValues(alpha: 0.5)
-                            : theme.colorScheme.error.withValues(alpha: 0.6),
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: _history.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (context, index) {
+              final item = _history[index];
+              final slotLabel = item.slotIndex != null
+                  ? 'SIM ${item.slotIndex! + 1}'
+                  : null;
+              final originParts = <String>[?slotLabel, ?item.carrierName];
+              final originText = originParts.isEmpty
+                  ? '本机接收'
+                  : originParts.join(' · ');
+              final statusText = item.delivered
+                  ? '已转发 (${item.mode == SmsRelayMode.telegram
+                        ? "Telegram"
+                        : item.mode == SmsRelayMode.cfWorker
+                        ? "CF Worker"
+                        : "Webhook"})'
+                  : '失败 (${item.errorCode ?? "error"})';
+              return Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: tokens.cockpitSurface,
+                  borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                  border: Border.all(
+                    color: item.delivered
+                        ? tokens.borderSubtle
+                        : tokens.danger.withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '发件人: ${item.sender}',
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
+                        Expanded(
+                          child: Text(
+                            '发件人: ${item.sender}',
+                            style: tokens.tabularStyle(
+                              fontSize: 13,
+                              weight: FontWeight.w700,
+                              color: tokens.textPrimary,
                             ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: item.delivered
-                                    ? Colors.green.withValues(alpha: 0.18)
-                                    : theme.colorScheme.errorContainer,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                statusText,
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: item.delivered
-                                      ? Colors.greenAccent.shade200
-                                      : theme.colorScheme.onErrorContainer,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '$originText · ${_formatHistoryTime(item.receivedAtMillis)}',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
                           ),
                         ),
-                        const SizedBox(height: 8),
                         Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.surface.withValues(alpha: 0.7),
-                            borderRadius: BorderRadius.circular(8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2.5,
                           ),
-                          child: SelectableText(
-                            item.body,
-                            style: theme.textTheme.bodyMedium,
+                          decoration: tokens.semanticPillDecoration(
+                            item.delivered ? tokens.success : tokens.danger,
                           ),
-                        ),
-                        if (item.otp != null && item.otp!.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          SplitKeycapOtpCabin(
-                            otp: item.otp!,
-                            receivedAtMillis: item.receivedAtMillis,
-                          ),
-                        ],
-                        const SizedBox(height: 6),
-                        Wrap(
-                          alignment: WrapAlignment.end,
-                          spacing: 4,
-                          children: [
-                            if (!item.delivered)
-                              TextButton.icon(
-                                onPressed: () => _retryFailedHistory(id: item.id),
-                                icon: const Icon(Icons.refresh, size: 16),
-                                label: const Text('重发'),
-                              ),
-                            TextButton.icon(
-                              onPressed: () {
-                                Clipboard.setData(ClipboardData(text: item.body));
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('已复制短信内容')),
-                                );
-                              },
-                              icon: const Icon(Icons.copy_outlined, size: 16),
-                              label: const Text('复制全文'),
+                          child: Text(
+                            statusText,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: item.delivered
+                                  ? tokens.success
+                                  : tokens.danger,
+                              fontWeight: FontWeight.w700,
                             ),
-                            TextButton.icon(
-                              onPressed: () => _deleteHistoryItem(item.id),
-                              icon: Icon(
-                                Icons.delete_outline,
-                                size: 16,
-                                color: theme.colorScheme.error,
-                              ),
-                              label: Text(
-                                '删除',
-                                style: TextStyle(color: theme.colorScheme.error),
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ],
                     ),
-                  );
-                },
-              ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '$originText · ${_formatHistoryTime(item.receivedAtMillis)}',
+                      style: tokens.tabularStyle(
+                        fontSize: 11.5,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: tokens.surface,
+                        borderRadius: BorderRadius.circular(tokens.smallRadius),
+                        border: Border.all(color: tokens.borderSubtle),
+                      ),
+                      child: SelectableText(
+                        item.body,
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.45,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                    ),
+                    if (item.otp != null && item.otp!.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      SplitKeycapOtpCabin(
+                        otp: item.otp!,
+                        receivedAtMillis: item.receivedAtMillis,
+                      ),
+                    ],
+                    const SizedBox(height: 6),
+                    Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 4,
+                      children: [
+                        if (!item.delivered)
+                          TextButton.icon(
+                            onPressed: () => _retryFailedHistory(id: item.id),
+                            icon: const Icon(Icons.refresh, size: 16),
+                            label: const Text('重发'),
+                          ),
+                        TextButton.icon(
+                          onPressed: () {
+                            Clipboard.setData(ClipboardData(text: item.body));
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('已复制短信内容')),
+                            );
+                          },
+                          icon: const Icon(Icons.copy_outlined, size: 16),
+                          label: const Text('复制全文'),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => _deleteHistoryItem(item.id),
+                          icon: Icon(
+                            Icons.delete_outline,
+                            size: 16,
+                            color: tokens.danger,
+                          ),
+                          label: Text(
+                            '删除',
+                            style: TextStyle(color: tokens.danger),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
       ],
     );
   }
@@ -1665,28 +1822,33 @@ class _SmsRelayPageState extends State<SmsRelayPage>
               '远程 / 快捷下卡 (Download eSIM)',
               style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
             ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _activationCodeController,
-              enabled: !_downloadingProfile,
-              autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'LPA 激活码 (LPA:1\$smdp.address\$matchingId)',
-                hintText: 'LPA:1\$rsp.truphone.com\$QRF-SPEEDTEST',
-                border: OutlineInputBorder(),
+            const SizedBox(height: 10),
+            PilotLabeledField(
+              label: 'LPA 激活码 (LPA:1\$smdp.address\$matchingId)',
+              child: TextField(
+                controller: _activationCodeController,
+                enabled: !_downloadingProfile,
+                autocorrect: false,
+                style: PilotThemeTokens.of(context).monoStyle(fontSize: 13),
+                decoration: const InputDecoration(
+                  hintText: 'LPA:1\$rsp.truphone.com\$QRF-SPEEDTEST',
+                ),
               ),
             ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _confirmationCodeController,
-              enabled: !_downloadingProfile,
-              autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: '确认码 Confirmation Code（选填）',
-                border: OutlineInputBorder(),
+            const SizedBox(height: 10),
+            PilotLabeledField(
+              label: '确认码 Confirmation Code（选填）',
+              child: TextField(
+                controller: _confirmationCodeController,
+                enabled: !_downloadingProfile,
+                autocorrect: false,
+                style: PilotThemeTokens.of(context).monoStyle(fontSize: 13),
+                decoration: const InputDecoration(
+                  hintText: '无确认码可留空',
+                ),
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -1729,17 +1891,26 @@ class _SmsRelayPageState extends State<SmsRelayPage>
             ),
             if (_remoteOpStatus != null) ...[
               const SizedBox(height: 10),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.secondaryContainer.withValues(alpha: 0.5),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  _remoteOpStatus!,
-                  style: theme.textTheme.bodySmall,
-                ),
+              Builder(
+                builder: (context) {
+                  final tokens = PilotThemeTokens.of(context);
+                  return Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: tokens.cockpitSurface,
+                      borderRadius: BorderRadius.circular(tokens.smallRadius),
+                      border: Border.all(color: tokens.borderSubtle),
+                    ),
+                    child: Text(
+                      _remoteOpStatus!,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  );
+                },
               ),
             ],
             const Divider(height: 24),
@@ -1764,7 +1935,8 @@ class _SmsRelayPageState extends State<SmsRelayPage>
                 child: Text(
                   '当前默认回滚主卡: $_gatewayDefaultProfile',
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.primary,
+                    color: PilotThemeTokens.of(context).primary,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
@@ -1772,7 +1944,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
               Text(
                 '点击右上角“读取卡内列表”加载当前 eUICC 中的所有 Profile（也可直接在 Telegram 发送 /list、/download、/delete 操作）。',
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+                  color: PilotThemeTokens.of(context).textSecondary,
                 ),
               )
             else
@@ -1782,6 +1954,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
                 itemCount: _gatewayProfiles.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 8),
                 itemBuilder: (context, index) {
+                  final tokens = PilotThemeTokens.of(context);
                   final p = _gatewayProfiles[index];
                   final iccid = '${p['iccid'] ?? ''}';
                   final alias = '${p['alias'] ?? iccid}';
@@ -1790,8 +1963,11 @@ class _SmsRelayPageState extends State<SmsRelayPage>
                   return Container(
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-                      borderRadius: BorderRadius.circular(10),
+                      color: active ? tokens.surfaceActive : tokens.cockpitSurface,
+                      borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                      border: Border.all(
+                        color: active ? tokens.borderActive : tokens.borderSubtle,
+                      ),
                     ),
                     child: Row(
                       children: [
@@ -1899,148 +2075,222 @@ class _SmsRelayPageState extends State<SmsRelayPage>
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
+    final media = MediaQuery.of(context);
+    final bottomPad =
+        (widget.embeddedInHub && media.size.width < 840 ? 96.0 : 20.0) +
+        media.padding.bottom;
+    const modesOrder = <String>[
+      SmsRelayMode.telegram,
+      SmsRelayMode.cfWorker,
+      SmsRelayMode.webhook,
+    ];
+    final selectedModeIdx = modesOrder.indexOf(_mode).clamp(0, 2);
+
     final listBody = RefreshIndicator(
       onRefresh: _load,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(16, 14, 16, bottomPad),
         children: [
-        _buildCardContainer(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(
-                Icons.privacy_tip_outlined,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              const SizedBox(width: 12),
-              Expanded(child: Text(l10n.smsRelayPrivacy)),
-            ],
-          ),
-        ),
-        if (_loading)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 20),
-            child: Center(child: CircularProgressIndicator()),
-          )
-        else if (!_available)
-          _buildUnavailableCard(l10n)
-        else ...[
-          if (!_permissionGranted) _buildPermissionCard(l10n),
           _buildCardContainer(
-            child: Column(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(l10n.smsRelayForwardingEnabled),
+                Icon(
+                  Icons.privacy_tip_outlined,
+                  color: tokens.primary,
+                  size: 19,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    l10n.smsRelayPrivacy,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.45,
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 24),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (!_available)
+            _buildUnavailableCard(l10n)
+          else ...[
+            if (!_permissionGranted) ...[
+              _buildPermissionCard(l10n),
+              const SizedBox(height: 12),
+            ],
+            _buildCardContainer(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildSwitchRow(
+                    title: l10n.smsRelayForwardingEnabled,
                     value: _enabled,
                     onChanged: _onEnabledChanged,
                   ),
                   const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    // ignore: deprecated_member_use
-                    value: _mode,
-                      decoration: InputDecoration(
-                        labelText: l10n.smsRelayDestination,
-                        border: const OutlineInputBorder(),
-                      ),
+                  PilotLabeledField(
+                    label: l10n.smsRelayDestination,
+                    child: PilotSegmentedBar(
+                      compact: true,
+                      selectedIndex: selectedModeIdx,
+                      onChanged: (idx) {
+                        if (!_saving) _onModeChanged(modesOrder[idx]);
+                      },
                       items: [
-                        DropdownMenuItem(
-                          value: SmsRelayMode.webhook,
-                          child: Text(l10n.smsRelayWebhook),
+                        PilotSegmentItem(
+                          label: 'Telegram',
+                          icon: Icons.send_rounded,
+                          showLiveDot:
+                              _telegramTokenConfigured &&
+                              (_savedChatId?.isNotEmpty ?? false),
                         ),
-                        DropdownMenuItem(
-                          value: SmsRelayMode.telegram,
-                          child: Text(l10n.smsRelayTelegram),
+                        PilotSegmentItem(
+                          label: 'CF 隧道',
+                          icon: Icons.shield_outlined,
+                          showLiveDot:
+                              _cfTokenConfigured &&
+                              (_savedCfEndpoint?.isNotEmpty ?? false) &&
+                              (_savedCfChannelId?.isNotEmpty ?? false),
                         ),
-                        const DropdownMenuItem(
-                          value: SmsRelayMode.cfWorker,
-                          child: Text('Cloudflare 加密隧道 (Web接码)'),
+                        PilotSegmentItem(
+                          label: 'Webhook',
+                          icon: Icons.webhook_rounded,
+                          showLiveDot:
+                              _webhookTokenConfigured &&
+                              (_savedWebhookEndpoint?.isNotEmpty ?? false),
                         ),
                       ],
-                      onChanged: _saving ? null : _onModeChanged,
                     ),
-                    const SizedBox(height: 10),
-                    _buildDualDeliveryBanner(),
-                    if (_mode == SmsRelayMode.webhook) ...[
-                      const SizedBox(height: 12),
-                      TextField(
+                  ),
+                  const SizedBox(height: 10),
+                  _buildDualDeliveryBanner(),
+                  if (_mode == SmsRelayMode.webhook) ...[
+                    const SizedBox(height: 12),
+                    PilotLabeledField(
+                      label: l10n.smsRelayEndpoint,
+                      child: TextField(
                         controller: _endpointController,
                         keyboardType: TextInputType.url,
                         autocorrect: false,
                         textInputAction: TextInputAction.next,
                         decoration: InputDecoration(
-                          labelText: l10n.smsRelayEndpoint,
                           hintText: l10n.smsRelayEndpointHint,
-                          border: const OutlineInputBorder(),
                         ),
                       ),
-                    ] else if (_mode == SmsRelayMode.cfWorker) ...[
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.25),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.3)),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(Icons.shield_outlined, color: Theme.of(context).colorScheme.primary, size: 20),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                '端到端零知识加密：短信由手机本地 AES-256-GCM 加密，CF Worker 仅作盲中继。任意电脑/手机浏览器打开专属看板链接即可解密接码。',
-                                style: TextStyle(fontSize: 12.5, height: 1.45, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 12),
+                  ] else if (_mode == SmsRelayMode.cfWorker) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: tokens.cockpitSurface,
+                        borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                        border: Border.all(color: tokens.borderSubtle),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.shield_outlined,
+                            color: tokens.primary,
+                            size: 19,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '端到端零知识加密：短信由手机本地 AES-256-GCM 加密，CF Worker 仅作盲中继。任意电脑/手机浏览器打开专属看板链接即可解密接码。',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                height: 1.45,
+                                color: tokens.textSecondary,
                               ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 12),
-                      TextField(
+                    ),
+                    const SizedBox(height: 12),
+                    PilotLabeledField(
+                      label: 'Cloudflare Worker 节点地址',
+                      child: TextField(
                         controller: _endpointController,
                         keyboardType: TextInputType.url,
                         autocorrect: false,
                         decoration: const InputDecoration(
-                          labelText: 'Cloudflare Worker 节点地址',
                           hintText: 'https://sms-kv.758777.xyz',
-                          border: OutlineInputBorder(),
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          flex: 68,
+                          child: PilotLabeledField(
+                            label: '通道 ID (Channel ID)',
                             child: TextField(
                               controller: _cfChannelController,
+                              style: tokens.tabularStyle(
+                                fontSize: 13.5,
+                                color: tokens.textPrimary,
+                              ),
                               decoration: const InputDecoration(
-                                labelText: '通道 ID (Channel ID)',
                                 hintText: '如: ch_abc12345',
-                                border: OutlineInputBorder(),
                               ),
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          FilledButton.tonal(
-                            onPressed: _saving ? null : _generateRandomChannel,
-                            child: const Text('随机生成'),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                    ] else ...[
-                      const SizedBox(height: 12),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(l10n.smsRelayTelegramSetupHelp),
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                    Row(
-                      children: [
+                        ),
+                        const SizedBox(width: 8),
                         Expanded(
+                          flex: 32,
+                          child: SizedBox(
+                            height: 45,
+                            child: FilledButton.tonal(
+                              onPressed: _saving ? null : _generateRandomChannel,
+                              child: const Text('随机生成'),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                  ] else ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      l10n.smsRelayTelegramSetupHelp,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.45,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(
+                        flex: _mode == SmsRelayMode.cfWorker ? 68 : 100,
+                        child: PilotLabeledField(
+                          label: _mode == SmsRelayMode.telegram
+                              ? l10n.smsRelayBotToken
+                              : _mode == SmsRelayMode.cfWorker
+                                  ? '隧道加密密钥 (AES-256 Secret Key)'
+                                  : l10n.smsRelayToken,
                           child: TextField(
                             controller: _tokenController,
                             obscureText: true,
@@ -2048,166 +2298,232 @@ class _SmsRelayPageState extends State<SmsRelayPage>
                             enableSuggestions: false,
                             textInputAction: TextInputAction.done,
                             decoration: InputDecoration(
-                              labelText: _mode == SmsRelayMode.telegram
-                                  ? l10n.smsRelayBotToken
-                                  : _mode == SmsRelayMode.cfWorker
-                                      ? '隧道加密密钥 (AES-256 Secret Key)'
-                                      : l10n.smsRelayToken,
                               hintText: _tokenConfigured
-                                  ? (_mode == SmsRelayMode.cfWorker ? '已加密保存，留空保持原密钥' : l10n.smsRelayTokenHint)
+                                  ? (_mode == SmsRelayMode.cfWorker
+                                        ? '已加密保存，留空保持原密钥'
+                                        : l10n.smsRelayTokenHint)
                                   : null,
-                              border: const OutlineInputBorder(),
                             ),
                           ),
                         ),
-                        if (_mode == SmsRelayMode.cfWorker) ...[
-                          const SizedBox(width: 8),
-                          FilledButton.tonal(
-                            onPressed: _saving ? null : _generateRandomSecret,
-                            child: const Text('生成密钥'),
-                          ),
-                        ],
-                      ],
-                    ),
-                    if (_tokenConfigured) ...[
-                      const SizedBox(height: 8),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          _mode == SmsRelayMode.telegram
-                              ? l10n.smsRelayTelegramTokenStored
-                              : _mode == SmsRelayMode.cfWorker
-                                  ? '隧道加密密钥已使用 Android Keystore 硬件安全模块加密存储。'
-                                  : l10n.smsRelayTokenStored,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
                       ),
+                      if (_mode == SmsRelayMode.cfWorker) ...[
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 32,
+                          child: SizedBox(
+                            height: 45,
+                            child: FilledButton.tonal(
+                              onPressed: _saving ? null : _generateRandomSecret,
+                              child: const Text('生成密钥'),
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
-                    if (_mode == SmsRelayMode.cfWorker) ...[
-                      const SizedBox(height: 14),
-                      Card(
-                        color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                  ),
+                  if (_tokenConfigured) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      _mode == SmsRelayMode.telegram
+                          ? l10n.smsRelayTelegramTokenStored
+                          : _mode == SmsRelayMode.cfWorker
+                              ? '隧道加密密钥已使用 Android Keystore 硬件安全模块加密存储。'
+                              : l10n.smsRelayTokenStored,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ],
+                  if (_mode == SmsRelayMode.cfWorker) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: tokens.cockpitSurface,
+                        borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                        border: Border.all(color: tokens.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
                             children: [
-                              Row(
-                                children: [
-                                  Icon(Icons.link_rounded, color: Theme.of(context).colorScheme.primary, size: 20),
-                                  const SizedBox(width: 6),
-                                  Text('网页专属接码看板链接', style: TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.onSurface)),
-                                ],
+                              Icon(
+                                Icons.link_rounded,
+                                color: tokens.primary,
+                                size: 19,
                               ),
-                              const SizedBox(height: 8),
+                              const SizedBox(width: 6),
                               Text(
-                                _getLiveWebUrl(masked: true),
-                                style: TextStyle(fontSize: 12, fontFamily: 'monospace', color: Theme.of(context).colorScheme.primary),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              const SizedBox(height: 12),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  FilledButton.icon(
-                                    icon: const Icon(Icons.copy_rounded, size: 16),
-                                    label: const Text('复制链接'),
-                                    onPressed: () {
-                                      Clipboard.setData(ClipboardData(text: _getLiveWebUrl()));
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(content: Text('接码看板专属链接已复制到剪贴板！')),
-                                      );
-                                    },
-                                  ),
-                                  OutlinedButton.icon(
-                                    icon: const Icon(Icons.open_in_browser_rounded, size: 16),
-                                    label: const Text('打开看板'),
-                                    onPressed: () async {
-                                      final uri = Uri.tryParse(_getLiveWebUrl());
-                                      if (uri == null || !uri.hasScheme) return;
-                                      await launchUrl(uri, mode: LaunchMode.externalApplication);
-                                    },
-                                  ),
-                                  OutlinedButton.icon(
-                                    icon: _testingCfWorker
-                                        ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
-                                        : const Icon(Icons.send_rounded, size: 16),
-                                    label: const Text('测试通道'),
-                                    onPressed: _saving ||
-                                            _testingCfWorker ||
-                                            (!_cfTokenConfigured &&
-                                                _tokenController.text.trim().isEmpty)
-                                        ? null
-                                        : _testCfWorker,
-                                  ),
-                                ],
+                                '网页专属接码看板链接',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: tokens.textPrimary,
+                                ),
                               ),
                             ],
                           ),
-                        ),
-                      ),
-                    ],
-                    if (_mode == SmsRelayMode.telegram) ...[
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _chatIdController,
-                        readOnly: _saving,
-                        keyboardType: const TextInputType.numberWithOptions(signed: true),
-                        autocorrect: false,
-                        decoration: InputDecoration(
-                          labelText: l10n.smsRelayPrivateChat,
-                          border: const OutlineInputBorder(),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          OutlinedButton.icon(
-                            onPressed: _saving || _discoveringChat
-                                ? null
-                                : _discoverTelegramChat,
-                            icon: _discoveringChat
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(Icons.person_search_outlined),
-                            label: Text(l10n.smsRelayFindPrivateChat),
+                          const SizedBox(height: 8),
+                          Text(
+                            _getLiveWebUrl(masked: true),
+                            style: tokens.monoStyle(
+                              fontSize: 12,
+                              color: tokens.primary,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          OutlinedButton.icon(
-                            onPressed:
-                                _saving ||
-                                    _testingTelegram ||
-                                    !_telegramTokenConfigured ||
-                                    _chatIdController.text.isEmpty
-                                ? null
-                                : _testTelegram,
-                            icon: _testingTelegram
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              FilledButton.icon(
+                                icon: const Icon(Icons.copy_rounded, size: 16),
+                                label: const Text('复制链接'),
+                                onPressed: () {
+                                  Clipboard.setData(
+                                    ClipboardData(text: _getLiveWebUrl()),
+                                  );
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('接码看板专属链接已复制到剪贴板！'),
                                     ),
-                                  )
-                                : const Icon(Icons.send_outlined),
-                            label: Text(l10n.smsRelayTestTelegram),
+                                  );
+                                },
+                              ),
+                              OutlinedButton.icon(
+                                icon: const Icon(
+                                  Icons.open_in_browser_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text('打开看板'),
+                                onPressed: () async {
+                                  final uri = Uri.tryParse(_getLiveWebUrl());
+                                  if (uri == null || !uri.hasScheme) return;
+                                  await launchUrl(
+                                    uri,
+                                    mode: LaunchMode.externalApplication,
+                                  );
+                                },
+                              ),
+                              OutlinedButton.icon(
+                                icon: _testingCfWorker
+                                    ? const SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(Icons.send_rounded, size: 16),
+                                label: const Text('测试通道'),
+                                onPressed:
+                                    _saving ||
+                                        _testingCfWorker ||
+                                        (!_cfTokenConfigured &&
+                                            _tokenController.text
+                                                .trim()
+                                                .isEmpty)
+                                    ? null
+                                    : _testCfWorker,
+                              ),
+                            ],
                           ),
                         ],
                       ),
-                    ],
+                    ),
+                  ],
+                  if (_mode == SmsRelayMode.telegram) ...[
                     const SizedBox(height: 12),
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Expanded(
+                          flex: 62,
+                          child: PilotLabeledField(
+                            label: l10n.smsRelayPrivateChat,
+                            child: TextField(
+                              controller: _chatIdController,
+                              readOnly: _saving,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    signed: true,
+                                  ),
+                              autocorrect: false,
+                              style: tokens.tabularStyle(
+                                fontSize: 13.5,
+                                color: tokens.textPrimary,
+                              ),
+                              decoration: const InputDecoration(
+                                hintText: '如 123456789',
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 38,
+                          child: SizedBox(
+                            height: 45,
+                            child: OutlinedButton.icon(
+                              onPressed: _saving || _discoveringChat
+                                  ? null
+                                  : _discoverTelegramChat,
+                              icon: _discoveringChat
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(
+                                      Icons.person_search_outlined,
+                                      size: 17,
+                                    ),
+                              label: Text(
+                                l10n.smsRelayFindPrivateChat,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton.icon(
+                        onPressed:
+                            _saving ||
+                                _testingTelegram ||
+                                !_telegramTokenConfigured ||
+                                _chatIdController.text.isEmpty
+                            ? null
+                            : _testTelegram,
+                        icon: _testingTelegram
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.send_outlined, size: 17),
+                        label: Text(l10n.smsRelayTestTelegram),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SizedBox(
+                          height: 46,
                           child: FilledButton.icon(
                             onPressed: _saving ? null : _save,
                             icon: _saving
@@ -2216,30 +2532,41 @@ class _SmsRelayPageState extends State<SmsRelayPage>
                                     height: 18,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2,
+                                      color: Colors.white,
                                     ),
                                   )
-                                : const Icon(Icons.save_outlined),
+                                : const Icon(Icons.save_outlined, size: 18),
                             label: Text(l10n.smsRelaySave),
                           ),
                         ),
-                        if (_tokenConfigured) ...[
-                          const SizedBox(width: 8),
-                          IconButton(
-                            tooltip: l10n.smsRelayForgetToken,
-                            onPressed: _saving ? null : _clearToken,
-                            icon: const Icon(Icons.delete_outline),
+                      ),
+                      if (_tokenConfigured) ...[
+                        const SizedBox(width: 8),
+                        IconButton(
+                          tooltip: l10n.smsRelayForgetToken,
+                          onPressed: _saving ? null : _clearToken,
+                          icon: Icon(
+                            Icons.delete_outline,
+                            color: tokens.danger,
                           ),
-                        ],
+                        ),
                       ],
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
+                ],
+              ),
             ),
             if (_error != null) ...[
               const SizedBox(height: 8),
               _buildCardContainer(
-                color: Theme.of(context).colorScheme.errorContainer.withValues(alpha: AppSettings().enableGlassUi ? 0.35 : 1.0),
-                child: Text(_errorMessage(l10n)),
+                color: tokens.danger.withValues(
+                  alpha: tokens.isDark ? 0.14 : 0.08,
+                ),
+                borderColor: tokens.danger.withValues(alpha: 0.4),
+                child: Text(
+                  _errorMessage(l10n),
+                  style: TextStyle(color: tokens.danger, fontSize: 13),
+                ),
               ),
             ],
             const SizedBox(height: 12),

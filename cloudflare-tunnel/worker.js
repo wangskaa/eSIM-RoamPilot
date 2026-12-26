@@ -701,10 +701,10 @@ function renderDashboardHtml(portal = {}) {
       ? `<a id="btnSwitchPortal" class="btn-ctrl" style="text-decoration:none;" href="${escapeHtmlServer(portal.siblingPath)}" data-portal-path="${escapeHtmlServer(portal.siblingPath)}" title="切换至另一并行项目门户（自动保留当前通道与本地密钥）"><span>切换至 ${escapeHtmlServer(portal.siblingLabel)}</span></a>`
       : '';
   const faviconSvg = encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none"><rect x="3" y="5" width="26" height="22" rx="5" fill="#0F172A" stroke="#3B82F6" stroke-width="2"/><rect x="9" y="10" width="14" height="12" rx="2.5" stroke="#10B981" stroke-width="1.75"/><path d="M13 10v12M19 10v12M9 16h14" stroke="#10B981" stroke-width="1.5"/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none"><rect x="3" y="4" width="26" height="24" rx="7" fill="#131824" stroke="#6366F1" stroke-width="2"/><path d="M10 8h8l5 5v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z" stroke="#818CF8" stroke-width="1.75"/><path d="M20 14l-7 3.2 2.8 1.1 1.1 2.8L20 14z" fill="#F8FAFC"/></svg>',
   );
   return `<!doctype html>
-<html lang="zh-CN" data-theme="bento" data-mode="dark">
+<html lang="zh-CN" data-theme="titanium" data-mode="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -714,11 +714,57 @@ function renderDashboardHtml(portal = {}) {
     :root {
       --font-sans: "Inter", "Outfit", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
       --font-mono: "IBM Plex Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --radius-card: 18px;
+      --radius-sm: 11px;
+      --blur-amount: 0px;
+      --bg: #07090E;
+      --bg-pattern: none;
+      --surface: #131824;
+      --surface-elevated: #0D111A;
+      --surface-active: #161F38;
+      --text-primary: #F1F5F9;
+      --text-secondary: #94A3B8;
+      --border: #232C3F;
+      --border-active: #6366F1;
+      --primary: #818CF8;
+      --primary-solid: #6366F1;
+      --on-primary: #FFFFFF;
+      --secondary: #34D399;
+      --warning: #FBBF24;
+      --danger: #F87171;
+      --keycap-bg: #0C1019;
+      --keycap-border: #2A354B;
+      --keycap-shadow: 0 2px 0 rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      --card-shadow: 0 10px 26px rgba(2, 6, 23, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    }
+
+    /* 00 · Flagship Titanium Cockpit (Ceramic Light) */
+    html[data-theme="titanium"][data-mode="light"] {
+      --bg: #F3F4F8;
+      --surface: #FFFFFF;
+      --surface-elevated: #E7EAF2;
+      --surface-active: #EEF2FF;
+      --text-primary: #0F172A;
+      --text-secondary: #475569;
+      --border: #DFE3EC;
+      --border-active: #4F46E5;
+      --primary: #4F46E5;
+      --primary-solid: #4F46E5;
+      --on-primary: #FFFFFF;
+      --secondary: #059669;
+      --warning: #B45309;
+      --danger: #DC2626;
+      --keycap-bg: #FFFFFF;
+      --keycap-border: #CBD5E1;
+      --keycap-shadow: 0 2px 0 #CBD5E1, inset 0 1px 0 #FFFFFF;
+      --card-shadow: 0 2px 6px rgba(15, 23, 42, 0.04), 0 10px 24px rgba(15, 23, 42, 0.05);
+    }
+
+    /* 02 · Bento Precision Swiss (Dark & Light) */
+    html[data-theme="bento"] {
       --radius-card: 20px;
       --radius-sm: 12px;
-      --blur-amount: 0px;
       --bg: #0B1120;
-      --bg-pattern: none;
       --surface: #141D30;
       --surface-elevated: #1A2640;
       --surface-active: #172554;
@@ -727,14 +773,9 @@ function renderDashboardHtml(portal = {}) {
       --border: #25334D;
       --border-active: #3B82F6;
       --primary: #3B82F6;
+      --primary-solid: #3B82F6;
       --on-primary: #FFFFFF;
       --secondary: #10B981;
-      --warning: #F59E0B;
-      --danger: #EF4444;
-      --keycap-bg: #0F172A;
-      --keycap-border: #334155;
-      --keycap-shadow: 0 3px 0 #020617, inset 0 1px 0 rgba(255, 255, 255, 0.08);
-      --card-shadow: 0 10px 28px rgba(2, 6, 23, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.07);
     }
 
     /* 02 · Bento Precision Swiss (Light) */
@@ -964,6 +1005,25 @@ function renderDashboardHtml(portal = {}) {
       bottom: 6px; right: 6px; border-width: 0 2px 2px 0;
     }
 
+    /* Titanium Cockpit brushed Hero tint on OTP cards */
+    html[data-theme="titanium"] .sms-card.has-otp {
+      border-color: var(--border-active);
+      background-image: linear-gradient(135deg, rgba(99, 102, 241, 0.12) 0%, transparent 56%);
+    }
+    html[data-theme="titanium"] .iso-badge {
+      background: var(--surface-elevated);
+      border-color: var(--border);
+      color: var(--text-secondary);
+    }
+    html[data-theme="titanium"] .btn-copy-otp,
+    html[data-theme="titanium"] .btn-primary,
+    html[data-theme="titanium"] .theme-pill[aria-pressed="true"],
+    html[data-theme="titanium"] .filter-chip.active {
+      background: var(--primary-solid, var(--primary));
+      border-color: var(--primary-solid, var(--primary));
+      color: #FFFFFF;
+    }
+
     /* Bento SIM bevel corner on OTP cards */
     html[data-theme="bento"] .sms-card.has-otp {
       background-image: linear-gradient(225deg, rgba(59, 130, 246, 0.12) 0%, transparent 72px);
@@ -1018,7 +1078,11 @@ function renderDashboardHtml(portal = {}) {
       border-radius: 999px;
       padding: 3px;
       gap: 2px;
+      max-width: 100%;
+      overflow-x: auto;
+      scrollbar-width: none;
     }
+    .theme-pills::-webkit-scrollbar { display: none; }
     .theme-pill {
       background: transparent;
       border: none;
@@ -1028,6 +1092,8 @@ function renderDashboardHtml(portal = {}) {
       border-radius: 999px;
       font-size: 0.76rem;
       font-weight: 600;
+      white-space: nowrap;
+      flex-shrink: 0;
       transition: background-color 0.16s ease, color 0.16s ease;
     }
     .theme-pill[aria-pressed="true"] {
@@ -1345,6 +1411,62 @@ function renderDashboardHtml(portal = {}) {
       font-size: 1.38rem;
       font-weight: 800;
     }
+    .keycap-prefix {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 44px;
+      padding: 0 10px;
+      border-radius: 9px;
+      background: var(--surface-active);
+      border: 1px solid var(--border-active);
+      color: var(--primary);
+      font-family: var(--font-mono);
+      font-size: 1.05rem;
+      font-weight: 800;
+    }
+    .call-cabin {
+      background: var(--surface-elevated);
+      border: 1px solid var(--border-active);
+      border-radius: var(--radius-sm);
+      padding: 13px 16px;
+      margin-bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .call-lead {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+    }
+    .call-icon-box {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: var(--surface-active);
+      border: 1px solid var(--border-active);
+      color: var(--primary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .call-number {
+      font-size: 1.08rem;
+      font-weight: 800;
+      color: var(--text-primary);
+      overflow-wrap: anywhere;
+    }
+    .call-tag {
+      font-size: 0.71rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      color: var(--primary);
+    }
     .keycap-sep {
       color: var(--text-secondary);
       font-weight: 800;
@@ -1474,14 +1596,22 @@ function renderDashboardHtml(portal = {}) {
       border-radius: var(--radius-card);
       max-width: 500px;
       width: 100%;
-      padding: 24px;
+      max-height: calc(100dvh - 32px);
+      overflow-y: auto;
+      padding: 22px 24px;
       box-shadow: 0 20px 48px rgba(0, 0, 0, 0.55);
     }
     .modal-head {
       display: flex;
       align-items: center;
+      justify-content: space-between;
       gap: 10px;
       margin-bottom: 10px;
+    }
+    .modal-head-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
     }
     .modal h2 { font-size: 1.12rem; color: var(--text-primary); }
     .modal-desc { font-size: 0.86rem; color: var(--text-secondary); margin-bottom: 16px; }
@@ -1563,13 +1693,14 @@ function renderDashboardHtml(portal = {}) {
       bottom: 24px;
       left: 50%;
       transform: translateX(-50%) translateY(96px);
-      background: var(--secondary);
-      color: #FFFFFF;
+      background: #0F172A;
+      color: #F8FAFC;
+      border: 1px solid var(--border-active);
       font-weight: 700;
       font-size: 0.86rem;
       padding: 10px 20px;
       border-radius: 999px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
       opacity: 0;
       transition: transform 0.24s ease, opacity 0.24s ease;
       z-index: 999;
@@ -1675,6 +1806,10 @@ function renderDashboardHtml(portal = {}) {
       <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
       <circle cx="12" cy="12" r="3"/>
     </symbol>
+    <symbol id="ic-phone-call" viewBox="0 0 24 24">
+      <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/>
+      <path d="M14.5 2a7.5 7.5 0 0 1 7.5 7.5M14.5 6a3.5 3.5 0 0 1 3.5 3.5"/>
+    </symbol>
   </svg>
 
   <div class="container">
@@ -1693,8 +1828,9 @@ function renderDashboardHtml(portal = {}) {
       <div class="header-right">
         ${siblingSwitchHtml}
         <div class="theme-pills" role="group" aria-label="视觉主题切换">
+          <button type="button" class="theme-pill" data-set-theme="titanium" aria-pressed="true">钛金</button>
+          <button type="button" class="theme-pill" data-set-theme="bento" aria-pressed="false">精工</button>
           <button type="button" class="theme-pill" data-set-theme="tactical" aria-pressed="false">战术</button>
-          <button type="button" class="theme-pill" data-set-theme="bento" aria-pressed="true">精工</button>
           <button type="button" class="theme-pill" data-set-theme="aurora" aria-pressed="false">极光</button>
           <button type="button" class="theme-pill" data-set-theme="nomad" aria-pressed="false">护照</button>
         </div>
@@ -1798,8 +1934,13 @@ function renderDashboardHtml(portal = {}) {
   <div class="modal-backdrop" id="keyModal" role="dialog" aria-modal="true" aria-labelledby="keyModalTitle">
     <div class="modal">
       <div class="modal-head">
-        <svg class="svg-icon lg" style="color:var(--primary)" aria-hidden="true"><use href="#ic-key"></use></svg>
-        <h2 id="keyModalTitle">配置加密接码通道与密钥</h2>
+        <div class="modal-head-title">
+          <svg class="svg-icon lg" style="color:var(--primary)" aria-hidden="true"><use href="#ic-key"></use></svg>
+          <h2 id="keyModalTitle">配置加密接码通道与密钥</h2>
+        </div>
+        <button type="button" class="icon-btn" id="btnCloseModalX" aria-label="关闭弹窗" style="min-width:38px;min-height:38px;padding:0">
+          <svg class="svg-icon sm" aria-hidden="true"><use href="#ic-close"></use></svg>
+        </button>
       </div>
       <p class="modal-desc">
         支持<strong>直接粘贴 App 复制的整条分享链接</strong>（含 <code>?channel=...#key=...</code>），系统将自动拆解通道 ID 与 256-bit 解密密钥。
@@ -1859,7 +2000,7 @@ function renderDashboardHtml(portal = {}) {
     const tgWebApp = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
 
     const state = {
-      theme: savedPrefs.theme || 'bento',
+      theme: savedPrefs.theme || 'titanium',
       mode: savedPrefs.mode || (tgWebApp && tgWebApp.colorScheme ? tgWebApp.colorScheme : 'dark'),
       channel: '',
       keyRaw: '',
@@ -1937,8 +2078,8 @@ function renderDashboardHtml(portal = {}) {
     };
 
     function applyThemeAndMode(theme, mode) {
-      const validThemes = ['tactical', 'bento', 'aurora', 'nomad'];
-      state.theme = validThemes.includes(theme) ? theme : 'bento';
+      const validThemes = ['titanium', 'tactical', 'bento', 'aurora', 'nomad'];
+      state.theme = validThemes.includes(theme) ? theme : 'titanium';
       state.mode = mode === 'light' ? 'light' : 'dark';
       dom.html.setAttribute('data-theme', state.theme);
       dom.html.setAttribute('data-mode', state.mode);
@@ -1950,6 +2091,14 @@ function renderDashboardHtml(portal = {}) {
           btn.getAttribute('data-set-theme') === state.theme ? 'true' : 'false',
         );
       });
+      if (tgWebApp) {
+        try {
+          const bgHex = state.mode === 'light' ? '#F3F4F8' : '#07090E';
+          const hdrHex = state.mode === 'light' ? '#FFFFFF' : '#131824';
+          if (typeof tgWebApp.setBackgroundColor === 'function') tgWebApp.setBackgroundColor(bgHex);
+          if (typeof tgWebApp.setHeaderColor === 'function') tgWebApp.setHeaderColor(hdrHex);
+        } catch (_) {}
+      }
       savePrefs({ theme: state.theme, mode: state.mode });
     }
 
@@ -2118,31 +2267,77 @@ function renderDashboardHtml(portal = {}) {
       return JSON.parse(new TextDecoder('utf-8').decode(decrypted));
     }
 
+    const CALL_SENDER_PREFIX_RE = new RegExp(
+      '^(?:' + String.fromCodePoint(0x1f4de) + '\\\\s*)?来电\\\\s*[:·：]\\\\s*',
+    );
+    const API_POLL_PATH =
+      window.location.pathname.replace(/\\/+$/, '') === '/roampilot'
+        ? '/roampilot/api/poll'
+        : '/api/poll';
+
+    function parseCallAlertMeta(msg) {
+      const rawSender = String((msg && msg.sender) || '').trim();
+      const rawBody = String((msg && msg.body) || '').trim();
+      const isCall =
+        (msg && msg.type === 'call') ||
+        CALL_SENDER_PREFIX_RE.test(rawSender) ||
+        /^收到(?:外接卡\\s*VoWiFi\\s*)?呼入(?:电话振铃提醒|来电)/.test(rawBody);
+      if (!isCall) return null;
+      const caller = rawSender.replace(CALL_SENDER_PREFIX_RE, '').trim() || '未知号码';
+      return { caller, copyable: /[0-9]/.test(caller) };
+    }
+
     function extractOtp(body) {
       if (!body) return null;
-      const kw = /(?:验证码|校验码|动态码|安全码|(?:code|otp|verification|passcode|pin)\\b)[^0-9]{0,14}([0-9]{4,8})\\b/i.exec(body);
+      const kw = /(?:验证码|驗證碼|校验码|动态码|安全码|(?:verification\\s*code|security\\s*code|auth(?:entication)?\\s*code|login\\s*code|passcode|otp|pin|code))[^0-9A-Za-z]{0,16}((?:[A-Z]-)?[0-9]{4,8})(?![0-9])/i.exec(body);
       if (kw && kw[1]) return kw[1];
+      const pref = /\\b([A-Z]-[0-9]{4,8})\\b/.exec(body);
+      if (pref && pref[1]) return pref[1];
       const stand = /(?<![0-9+-])([0-9]{4,8})(?![0-9])/g;
       let match;
+      const candidates = [];
       while ((match = stand.exec(body)) !== null) {
-        if (!/^(?:19[0-9]{2}|20[0-3][0-9])$/.test(match[1])) {
-          return match[1];
+        if (!/^(?:199[0-9]|20[0-3][0-9])$/.test(match[1])) {
+          candidates.push(match[1]);
         }
       }
-      return null;
+      if (candidates.length === 0) return null;
+      return candidates.find((c) => c.length === 6) || candidates[0];
     }
 
     function inferIsoBadge(sender, carrier) {
-      const s = String(sender || '').trim();
+      const s = String(sender || '').replace(CALL_SENDER_PREFIX_RE, '').trim();
       const c = String(carrier || '').toUpperCase();
-      if (s.startsWith('+44') || /UK|VODAFONE|VOXI|GIFFGAFF|THREE|EE|O2/.test(c)) return 'GB';
-      if (s.startsWith('+1') || /US|T-MOBILE|AT&T|VERIZON/.test(c)) return 'US';
-      if (s.startsWith('+852') || /HK|CSL|3HK|CMHK|CLUB/.test(c)) return 'HK';
-      if (s.startsWith('+81') || /JP|DOCOMO|KDDI|SOFTBANK|RAKUTEN/.test(c)) return 'JP';
-      if (s.startsWith('+65') || /SG|SINGTEL|STARHUB|ESKIMO/.test(c)) return 'SG';
-      if (s.startsWith('+86') || /CN|UNICOM|CMCC|TELECOM/.test(c)) return 'CN';
-      if (s.startsWith('+49') || /DE|TELEKOM/.test(c)) return 'DE';
-      if (s.startsWith('+33') || /FR|ORANGE|FREE/.test(c)) return 'FR';
+      if (s.startsWith('+852') || /\\bHK\\b|HONG\\s*KONG|CSL|3HK|CMHK|CLUB\\s*SIM|SMARTONE/.test(c)) return 'HK';
+      if (s.startsWith('+853') || /\\bMO\\b|MACAU|CTM/.test(c)) return 'MO';
+      if (s.startsWith('+886') || /\\bTW\\b|TAIWAN|CHUNGHWA|FET|TAIWAN\\s*MOBILE/.test(c)) return 'TW';
+      if (s.startsWith('+44') || /\\bUK\\b|\\bGB\\b|VODAFONE|VOXI|GIFFGAFF|THREE|\\bEE\\b|\\bO2\\b/.test(c)) return 'GB';
+      if (s.startsWith('+1') || /\\bUS\\b|\\bUSA\\b|T-MOBILE|AT&T|VERIZON|ULTRA|TELLO/.test(c)) return 'US';
+      if (s.startsWith('+81') || /\\bJP\\b|DOCOMO|KDDI|SOFTBANK|RAKUTEN|POVO/.test(c)) return 'JP';
+      if (s.startsWith('+82') || /\\bKR\\b|SKT|\\bKT\\b|LG\\s*U/.test(c)) return 'KR';
+      if (s.startsWith('+65') || /\\bSG\\b|SINGTEL|STARHUB|ESKIMO|\\bM1\\b/.test(c)) return 'SG';
+      if (s.startsWith('+86') || /\\bCN\\b|UNICOM|CMCC|CHINA\\s*MOBILE|CHINA\\s*TELECOM/.test(c)) return 'CN';
+      if (s.startsWith('+372') || /\\bEE\\b|ELISA|TELIA|TELE2/.test(c)) return 'EE';
+      if (s.startsWith('+995') || /\\bGE\\b|MAGTI|SILKNET/.test(c)) return 'GE';
+      if (s.startsWith('+49') || /\\bDE\\b|TELEKOM|CONGSTAR/.test(c)) return 'DE';
+      if (s.startsWith('+33') || /\\bFR\\b|ORANGE|BOUYGUES|FREE/.test(c)) return 'FR';
+      if (s.startsWith('+48') || /\\bPL\\b|PLUS|PLAY/.test(c)) return 'PL';
+      if (s.startsWith('+31') || /\\bNL\\b|KPN/.test(c)) return 'NL';
+      if (s.startsWith('+34') || /\\bES\\b|MOVISTAR/.test(c)) return 'ES';
+      if (s.startsWith('+39') || /\\bIT\\b|TIM|ILIAD/.test(c)) return 'IT';
+      if (s.startsWith('+41') || /\\bCH\\b|SWISSCOM|SUNRISE/.test(c)) return 'CH';
+      if (s.startsWith('+43') || /\\bAT\\b|\\bA1\\b/.test(c)) return 'AT';
+      if (s.startsWith('+351') || /\\bPT\\b|MEO|NOS/.test(c)) return 'PT';
+      if (s.startsWith('+353') || /\\bIE\\b|EIR/.test(c)) return 'IE';
+      if (s.startsWith('+358') || /\\bFI\\b|DNA/.test(c)) return 'FI';
+      if (s.startsWith('+971') || /\\bAE\\b|ETISALAT|\\bDU\\b/.test(c)) return 'AE';
+      if (s.startsWith('+63') || /\\bPH\\b|GLOBE|SMART|DITO/.test(c)) return 'PH';
+      if (s.startsWith('+66') || /\\bTH\\b|AIS|TRUE|DTAC/.test(c)) return 'TH';
+      if (s.startsWith('+60') || /\\bMY\\b|MAXIS|CELCOM|DIGI/.test(c)) return 'MY';
+      if (s.startsWith('+84') || /\\bVN\\b|VIETTEL|VINAPHONE/.test(c)) return 'VN';
+      if (s.startsWith('+62') || /\\bID\\b|TELKOMSEL/.test(c)) return 'ID';
+      if (s.startsWith('+61') || /\\bAU\\b|TELSTRA|OPTUS/.test(c)) return 'AU';
+      if (s.startsWith('+64') || /\\bNZ\\b|SPARK/.test(c)) return 'NZ';
       return 'SIM';
     }
 
@@ -2181,9 +2376,16 @@ function renderDashboardHtml(portal = {}) {
     }
 
     function renderSplitKeycaps(otp) {
-      const digits = String(otp || '').split('');
-      const mid = digits.length >= 4 ? Math.ceil(digits.length / 2) : digits.length;
+      const raw = String(otp || '').trim();
+      const dashIdx = raw.indexOf('-');
       const out = [];
+      let digitsStr = raw;
+      if (dashIdx > 0 && dashIdx < raw.length - 1) {
+        out.push('<span class="keycap-prefix tabular">' + escapeHtml(raw.slice(0, dashIdx + 1)) + '</span>');
+        digitsStr = raw.slice(dashIdx + 1);
+      }
+      const digits = digitsStr.split('');
+      const mid = digits.length >= 4 ? Math.ceil(digits.length / 2) : digits.length;
       for (let i = 0; i < digits.length; i++) {
         if (i === mid && digits.length >= 4) {
           out.push('<span class="keycap-sep" aria-hidden="true">&bull;</span>');
@@ -2350,7 +2552,8 @@ function renderDashboardHtml(portal = {}) {
     }
 
     function buildCardHtml(msg) {
-      const otp = msg._otp;
+      const callMeta = msg._callMeta;
+      const otp = callMeta ? null : msg._otp;
       let bodyHtml = escapeHtml(msg.body);
       if (otp) {
         const escapedOtp = escapeHtml(otp);
@@ -2360,6 +2563,22 @@ function renderDashboardHtml(portal = {}) {
       }
       const ts = Number(msg.timestamp) || Date.now();
       const fresh = otp ? computeFreshness(ts) : null;
+      const callHtml = callMeta
+        ? '<div class="call-cabin">' +
+          '<div class="call-lead">' +
+          '<span class="call-icon-box" aria-hidden="true"><svg class="svg-icon"><use href="#ic-phone-call"></use></svg></span>' +
+          '<div><div class="call-tag tabular">INCOMING CALL · 呼入来电振铃</div>' +
+          '<div class="call-number tabular">' +
+          escapeHtml(callMeta.caller) +
+          '</div></div>' +
+          '</div>' +
+          (callMeta.copyable
+            ? '<button class="btn-copy-otp" type="button" data-action="copy-caller" data-caller="' +
+              escapeHtml(callMeta.caller) +
+              '"><svg class="svg-icon sm" aria-hidden="true"><use href="#ic-copy"></use></svg><span>复制号码</span></button>'
+            : '') +
+          '</div>'
+        : '';
       const otpHtml = otp
         ? '<div class="otp-cabin">' +
           '<div class="otp-top">' +
@@ -2395,12 +2614,13 @@ function renderDashboardHtml(portal = {}) {
       const slotTag = msg._slotLabel
         ? '<span class="slot-tag">' + escapeHtml(msg._slotLabel) + '</span>'
         : '';
-      const iso = inferIsoBadge(msg.sender, msg.carrier);
+      const displaySender = callMeta ? '呼入来电 · ' + callMeta.caller : (msg.sender || '未知发送方');
+      const iso = inferIsoBadge(callMeta ? callMeta.caller : msg.sender, msg.carrier);
       const timeTitle = escapeHtml(new Date(ts).toLocaleString());
 
       return (
         '<article class="sms-card surface-card ' +
-        (otp ? 'has-otp' : '') +
+        (otp || callMeta ? 'has-otp' : '') +
         '" data-id="' +
         escapeHtml(msg.id) +
         '">' +
@@ -2410,7 +2630,7 @@ function renderDashboardHtml(portal = {}) {
         escapeHtml(iso) +
         '</span>' +
         '<span class="sender tabular">' +
-        escapeHtml(msg.sender || '未知发送方') +
+        escapeHtml(displaySender) +
         '</span>' +
         slotTag +
         '</div>' +
@@ -2424,12 +2644,13 @@ function renderDashboardHtml(portal = {}) {
         '</span>' +
         '<button class="btn-copy-body" type="button" data-action="copy-body" data-id="' +
         escapeHtml(msg.id) +
-        '" title="复制整条短信原文">' +
+        '" title="复制整条原文">' +
         '<svg class="svg-icon sm" aria-hidden="true"><use href="#ic-copy"></use></svg>' +
         '<span>复制全文</span>' +
         '</button>' +
         '</div>' +
         '</div>' +
+        callHtml +
         otpHtml +
         '<div class="sms-body">' +
         bodyHtml +
@@ -2513,6 +2734,20 @@ function renderDashboardHtml(portal = {}) {
             btn.classList.remove('copied');
           }, 2000);
         }
+      } else if (action === 'copy-caller') {
+        const caller = btn.getAttribute('data-caller');
+        if (!caller) return;
+        if (await copyText(caller)) {
+          btn.innerHTML =
+            '<svg class="svg-icon sm" aria-hidden="true"><use href="#ic-check"></use></svg><span>已复制</span>';
+          btn.classList.add('copied');
+          showToast('主叫号码 ' + caller + ' 已复制');
+          setTimeout(() => {
+            btn.innerHTML =
+              '<svg class="svg-icon sm" aria-hidden="true"><use href="#ic-copy"></use></svg><span>复制号码</span>';
+            btn.classList.remove('copied');
+          }, 2000);
+        }
       } else if (action === 'copy-body') {
         const id = btn.getAttribute('data-id');
         const msg = id ? state.byId.get(id) : null;
@@ -2556,7 +2791,8 @@ function renderDashboardHtml(portal = {}) {
         const decrypted = await decryptPayload(item.iv, item.ciphertext);
         decrypted.id = item.id;
         decrypted.timestamp = item.timestamp || decrypted.timestamp || Date.now();
-        decrypted._otp = decrypted.otp || extractOtp(decrypted.body);
+        decrypted._callMeta = parseCallAlertMeta(decrypted);
+        decrypted._otp = decrypted._callMeta ? null : (decrypted.otp || extractOtp(decrypted.body));
         decrypted._slotLabel = getSlotLabel(decrypted);
 
         state.byId.set(decrypted.id, decrypted);
@@ -2635,7 +2871,8 @@ function renderDashboardHtml(portal = {}) {
             ? '&since=' + Math.floor(state.newestServerTs - 5000)
             : '';
         const resp = await fetch(
-          '/api/poll?channel=' +
+          API_POLL_PATH +
+            '?channel=' +
             encodeURIComponent(state.channel) +
             '&token=' +
             encodeURIComponent(state.tokenHex) +
@@ -2767,6 +3004,13 @@ function renderDashboardHtml(portal = {}) {
         try {
           tgWebApp.ready();
           if (typeof tgWebApp.expand === 'function') tgWebApp.expand();
+          if (typeof tgWebApp.onEvent === 'function') {
+            tgWebApp.onEvent('themeChanged', () => {
+              if (tgWebApp.colorScheme) {
+                applyThemeAndMode(state.theme, tgWebApp.colorScheme);
+              }
+            });
+          }
         } catch (_) {}
       }
 
@@ -2911,6 +3155,8 @@ function renderDashboardHtml(portal = {}) {
       dom.btnKey.onclick = openKeyModal;
       dom.btnChangeKey.onclick = openKeyModal;
       dom.btnCancelModal.onclick = () => dom.keyModal.classList.remove('show');
+      const btnCloseModalX = document.getElementById('btnCloseModalX');
+      if (btnCloseModalX) btnCloseModalX.onclick = () => dom.keyModal.classList.remove('show');
 
       dom.btnToggleKeyVis.onclick = () => {
         dom.inputKey.type = dom.inputKey.type === 'password' ? 'text' : 'password';

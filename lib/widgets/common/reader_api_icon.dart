@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../theme/pilot_theme_tokens.dart';
 
 enum ReaderApiIconType { omapi, telephony }
 
@@ -29,7 +30,7 @@ class ReaderApiIcon extends StatelessWidget {
     double size = 20,
     Color? color,
   }) {
-    final resolvedColor = color ?? Theme.of(context).colorScheme.primary;
+    final resolvedColor = color ?? PilotThemeTokens.of(context).primary;
     if (isOmapiReader(readerId)) {
       return ReaderApiIcon(
         type: ReaderApiIconType.omapi,

@@ -2,6 +2,7 @@ import 'l10n.dart';
 import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import '../theme/pilot_theme_tokens.dart';
 import 'glass_surface.dart';
 
 /// In-app call controls. Audio commands are acknowledged before toggling UI.
@@ -150,13 +151,21 @@ class _AppleActiveCallState extends State<AppleActiveCall> {
             style: IconButton.styleFrom(
               animationDuration: communicationMotion(context),
               backgroundColor: end
-                  ? const Color(0xFFFF3B30)
+                  ? const Color(0xFFEF4444)
                   : selected
                   ? Colors.white
-                  : Colors.white.withValues(alpha: .16),
-              foregroundColor: selected ? Colors.black : Colors.white,
-              disabledForegroundColor: Colors.white54,
-              side: BorderSide(color: Colors.white.withValues(alpha: .2)),
+                  : const Color(0x2E818CF8),
+              foregroundColor: selected
+                  ? const Color(0xFF0A0F1D)
+                  : Colors.white,
+              disabledForegroundColor: Colors.white.withValues(alpha: 0.50),
+              side: BorderSide(
+                color: end
+                    ? const Color(0x66FCA5A5)
+                    : (selected
+                          ? Colors.white
+                          : const Color(0x47818CF8)),
+              ),
               shape: const CircleBorder(),
             ),
             icon: end && ending
@@ -194,17 +203,24 @@ class _AppleActiveCallState extends State<AppleActiveCall> {
   );
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xFF49372B),
-    body: DecoratedBox(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF796961), Color(0xFF49372B)],
+  Widget build(BuildContext context) {
+    final _ = PilotThemeTokens.of(context);
+    return Scaffold(
+      backgroundColor: const Color(0xFF090D18),
+      body: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color(0xFF16203A),
+              Color(0xFF0D1324),
+              Color(0xFF070A12),
+            ],
+            stops: [0.0, 0.52, 1.0],
+          ),
         ),
-      ),
-      child: SafeArea(
+        child: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
             final compact = constraints.maxHeight < 520;
@@ -224,9 +240,9 @@ class _AppleActiveCallState extends State<AppleActiveCall> {
                           Text(
                             widget.status,
                             textAlign: TextAlign.center,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontFamily: 'CupertinoSystemDisplay',
-                              color: Colors.white70,
+                              color: Colors.white.withValues(alpha: 0.76),
                               fontSize: 22,
                               fontWeight: FontWeight.w400,
                               letterSpacing: 0,
@@ -250,9 +266,11 @@ class _AppleActiveCallState extends State<AppleActiveCall> {
                             const SizedBox(height: 12),
                             Text(
                               _duration(),
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontFamily: 'CupertinoSystemDisplay',
-                                color: Colors.white70,
+                                color: const Color(0xFF34D399).withValues(
+                                  alpha: 0.92,
+                                ),
                                 fontSize: 20,
                                 fontWeight: FontWeight.w400,
                                 letterSpacing: 0,
@@ -393,6 +411,7 @@ class _AppleActiveCallState extends State<AppleActiveCall> {
       ),
     ),
   );
+  }
 
   String _duration() {
     final seconds = DateTime.now()

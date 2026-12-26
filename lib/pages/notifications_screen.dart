@@ -6,14 +6,15 @@ import '../adapter/euicc_adapter.dart';
 import '../adapter/composite_adapter.dart';
 import '../logic/profile_manager.dart';
 import '../models/asn1/rsp_definitions.g.dart';
-import '../theme/app_theme.dart';
 import '../settings/app_settings.dart';
 import '../utils/hex_utils.dart';
 import '../utils/iccid_formatter.dart';
 import '../services/profile_metadata_service.dart';
 import '../services/notification_service.dart';
 import '../services/database_service.dart';
-
+import '../theme/pilot_theme_tokens.dart';
+import '../widgets/common/loading_spinner.dart';
+import '../widgets/common/pilot_visuals.dart';
 import '../widgets/common/premium_dialogs.dart';
 import '../widgets/styled_header_scaffold.dart';
 import '../widgets/notifications/notification_card.dart';
@@ -491,13 +492,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   Future<void> _confirmDelete(int seqNumber) async {
+    final l10n = AppLocalizations.of(context)!;
     final confirm = await PremiumDialogs.showConfirmDialog(
       context: context,
-      title: AppLocalizations.of(context)!.deleteNotification,
-      message: AppLocalizations.of(
-        context,
-      )!.confirmDeleteNotification(seqNumber),
-      confirmLabel: AppLocalizations.of(context)!.delete,
+      title: l10n.deleteNotification,
+      message: l10n.confirmDeleteNotification(seqNumber),
+      confirmLabel: l10n.delete,
+      cancelLabel: l10n.cancel,
       isDestructive: true,
     );
 
@@ -540,7 +541,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             content: Text(
               AppLocalizations.of(context)!.failedToRemove(e.toString()),
             ),
-            backgroundColor: Colors.red,
+            backgroundColor: PilotThemeTokens.of(context).danger,
           ),
         );
       }
@@ -580,37 +581,37 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     return Icons.help_outline_rounded;
   }
 
-  Color _getOperationColor(NotificationEvent? op) {
-    if (op == null) return Colors.grey;
+  Color _getOperationColor(NotificationEvent? op, PilotThemeTokens tokens) {
+    if (op == null) return tokens.textSecondary;
 
-    int dataByte = op.value;
+    final int dataByte = op.value;
 
     if ((dataByte & NotificationEvent.notificationInstall) != 0) {
-      return Colors.blue; // Install
+      return tokens.primary;
     }
     if ((dataByte & NotificationEvent.notificationLocalEnable) != 0) {
-      return Colors.green; // Enable
+      return tokens.success;
     }
     if ((dataByte & NotificationEvent.notificationLocalDisable) != 0) {
-      return Colors.orange; // Disable
+      return tokens.warning;
     }
     if ((dataByte & NotificationEvent.notificationLocalDelete) != 0) {
-      return Colors.red; // Delete
+      return tokens.danger;
     }
     if ((dataByte & NotificationEvent.notificationRpmEnable) != 0) {
-      return Colors.purple; // RPM Enable
+      return tokens.secondary;
     }
     if ((dataByte & NotificationEvent.notificationRpmDisable) != 0) {
-      return Colors.deepOrange; // RPM Disable
+      return tokens.warning;
     }
     if ((dataByte & NotificationEvent.notificationRpmDelete) != 0) {
-      return Colors.pink; // RPM Delete
+      return tokens.danger;
     }
     if ((dataByte & NotificationEvent.loadRpmPackageResult) != 0) {
-      return Colors.teal; // Load RPM
+      return tokens.secondary;
     }
 
-    return Colors.grey;
+    return tokens.textSecondary;
   }
 
   String _getOperationName(NotificationEvent? op, BuildContext context) {
@@ -666,7 +667,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           content: Text(
             AppLocalizations.of(context)!.failedToGenerateCurl(e.toString()),
           ),
-          backgroundColor: Colors.red,
+          backgroundColor: PilotThemeTokens.of(context).danger,
         ),
       );
     }
@@ -680,7 +681,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(AppLocalizations.of(context)!.noNotificationAddress),
-          backgroundColor: Colors.red,
+          backgroundColor: PilotThemeTokens.of(context).danger,
         ),
       );
       return;
@@ -755,7 +756,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               content: Text(
                 AppLocalizations.of(context)!.notifSentSuccessfully,
               ),
-              backgroundColor: Colors.green,
+              backgroundColor: PilotThemeTokens.of(context).success,
             ),
           );
         }
@@ -767,7 +768,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               content: Text(
                 AppLocalizations.of(context)!.failedToSendNotification,
               ),
-              backgroundColor: Colors.red,
+              backgroundColor: PilotThemeTokens.of(context).danger,
             ),
           );
         }
@@ -784,16 +785,57 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 context,
               )!.errorSendingNotification(e.toString()),
             ),
-            backgroundColor: Colors.red,
+            backgroundColor: PilotThemeTokens.of(context).danger,
           ),
         );
       }
     }
   }
 
+  Widget _buildHeaderActionButton({
+    required PilotThemeTokens tokens,
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback? onTap,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(tokens.smallRadius),
+          onTap: onTap,
+          child: SizedBox(
+            width: 42,
+            height: 44,
+            child: Center(
+              child: Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: tokens.surfaceElevated,
+                  borderRadius: BorderRadius.circular(tokens.smallRadius),
+                  border: Border.all(color: tokens.borderSubtle),
+                ),
+                child: Icon(
+                  icon,
+                  color: onTap == null
+                      ? tokens.textDisabled
+                      : tokens.textPrimary,
+                  size: 18.5,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
+    final l10n = AppLocalizations.of(context)!;
 
     int unsentCount = 0;
     for (final seq in _notificationStatus.keys) {
@@ -804,9 +846,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
 
     return StyledHeaderScaffold(
-      title: AppLocalizations.of(context)!.notifications,
+      title: l10n.notifications,
       subtitle: _notifications.isNotEmpty
-          ? AppLocalizations.of(context)!.pendingCount(unsentCount)
+          ? l10n.pendingCount(unsentCount)
           : null,
       actions: [
         ValueListenableBuilder<bool>(
@@ -815,100 +857,41 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             return Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // History button
-                Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: globalProcessing
-                        ? null
-                        : () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const NotificationHistoryPage(),
-                            ),
+                _buildHeaderActionButton(
+                  tokens: tokens,
+                  icon: Icons.history_rounded,
+                  tooltip: l10n.notificationHistory,
+                  onTap: globalProcessing
+                      ? null
+                      : () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const NotificationHistoryPage(),
                           ),
-                    child: Ink(
-                      decoration: BoxDecoration(
-                        color: AppTheme.surfaceSubtle(context),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: theme.dividerColor),
-                      ),
-                      child: Container(
-                        padding: const EdgeInsets.all(10),
-                        child: Icon(
-                          Icons.history_rounded,
-                          color: globalProcessing
-                              ? kPrimaryColor.withValues(alpha: 0.5)
-                              : kPrimaryColor,
-                          size: 20,
                         ),
-                      ),
-                    ),
-                  ),
                 ),
-                const SizedBox(width: 8),
-                // Settings button
-                Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: globalProcessing
-                        ? null
-                        : () =>
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) =>
-                                      const NotificationSettingsPage(),
-                                ),
-                              ).then((_) {
-                                if (mounted) setState(() {});
-                              }),
-                    child: Ink(
-                      decoration: BoxDecoration(
-                        color: AppTheme.surfaceSubtle(context),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: theme.dividerColor),
-                      ),
-                      child: Container(
-                        padding: const EdgeInsets.all(10),
-                        child: Icon(
-                          Icons.settings_rounded,
-                          color: globalProcessing
-                              ? kPrimaryColor.withValues(alpha: 0.5)
-                              : kPrimaryColor,
-                          size: 20,
-                        ),
-                      ),
-                    ),
-                  ),
+                _buildHeaderActionButton(
+                  tokens: tokens,
+                  icon: Icons.settings_outlined,
+                  tooltip: l10n.notificationProcessing,
+                  onTap: globalProcessing
+                      ? null
+                      : () =>
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    const NotificationSettingsPage(),
+                              ),
+                            ).then((_) {
+                              if (mounted) setState(() {});
+                            }),
                 ),
-                const SizedBox(width: 8),
-                // Refresh button
-                Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: globalProcessing ? null : _loadNotifications,
-                    child: Ink(
-                      decoration: BoxDecoration(
-                        color: AppTheme.surfaceSubtle(context),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: theme.dividerColor),
-                      ),
-                      child: Container(
-                        padding: const EdgeInsets.all(10),
-                        child: Icon(
-                          Icons.refresh_rounded,
-                          color: globalProcessing
-                              ? kPrimaryColor.withValues(alpha: 0.5)
-                              : kPrimaryColor,
-                          size: 20,
-                        ),
-                      ),
-                    ),
-                  ),
+                _buildHeaderActionButton(
+                  tokens: tokens,
+                  icon: Icons.refresh_rounded,
+                  tooltip: l10n.refresh,
+                  onTap: globalProcessing ? null : _loadNotifications,
                 ),
               ],
             );
@@ -918,164 +901,148 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.all(20),
-            child: Card(
-              elevation: 0,
-              margin: EdgeInsets.zero,
-              color: theme.colorScheme.surface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                borderRadius: BorderRadius.circular(tokens.cardRadius),
+                border: Border.all(color: tokens.border),
               ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: AppTheme.surfaceSubtle(context),
-                        shape: BoxShape.circle,
-                        border: Border.all(color: theme.dividerColor),
-                      ),
-                      child: Icon(
-                        Icons.sim_card,
-                        size: 20,
-                        color: AppTheme.onSurfaceSubtle(context),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            widget.reader.name,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: theme.colorScheme.onSurface,
-                              fontSize: 13,
-                            ),
+              child: Row(
+                children: [
+                  PilotIconBox(
+                    icon: Icons.sim_card_outlined,
+                    tone: tokens.primary,
+                    size: 38,
+                    iconSize: 19,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          widget.reader.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: tokens.textPrimary,
+                            fontSize: 14,
                           ),
-                          Text(
-                            AppLocalizations.of(context)!.currentReader,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: AppTheme.onSurfaceSubtle(context),
-                            ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          l10n.currentReader,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: tokens.textSecondary,
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                    ValueListenableBuilder<bool>(
-                      valueListenable: NotificationService().isProcessing,
-                      builder: (context, isProcessing, _) {
-                        return ValueListenableBuilder<bool>(
-                          valueListenable: NotificationService().isPaused,
-                          builder: (context, isPaused, _) {
-                            return ValueListenableBuilder<int>(
-                              valueListenable:
-                                  NotificationService().pendingCount,
-                              builder: (context, count, _) {
-                                final hasNotifications =
-                                    count > 0 || _notifications.isNotEmpty;
-                                if (!hasNotifications && !isProcessing) {
-                                  return const SizedBox.shrink();
-                                }
+                  ),
+                  ValueListenableBuilder<bool>(
+                    valueListenable: NotificationService().isProcessing,
+                    builder: (context, isProcessing, _) {
+                      return ValueListenableBuilder<bool>(
+                        valueListenable: NotificationService().isPaused,
+                        builder: (context, isPaused, _) {
+                          return ValueListenableBuilder<int>(
+                            valueListenable: NotificationService().pendingCount,
+                            builder: (context, count, _) {
+                              final hasNotifications =
+                                  count > 0 || _notifications.isNotEmpty;
+                              if (!hasNotifications && !isProcessing) {
+                                return const SizedBox.shrink();
+                              }
+                              final btnColor = isPaused
+                                  ? tokens.warning
+                                  : tokens.primarySolid;
 
-                                return Stack(
-                                  clipBehavior: Clip.none,
-                                  children: [
-                                    Material(
-                                      color: Colors.transparent,
-                                      child: InkWell(
-                                        borderRadius: BorderRadius.circular(22),
-                                        onTap: () {
-                                          unawaited(
-                                            _startNotificationProcessing(),
-                                          );
-                                        },
-                                        child: Container(
-                                          width: 44,
-                                          height: 44,
-                                          decoration: BoxDecoration(
-                                            color: isPaused
-                                                ? Colors.orange[500]!
-                                                : Colors.blue[600]!,
-                                            shape: BoxShape.circle,
-                                            border: Border.all(
-                                              color: isPaused
-                                                  ? Colors.orange[200]!
-                                                  : Colors.blue[200]!,
-                                              width: 1.5,
-                                            ),
-                                            boxShadow: [
-                                              BoxShadow(
-                                                color:
-                                                    (isPaused
-                                                            ? Colors.orange
-                                                            : Colors.blue)
-                                                        .withValues(
-                                                          alpha: 0.28,
-                                                        ),
-                                                blurRadius: 10,
-                                                offset: const Offset(0, 3),
-                                              ),
-                                            ],
+                              return Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  Material(
+                                    color: Colors.transparent,
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(
+                                        tokens.mediumRadius,
+                                      ),
+                                      onTap: () {
+                                        unawaited(
+                                          _startNotificationProcessing(),
+                                        );
+                                      },
+                                      child: Container(
+                                        width: 44,
+                                        height: 44,
+                                        decoration: BoxDecoration(
+                                          color: btnColor,
+                                          borderRadius: BorderRadius.circular(
+                                            tokens.mediumRadius,
                                           ),
-                                          child: Center(
-                                            child: Icon(
-                                              isPaused
-                                                  ? Icons.play_arrow_rounded
-                                                  : (isProcessing
-                                                        ? Icons.pause_rounded
-                                                        : Icons
-                                                              .play_arrow_rounded),
-                                              size: 26,
-                                              color: Colors.white,
-                                            ),
+                                        ),
+                                        child: Center(
+                                          child: Icon(
+                                            isPaused
+                                                ? Icons.play_arrow_rounded
+                                                : (isProcessing
+                                                      ? Icons.pause_rounded
+                                                      : Icons
+                                                            .play_arrow_rounded),
+                                            size: 24,
+                                            color: Colors.white,
                                           ),
                                         ),
                                       ),
                                     ),
-                                    if (count > 0)
-                                      Positioned(
-                                        right: -4,
-                                        top: -4,
-                                        child: Container(
-                                          padding: const EdgeInsets.all(4),
-                                          decoration: const BoxDecoration(
-                                            color: Colors.red,
-                                            shape: BoxShape.circle,
+                                  ),
+                                  if (count > 0)
+                                    Positioned(
+                                      right: -5,
+                                      top: -5,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 5,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: tokens.danger,
+                                          borderRadius: BorderRadius.circular(
+                                            999,
                                           ),
-                                          constraints: const BoxConstraints(
-                                            minWidth: 18,
-                                            minHeight: 18,
-                                          ),
-                                          child: Text(
-                                            "$count",
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                            textAlign: TextAlign.center,
+                                          border: Border.all(
+                                            color: tokens.surface,
+                                            width: 1.5,
                                           ),
                                         ),
+                                        constraints: const BoxConstraints(
+                                          minWidth: 19,
+                                          minHeight: 19,
+                                        ),
+                                        child: Text(
+                                          '$count',
+                                          style: tokens.tabularStyle(
+                                            color: Colors.white,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                          textAlign: TextAlign.center,
+                                        ),
                                       ),
-                                  ],
-                                );
-                              },
-                            );
-                          },
-                        );
-                      },
-                    ),
-                  ],
-                ),
+                                    ),
+                                ],
+                              );
+                            },
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ],
               ),
             ),
           ),
@@ -1086,96 +1053,83 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   }
 
   Widget _buildBody(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
 
-    // We no longer mask the screen on loading, as all operations are disabled
-    // when notifications are processing anyway. We show the content immediately.
     return Column(
       children: [
-        if (_loading) const LinearProgressIndicator(minHeight: 2),
-        Expanded(child: _buildMainContent(context, theme)),
+        if (_loading)
+          LinearProgressIndicator(
+            minHeight: 2,
+            backgroundColor: Colors.transparent,
+            color: tokens.primary,
+          ),
+        Expanded(child: _buildMainContent(context, tokens)),
       ],
     );
   }
 
-  Widget _buildMainContent(BuildContext context, ThemeData theme) {
+  Widget _buildMainContent(BuildContext context, PilotThemeTokens tokens) {
+    final l10n = AppLocalizations.of(context)!;
+    final bottomPad = MediaQuery.paddingOf(context).bottom + 24;
+
     if (_error != null) {
       return Center(
         child: Container(
-          margin: const EdgeInsets.all(24),
+          constraints: const BoxConstraints(maxWidth: 380),
+          margin: const EdgeInsets.all(20),
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: Colors.red.withValues(alpha: 0.2)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(
-                  alpha: theme.brightness == Brightness.dark ? 0.3 : 0.04,
-                ),
-                blurRadius: 20,
-                offset: const Offset(0, 8),
-              ),
-            ],
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(tokens.cardRadius),
+            border: Border.all(color: tokens.danger.withValues(alpha: 0.4)),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.red.withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.error_outline_rounded,
-                  size: 32,
-                  color: Colors.red[400],
-                ),
+              PilotIconBox(
+                icon: Icons.error_outline_rounded,
+                tone: tokens.danger,
+                size: 52,
+                iconSize: 24,
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 16),
               Text(
-                AppLocalizations.of(context)!.errorLoadingNotifications,
+                l10n.errorLoadingNotifications,
+                textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: theme.colorScheme.onSurface,
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               SelectableText(
                 _error!,
-                style: TextStyle(
-                  color: AppTheme.onSurfaceSubtle(context),
-                  fontSize: 13,
+                style: tokens.monoStyle(
+                  color: tokens.textSecondary,
+                  fontSize: 12,
                 ),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 24),
-              GestureDetector(
-                onTap: _loadNotifications,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 12,
+              const SizedBox(height: 18),
+              SizedBox(
+                height: 44,
+                child: FilledButton.icon(
+                  onPressed: _loadNotifications,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: tokens.primarySolid,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 22),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(tokens.smallRadius),
+                    ),
                   ),
-                  decoration: BoxDecoration(
-                    color: kPrimaryColor,
-                    borderRadius: BorderRadius.circular(12),
-                    boxShadow: [
-                      BoxShadow(
-                        color: kPrimaryColor.withValues(alpha: 0.3),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
-                      ),
-                    ],
-                  ),
-                  child: Text(
-                    AppLocalizations.of(context)!.retry,
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: Text(
+                    l10n.retry,
                     style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
@@ -1192,18 +1146,14 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const SizedBox(
-                width: 36,
-                height: 36,
-                child: CircularProgressIndicator(strokeWidth: 3),
-              ),
-              const SizedBox(height: 20),
+              LoadingSpinner(size: 32, color: tokens.primary),
+              const SizedBox(height: 16),
               Text(
-                AppLocalizations.of(context)!.loadingNotifications,
+                l10n.loadingNotifications,
                 style: TextStyle(
-                  fontSize: 16,
+                  fontSize: 14.5,
                   fontWeight: FontWeight.w600,
-                  color: AppTheme.onSurfaceSubtle(context),
+                  color: tokens.textSecondary,
                 ),
               ),
             ],
@@ -1212,45 +1162,52 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       }
 
       return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: AppTheme.surfaceSubtle(context),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                Icons.notifications_none_rounded,
-                size: 48,
-                color: AppTheme.onSurfaceVerySubtle(context),
-              ),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 360),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+            decoration: BoxDecoration(
+              color: tokens.surface,
+              borderRadius: BorderRadius.circular(tokens.cardRadius),
+              border: Border.all(color: tokens.border),
             ),
-            const SizedBox(height: 20),
-            Text(
-              AppLocalizations.of(context)!.noNotifications,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                color: AppTheme.onSurfaceSubtle(context),
-              ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PilotIconBox(
+                  icon: Icons.notifications_none_rounded,
+                  tone: tokens.textTertiary,
+                  size: 52,
+                  iconSize: 24,
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  l10n.noNotifications,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  l10n.allCaughtUp,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: tokens.textSecondary,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              AppLocalizations.of(context)!.allCaughtUp,
-              style: TextStyle(
-                fontSize: 14,
-                color: AppTheme.onSurfaceVerySubtle(context),
-              ),
-            ),
-          ],
+          ),
         ),
       );
     }
 
     return ListView.builder(
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.fromLTRB(16, 6, 16, bottomPad),
       // ignore: deprecated_member_use
       cacheExtent: 1000,
       itemCount: _notifications.length,
@@ -1259,7 +1216,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         final metadata = ProfileManager.extractMetadata(notif);
 
         if (metadata == null) {
-          return _buildErrorCard(context);
+          return _buildErrorCard(context, tokens);
         }
 
         final seq = metadata.seqNumber ?? -1;
@@ -1268,7 +1225,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           context,
         );
         final opIcon = _getOperationIcon(metadata.profileManagementOperation);
-        final opColor = _getOperationColor(metadata.profileManagementOperation);
+        final opColor = _getOperationColor(
+          metadata.profileManagementOperation,
+          tokens,
+        );
         final rawIccid = metadata.iccid != null
             ? HexUtils.swapNibbles(HexUtils.bytesToHex(metadata.iccid!))
             : null;
@@ -1345,7 +1305,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                 profileName:
                                     profileMeta?.displayName ??
                                     cleanedIccid ??
-                                    "Unknown Profile",
+                                    AppLocalizations.of(context)!.unknownProfile,
                                 iccid: cleanedIccid,
                                 address: addr,
                                 metadata: profileMeta,
@@ -1373,24 +1333,36 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     );
   }
 
-  Widget _buildErrorCard(BuildContext context) {
+  Widget _buildErrorCard(BuildContext context, PilotThemeTokens tokens) {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.orange.withValues(alpha: 0.3)),
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(color: tokens.warning.withValues(alpha: 0.4)),
       ),
       child: Row(
         children: [
-          Icon(
-            Icons.warning_amber_rounded,
-            color: Colors.orange[400],
-            size: 20,
+          PilotIconBox(
+            icon: Icons.warning_amber_rounded,
+            tone: tokens.warning,
+            size: 36,
+            iconSize: 18,
           ),
           const SizedBox(width: 12),
-          const Text("Unknown Notification Format"),
+          Expanded(
+            child: Text(
+              Localizations.localeOf(context).languageCode.startsWith('zh')
+                  ? '无法识别的通知格式'
+                  : 'Unknown Notification Format',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                color: tokens.textPrimary,
+              ),
+            ),
+          ),
         ],
       ),
     );

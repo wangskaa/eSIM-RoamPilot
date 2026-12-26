@@ -4,15 +4,11 @@ import 'package:flutter/services.dart';
 import '../../adapter/composite_adapter.dart';
 import '../../pages/app_logs_page.dart';
 import '../../services/diagnostics_service.dart';
-import '../../settings/app_settings.dart';
-import '../../theme/app_theme.dart';
-import '../glass/glass_surface.dart';
+import '../../theme/pilot_theme_tokens.dart';
 import '../common/loading_spinner.dart';
+import '../common/pilot_visuals.dart';
 
 /// Embedded diagnostics view displayed on empty reader or card detection screens.
-///
-/// Gives the user and developer immediate visibility into OMAPI, SEService,
-/// system features, connector switches, and discovery errors with one-click copy.
 class ReaderDiagnosticsView extends StatefulWidget {
   const ReaderDiagnosticsView({
     super.key,
@@ -80,11 +76,10 @@ class _ReaderDiagnosticsViewState extends State<ReaderDiagnosticsView> {
     final text = _snapshot?.reportText;
     if (text == null || text.isEmpty) return;
     Clipboard.setData(ClipboardData(text: text));
+    HapticFeedback.lightImpact();
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text(
-          '完整诊断报告已复制到剪贴板，可直接粘贴发送给开发者排查',
-        ),
+        content: Text('完整诊断报告已复制到剪贴板，可直接粘贴发送给开发者排查'),
         duration: Duration(seconds: 4),
       ),
     );
@@ -92,274 +87,304 @@ class _ReaderDiagnosticsViewState extends State<ReaderDiagnosticsView> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final isGlass = AppSettings().enableGlassUi;
-    final glassBg = isDark
-        ? const Color(0xFF141B2D).withValues(alpha: 0.65)
-        : Colors.white.withValues(alpha: 0.72);
+    final tokens = PilotThemeTokens.of(context);
 
-    Widget content = Container(
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 14),
       decoration: BoxDecoration(
-        color: isGlass
-            ? glassBg
-            : (isDark ? const Color(0xFF1E222B) : const Color(0xFFF4F6F9)),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: isGlass
-              ? Colors.white.withValues(alpha: 0.18)
-              : theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
-        ),
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(color: tokens.border),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Header Row
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primary.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 8, 12),
+              child: Row(
+                children: [
+                  PilotIconBox(
+                    icon: Icons.troubleshoot_rounded,
+                    tone: tokens.primary,
+                    size: 38,
+                    iconSize: 19,
                   ),
-                  child: Icon(
-                    Icons.troubleshoot_rounded,
-                    size: 22,
-                    color: theme.colorScheme.primary,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            '硬件与接口诊断报告',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: theme.colorScheme.primaryContainer,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              'v1.3',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: theme.colorScheme.onPrimaryContainer,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                '硬件与接口诊断报告',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: tokens.textPrimary,
+                                ),
                               ),
                             ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: tokens.semanticPillDecoration(
+                                tokens.primary,
+                                radius: 5,
+                              ),
+                              child: Text(
+                                'v1.3',
+                                style: tokens.tabularStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: tokens.primary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '未检测到读卡器时的底层状态排查',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: tokens.textSecondary,
                           ),
-                        ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_loading)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      child: LoadingSpinner(size: 18, color: tokens.primary),
+                    )
+                  else
+                    IconButton(
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
                       ),
-                      const SizedBox(height: 2),
+                      icon: Icon(
+                        Icons.refresh_rounded,
+                        size: 20,
+                        color: tokens.textPrimary,
+                      ),
+                      tooltip: '刷新诊断',
+                      onPressed: _handleRescan,
+                    ),
+                ],
+              ),
+            ),
+            Divider(height: 1, color: tokens.borderSubtle),
+            if (_loading && _snapshot == null)
+              Padding(
+                padding: const EdgeInsets.all(28),
+                child: Center(
+                  child: Column(
+                    children: [
+                      LoadingSpinner(size: 26, color: tokens.primary),
+                      const SizedBox(height: 12),
                       Text(
-                        '未检测到读卡器时的底层状态排查',
+                        '正在采集底层 Telephony / OMAPI / 系统特性诊断数据...',
+                        textAlign: TextAlign.center,
                         style: TextStyle(
-                          fontSize: 12,
-                          color: AppTheme.onSurfaceSubtle(context),
+                          fontSize: 12.5,
+                          color: tokens.textSecondary,
                         ),
                       ),
                     ],
                   ),
                 ),
-                if (_loading)
-                  const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: LoadingSpinner(size: 20),
-                  )
-                else
-                  IconButton(
-                    icon: const Icon(Icons.refresh_rounded, size: 20),
-                    tooltip: '刷新诊断',
-                    onPressed: _handleRescan,
+              )
+            else if (_error != null && _snapshot == null)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: tokens.semanticPillDecoration(
+                    tokens.danger,
+                    radius: tokens.smallRadius,
                   ),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-
-          // Content body
-          if (_loading && _snapshot == null)
-            const Padding(
-              padding: EdgeInsets.all(32),
-              child: Center(
+                  child: Text(
+                    '采集诊断失败: $_error',
+                    style: TextStyle(fontSize: 12.5, color: tokens.danger),
+                  ),
+                ),
+              )
+            else if (_snapshot != null) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    LoadingSpinner(size: 28),
-                    SizedBox(height: 12),
+                    ..._snapshot!.hints.map((h) => _buildHintCard(context, h)),
+                    if (_snapshot!.hints.isEmpty)
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: tokens.semanticPillDecoration(
+                          tokens.success,
+                          radius: tokens.smallRadius,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.check_circle_outline_rounded,
+                              color: tokens.success,
+                              size: 19,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                '各硬件接口配置正常。如需外接读卡器请检查物理连接。',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: tokens.success,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 6,
+                ),
+                child: Container(
+                  constraints: BoxConstraints(
+                    maxHeight: _showFullReport ? 440 : 196,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tokens.cockpitSurface,
+                    borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                    border: Border.all(color: tokens.border),
+                  ),
+                  padding: const EdgeInsets.all(12),
+                  child: SingleChildScrollView(
+                    child: SelectableText(
+                      _snapshot!.reportText,
+                      style: tokens.monoStyle(
+                        fontSize: 11,
+                        height: 1.48,
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
                     Text(
-                      '正在采集底层 Telephony / OMAPI / 系统特性诊断数据...',
-                      style: TextStyle(fontSize: 13),
+                      '已脱敏 (ICCID/EID 已隐藏)',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: tokens.textTertiary,
+                      ),
+                    ),
+                    const Spacer(),
+                    TextButton(
+                      onPressed: () =>
+                          setState(() => _showFullReport = !_showFullReport),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        foregroundColor: tokens.primary,
+                      ),
+                      child: Text(
+                        _showFullReport ? '收起报告' : '展开完整报告',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
                   ],
                 ),
               ),
-            )
-          else if (_error != null && _snapshot == null)
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                '采集诊断失败: $_error',
-                style: const TextStyle(color: Colors.red),
-              ),
-            )
-          else if (_snapshot != null) ...[
-            // Key findings (hints)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ..._snapshot!.hints.map((h) => _buildHintCard(context, h)),
-                  if (_snapshot!.hints.isEmpty)
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.green.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Row(
-                        children: [
-                          Icon(Icons.check_circle_outline, color: Colors.green, size: 20),
-                          SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              '各硬件接口配置正常。如需外接读卡器请检查物理连接。',
-                              style: TextStyle(fontSize: 13, color: Colors.green),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 44,
+                        child: FilledButton.icon(
+                          icon: const Icon(Icons.copy_rounded, size: 17),
+                          label: const Text(
+                            '一键复制完整诊断报告',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
-
-            // Monospace code box
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              child: Container(
-                constraints: BoxConstraints(
-                  maxHeight: _showFullReport ? 450 : 200,
-                ),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF13161C) : const Color(0xFF21252B),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.white12),
-                ),
-                padding: const EdgeInsets.all(12),
-                child: SingleChildScrollView(
-                  child: SelectableText(
-                    _snapshot!.reportText,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 11,
-                      height: 1.45,
-                      color: Color(0xFFDCDFE4),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-
-            // Expand/collapse text toggle
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  Text(
-                    '已脱敏 (ICCID/EID 已隐藏)',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: AppTheme.onSurfaceSubtle(context),
-                    ),
-                  ),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: () => setState(() => _showFullReport = !_showFullReport),
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: EdgeInsets.zero,
-                    ),
-                    child: Text(_showFullReport ? '收起报告' : '展开完整报告'),
-                  ),
-                ],
-              ),
-            ),
-
-            // Bottom Actions Bar
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      icon: const Icon(Icons.copy_rounded, size: 18),
-                      label: const Text('一键复制完整诊断报告'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: theme.colorScheme.primary,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: tokens.primarySolid,
+                            foregroundColor: Colors.white,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                tokens.smallRadius,
+                              ),
+                            ),
+                          ),
+                          onPressed: () => _copyReport(context),
                         ),
                       ),
-                      onPressed: () => _copyReport(context),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.article_outlined, size: 18),
-                    label: const Text('控制台日志'),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 12,
-                        horizontal: 12,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const AppLogsPage(),
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      height: 44,
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.terminal_rounded, size: 17),
+                        label: const Text(
+                          '运行日志',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                      );
-                    },
-                  ),
-                ],
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: tokens.textPrimary,
+                          backgroundColor: tokens.surfaceElevated,
+                          side: BorderSide(color: tokens.border),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(
+                              tokens.smallRadius,
+                            ),
+                          ),
+                        ),
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (context) => const AppLogsPage(),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
+            ],
           ],
-        ],
+        ),
       ),
-    );
-
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 16),
-      child: isGlass
-          ? GlassSurface(
-              radius: 18,
-              child: content,
-            )
-          : content,
     );
   }
 
@@ -367,17 +392,19 @@ class _ReaderDiagnosticsViewState extends State<ReaderDiagnosticsView> {
     final tokens = PilotThemeTokens.of(context);
     final (color, iconData) = switch (hint.severity) {
       DiagnosticSeverity.error => (tokens.danger, Icons.error_outline_rounded),
-      DiagnosticSeverity.warning => (tokens.warning, Icons.warning_amber_rounded),
+      DiagnosticSeverity.warning => (
+        tokens.warning,
+        Icons.warning_amber_rounded,
+      ),
       DiagnosticSeverity.info => (tokens.primary, Icons.info_outline_rounded),
     };
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: tokens.isDark ? 0.14 : 0.08),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
+      decoration: tokens.semanticPillDecoration(
+        color,
+        radius: tokens.smallRadius,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -392,7 +419,7 @@ class _ReaderDiagnosticsViewState extends State<ReaderDiagnosticsView> {
                   '${hint.titleZh} (${hint.titleEn})',
                   style: TextStyle(
                     fontSize: 13,
-                    fontWeight: FontWeight.bold,
+                    fontWeight: FontWeight.w700,
                     color: tokens.textPrimary,
                   ),
                 ),

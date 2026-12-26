@@ -6,7 +6,8 @@ import '../l10n/app_localizations.dart';
 import '../models/euicc_profile.dart';
 import '../pages/vowifi_sms_page.dart';
 import '../services/vowifi_sms_service.dart';
-import '../theme/app_theme.dart';
+import '../theme/pilot_theme_tokens.dart';
+import '../widgets/common/simple_dialog_container.dart';
 import '../widgets/profiles_screen/action_button.dart';
 import '../settings/app_settings.dart';
 import '../utils/vowifi_reader_support.dart';
@@ -25,10 +26,11 @@ class VowifiPlugin extends ProfilePlugin {
   @override
   List<PluginSettingsToggle> settingsToggles(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
     return [
       PluginSettingsToggle(
         icon: Icons.wifi_calling_3_outlined,
-        color: Colors.blueAccent,
+        color: tokens.primary,
         title: l10n.vowifi,
         subtitle: l10n.vowifiSubtitle,
         value: AppSettings().vowifiEnabled,
@@ -48,21 +50,27 @@ class VowifiPlugin extends ProfilePlugin {
     final l10n = AppLocalizations.of(context)!;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.vowifiDisclaimerTitle),
-        content: Text(l10n.vowifiDisclaimerBody),
-        actions: [
-          TextButton(
-            autofocus: true,
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(l10n.cancel),
+      builder: (dialogContext) {
+        final tokens = PilotThemeTokens.of(dialogContext);
+        return SimpleDialogContainer(
+          title: l10n.vowifiDisclaimerTitle,
+          secondaryActionLabel: l10n.cancel,
+          onSecondaryAction: () => Navigator.pop(dialogContext, false),
+          primaryActionLabel: l10n.enable,
+          onPrimaryAction: () => Navigator.pop(dialogContext, true),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Text(
+              l10n.vowifiDisclaimerBody,
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.5,
+                color: tokens.textSecondary,
+              ),
+            ),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(l10n.enable),
-          ),
-        ],
-      ),
+        );
+      },
     );
 
     if (confirmed == true) {
@@ -82,13 +90,14 @@ class VowifiPlugin extends ProfilePlugin {
       reader,
       adapter: actionContext.adapter,
     );
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
     return <Widget>[
       ActionButton(
         icon: Icons.wifi_calling_3,
         onPressed: !supportedReader
             ? null
             : () => _loadCurrentSimToVowifi(context, actionContext),
-        label: 'Load current SIM to VoWiFi',
+        label: isZh ? '载入当前 SIM 至 VoWiFi' : 'Load current SIM to VoWiFi',
       ),
     ];
   }
@@ -114,12 +123,15 @@ class VowifiPlugin extends ProfilePlugin {
     if (reader == null) {
       return;
     }
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
     final activeProfile = actionContext.profiles
         ?.where((profile) => profile.enabled)
         .firstOrNull;
     final logs = ValueNotifier<List<String>>(<String>[]);
     final done = ValueNotifier<bool>(false);
-    final title = ValueNotifier<String>('Loading current SIM to VoWiFi');
+    final title = ValueNotifier<String>(
+      isZh ? '正在载入当前 SIM 至 VoWiFi' : 'Loading current SIM to VoWiFi',
+    );
     final scrollController = ScrollController();
     var dialogClosed = false;
 
@@ -148,70 +160,86 @@ class VowifiPlugin extends ProfilePlugin {
     logs.addListener(onLogsChanged);
 
     unawaited(
-      showDialog<void>(
+      showGeneralDialog<void>(
         context: context,
         barrierDismissible: false,
-        builder: (dialogContext) {
+        barrierLabel: isZh ? '关闭' : 'Close',
+        barrierColor: Colors.black.withValues(alpha: 0.62),
+        transitionDuration: const Duration(milliseconds: 180),
+        pageBuilder: (dialogContext, anim1, anim2) {
           final isQitta = AppSettings().variant == 'qitta';
-          return AlertDialog(
-            title: ValueListenableBuilder<String>(
+          final tokens = PilotThemeTokens.of(dialogContext);
+          return ValueListenableBuilder<bool>(
+            valueListenable: done,
+            builder: (context, isDone, _) => ValueListenableBuilder<String>(
               valueListenable: title,
-              builder: (context, value, _) => Text(value),
-            ),
-            content: SizedBox(
-              width: isQitta ? 640 : 400,
-              child: ValueListenableBuilder<bool>(
-                valueListenable: done,
-                builder: (context, isDone, _) {
-                  return ValueListenableBuilder<List<String>>(
+              builder: (context, titleVal, _) => SimpleDialogContainer(
+                title: titleVal,
+                maxWidth: isQitta ? 640 : 412,
+                primaryActionLabel: isZh ? '关闭' : 'Close',
+                onPrimaryAction: isDone
+                    ? () => Navigator.of(dialogContext).pop()
+                    : null,
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: ValueListenableBuilder<List<String>>(
                     valueListenable: logs,
                     builder: (context, value, _) {
+                      final startingText = isZh ? '正在启动…' : 'Starting...';
                       if (isQitta) {
-                        return SingleChildScrollView(
-                          controller: scrollController,
-                          child: SelectableText(
-                            value.isEmpty ? 'Starting...' : value.join('\n'),
-                            style: AppTheme.mono(
-                              Theme.of(context).textTheme.bodySmall,
+                        return Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: tokens.cockpitSurface,
+                            borderRadius: BorderRadius.circular(
+                              tokens.mediumRadius,
+                            ),
+                            border: Border.all(color: tokens.border),
+                          ),
+                          child: SingleChildScrollView(
+                            controller: scrollController,
+                            child: SelectableText(
+                              value.isEmpty ? startingText : value.join('\n'),
+                              style: tokens.monoStyle(
+                                fontSize: 11.5,
+                                color: tokens.textPrimary,
+                              ),
                             ),
                           ),
                         );
                       }
                       final lastLine = value.isEmpty
-                          ? 'Starting...'
+                          ? startingText
                           : value.last;
                       return Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           if (!isDone) ...[
-                            const LinearProgressIndicator(),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(999),
+                              child: LinearProgressIndicator(
+                                minHeight: 5,
+                                backgroundColor: tokens.borderSubtle,
+                                color: tokens.primary,
+                              ),
+                            ),
                             const SizedBox(height: 16),
                           ],
                           Text(
                             lastLine,
                             textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.bodyMedium,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              color: tokens.textSecondary,
+                            ),
                           ),
                         ],
                       );
                     },
-                  );
-                },
+                  ),
+                ),
               ),
             ),
-            actions: [
-              ValueListenableBuilder<bool>(
-                valueListenable: done,
-                builder: (context, value, _) {
-                  return TextButton(
-                    onPressed: value
-                        ? () => Navigator.of(dialogContext).pop()
-                        : null,
-                    child: const Text('Close'),
-                  );
-                },
-              ),
-            ],
           );
         },
       ).whenComplete(() {
@@ -225,7 +253,9 @@ class VowifiPlugin extends ProfilePlugin {
     );
 
     try {
-      appendLog('Selected reader: ${reader.name}');
+      appendLog(
+        isZh ? '已选读卡器：${reader.name}' : 'Selected reader: ${reader.name}',
+      );
       await VowifiSmsService().connectCurrentCard(
         adapter: actionContext.adapter,
         reader: reader,
@@ -233,8 +263,8 @@ class VowifiPlugin extends ProfilePlugin {
         onLog: appendLog,
       );
       if (!dialogClosed) {
-        title.value = 'VoWiFi load complete';
-        appendLog('Session created successfully.');
+        title.value = isZh ? 'VoWiFi 载入完成' : 'VoWiFi load complete';
+        appendLog(isZh ? '会话已成功创建。' : 'Session created successfully.');
         done.value = true;
       }
       if (!context.mounted) {
@@ -242,21 +272,32 @@ class VowifiPlugin extends ProfilePlugin {
       }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Loaded current SIM from ${reader.name} into VoWiFi.'),
+          content: Text(
+            isZh
+                ? '已将 ${reader.name} 的当前 SIM 载入 VoWiFi。'
+                : 'Loaded current SIM from ${reader.name} into VoWiFi.',
+          ),
         ),
       );
     } catch (error) {
       if (!dialogClosed) {
-        title.value = 'VoWiFi load failed';
-        appendLog('ERROR: $error');
+        title.value = isZh ? 'VoWiFi 载入失败' : 'VoWiFi load failed';
+        appendLog('${isZh ? '错误' : 'ERROR'}: $error');
         done.value = true;
       }
       if (!context.mounted) {
         return;
       }
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('VoWiFi load failed: $error')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: PilotThemeTokens.of(context).danger,
+          content: Text(
+            isZh
+                ? 'VoWiFi 载入失败：$error'
+                : 'VoWiFi load failed: $error',
+          ),
+        ),
+      );
     }
   }
 }

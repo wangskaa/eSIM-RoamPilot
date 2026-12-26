@@ -1,15 +1,19 @@
 import 'package:flutter/material.dart';
-import '../models/profile_card_bottom_data.dart';
-import '../theme/app_theme.dart';
-import '../utils/size_formatter.dart';
-import '../settings/app_settings.dart';
 
+import '../models/profile_card_bottom_data.dart';
+import '../theme/pilot_theme_tokens.dart';
+import '../utils/size_formatter.dart';
+
+/// Carrier telemetry strip (phone number, line expiry, balance, and data quota
+/// progress bars) rendered inside `ProfileCard` using WCAG-clamped dynamic
+/// accents (`>= 4.8:1` contrast) and `11sp` tabular monospace numerals.
 class ProfileCardBottom extends StatelessWidget {
   final Color themeColor;
   final String? phoneNumber;
   final String? lineExpiry;
   final String? balance;
   final List<ProfilePackage> packages;
+  final bool inHeroCard;
 
   const ProfileCardBottom({
     super.key,
@@ -18,6 +22,7 @@ class ProfileCardBottom extends StatelessWidget {
     this.lineExpiry,
     this.balance,
     this.packages = const [],
+    this.inHeroCard = false,
   });
 
   @override
@@ -26,193 +31,170 @@ class ProfileCardBottom extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    final glass = AppSettings().enableGlassUi;
-
-    // Calculate darker shades for text
-    final hsv = HSVColor.fromColor(themeColor);
-    // Calculate colors based on theme brightness
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    final Color textColor;
-    final Color iconColor;
-    final Color subTextColor;
-
-    if (isDark) {
-      textColor = const Color(0xFFE2E8F0); // Slate 200
-      subTextColor = const Color(0xFF94A3B8); // Slate 400
-      // Make sure icon/accent color is bright enough for dark mode
-      iconColor = hsv.withValue(1.0).withSaturation(0.7).toColor();
-    } else {
-      textColor = hsv.withValue(hsv.value * 0.5).toColor(); // Darker for text
-      subTextColor = hsv.withValue(hsv.value * 0.6).toColor();
-      iconColor = hsv.withValue(hsv.value * 0.8).toColor();
-    }
+    final tokens = PilotThemeTokens.of(context);
+    final accent = tokens.clampReadableAccent(themeColor);
 
     return Container(
       decoration: BoxDecoration(
-        color: glass
-            ? themeColor.withValues(alpha: 0.03)
-            : themeColor.withValues(alpha: 0.05),
+        color: inHeroCard
+            ? tokens.surfaceElevated.withValues(alpha: tokens.isDark ? 0.42 : 0.65)
+            : tokens.surfaceSubtle,
         border: Border(
-          top: BorderSide(
-            color: glass
-                ? Colors.white.withValues(alpha: 0.15)
-                : themeColor.withValues(alpha: 0.1),
-            width: 1,
-          ),
+          top: BorderSide(color: tokens.borderSubtle, width: 1),
         ),
       ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 6.0),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Top Row: Phone Number + Expiry | Balance
-            if (phoneNumber != null || balance != null)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  if (phoneNumber != null)
-                    Flexible(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.phone_android_rounded,
-                            size: 11,
-                            color: isDark ? subTextColor : iconColor,
-                          ),
-                          const SizedBox(width: 4),
-                          Flexible(
-                            child: Text(
-                              phoneNumber!,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: textColor,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (lineExpiry != null) ...[
-                            const SizedBox(width: 8),
-                            Text(
-                              "Expires: ${_formatDate(lineExpiry!)}",
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: subTextColor,
-                                fontWeight: FontWeight.normal,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  if (balance != null)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 8.0),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 1,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (phoneNumber != null || balance != null)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                if (phoneNumber != null)
+                  Flexible(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.phone_android_rounded,
+                          size: 13,
+                          color: tokens.textSecondary,
                         ),
-                        decoration: BoxDecoration(
-                          color: themeColor.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          balance!,
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: textColor,
+                        const SizedBox(width: 5),
+                        Flexible(
+                          child: Text(
+                            phoneNumber!,
+                            style: tokens.tabularStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.textPrimary,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                      ),
-                    ),
-                ],
-              ),
-
-            // Packages
-            if (packages.isNotEmpty) ...[
-              if (phoneNumber != null || balance != null)
-                const SizedBox(height: 6),
-              ...packages.map(
-                (pkg) => Padding(
-                  padding: const EdgeInsets.only(bottom: 6.0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Package Name
-                      Text(
-                        pkg.name,
-                        style: AppTheme.badgeTextStyle(context, iconColor)
-                            .copyWith(
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold, // Title a bit bolder
-                            ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 1),
-
-                      // Expiry & Usage
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          // Expiry
-                          Expanded(
-                            child: pkg.expiry != null
-                                ? Text(
-                                    "Exp: ${_formatDate(pkg.expiry!)}",
-                                    style: AppTheme.badgeTextStyle(
-                                      context,
-                                      isDark
-                                          ? subTextColor
-                                          : iconColor.withValues(alpha: 0.8),
-                                    ).copyWith(fontSize: 9),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  )
-                                : const SizedBox.shrink(),
-                          ),
-
-                          // Usage
+                        if (lineExpiry != null) ...[
+                          const SizedBox(width: 8),
                           Text(
-                            "${SizeFormatter.format(pkg.remainingBytes.toInt())} / ${SizeFormatter.format(pkg.totalBytes.toInt())}",
-                            style: AppTheme.badgeTextStyle(context, iconColor)
-                                .copyWith(
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.bold,
-                                  letterSpacing: -0.2,
-                                ),
+                            '有效期 ${_formatDate(lineExpiry!)}',
+                            style: tokens.tabularStyle(
+                              fontSize: 11,
+                              color: tokens.textSecondary,
+                            ),
                           ),
                         ],
-                      ),
-                      const SizedBox(height: 3),
-                      LinearProgressIndicator(
-                        value: pkg.progress,
-                        backgroundColor: themeColor.withValues(alpha: 0.1),
-                        color: themeColor.withValues(alpha: 0.8),
-                        minHeight: 3,
-                        borderRadius: BorderRadius.circular(1.5),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ),
+                if (balance != null)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: accent.withValues(
+                          alpha: tokens.isDark ? 0.16 : 0.10,
+                        ),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: accent.withValues(
+                            alpha: tokens.isDark ? 0.34 : 0.24,
+                          ),
+                        ),
+                      ),
+                      child: Text(
+                        balance!,
+                        style: tokens.tabularStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: accent,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          if (packages.isNotEmpty) ...[
+            if (phoneNumber != null || balance != null)
+              const SizedBox(height: 7),
+            for (var i = 0; i < packages.length; i++) ...[
+              if (i > 0) const SizedBox(height: 6),
+              _buildPackageRow(tokens, accent, packages[i]),
             ],
           ],
-        ),
+        ],
       ),
+    );
+  }
+
+  Widget _buildPackageRow(
+    PilotThemeTokens tokens,
+    Color accent,
+    ProfilePackage pkg,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                pkg.name,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '${SizeFormatter.format(pkg.remainingBytes.toInt())} / ${SizeFormatter.format(pkg.totalBytes.toInt())}',
+              style: tokens.tabularStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: accent,
+              ),
+            ),
+          ],
+        ),
+        if (pkg.expiry != null) ...[
+          const SizedBox(height: 1.5),
+          Text(
+            '到期 ${_formatDate(pkg.expiry!)}',
+            style: tokens.tabularStyle(
+              fontSize: 11,
+              color: tokens.textSecondary,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+        const SizedBox(height: 4),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(999),
+          child: LinearProgressIndicator(
+            value: pkg.progress.clamp(0.0, 1.0),
+            backgroundColor: tokens.border.withValues(alpha: 0.55),
+            color: accent,
+            minHeight: 3.5,
+          ),
+        ),
+      ],
     );
   }
 
   String _formatDate(String dateStr) {
     try {
       final dt = DateTime.parse(dateStr);
-      return "${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}";
+      return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
     } catch (_) {
       return dateStr.split('T').first.split(' ').first;
     }

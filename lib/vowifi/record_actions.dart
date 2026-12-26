@@ -1,5 +1,8 @@
 import 'l10n.dart';
 import 'package:flutter/material.dart';
+import '../theme/pilot_theme_tokens.dart';
+import '../widgets/common/pilot_visuals.dart';
+import '../widgets/common/simple_dialog_container.dart';
 
 class RecordSelection extends ChangeNotifier {
   bool editing = false;
@@ -53,22 +56,55 @@ class RecordSelection extends ChangeNotifier {
       if (deleting) {
         final yes = await showDialog<bool>(
           context: context,
-          builder: (context) => AlertDialog(
-            title: Text(voWifiL10n(context).voWifiDeleteRecords),
-            content: Text(
-              voWifiL10n(context).voWifiDeleteRecordCount(snapshot.length),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: Text(voWifiL10n(context).voWifiCancel),
+          builder: (context) {
+            final tokens = PilotThemeTokens.of(context);
+            return SimpleDialogContainer(
+              title: voWifiL10n(context).voWifiDeleteRecords,
+              maxWidth: 400,
+              headerAction: PilotIconBox(
+                icon: Icons.delete_outline_rounded,
+                tone: tokens.danger,
+                size: 32,
+                iconSize: 17,
               ),
-              TextButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: Text(voWifiL10n(context).voWifiDelete),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      voWifiL10n(
+                        context,
+                      ).voWifiDeleteRecordCount(snapshot.length),
+                      style: TextStyle(
+                        color: tokens.textSecondary,
+                        height: 1.48,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(context, false),
+                          child: Text(voWifiL10n(context).voWifiCancel),
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton(
+                          onPressed: () => Navigator.pop(context, true),
+                          style: TextButton.styleFrom(
+                            foregroundColor: tokens.danger,
+                          ),
+                          child: Text(voWifiL10n(context).voWifiDelete),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ],
-          ),
+            );
+          },
         );
         if (yes != true) return;
       }
@@ -165,27 +201,34 @@ Widget recordSwipe(
   required Widget child,
 }) {
   if (ids.isEmpty) return child;
+  final tokens = PilotThemeTokens.of(context);
   return Dismissible(
     key: ValueKey('record-$identity'),
     direction: selection.busy || selection.editing
         ? DismissDirection.none
         : DismissDirection.horizontal,
     background: Container(
-      color: Colors.red,
+      color: tokens.danger,
       alignment: Alignment.centerLeft,
       padding: const EdgeInsets.all(20),
       child: Text(
         voWifiL10n(context).voWifiDelete,
-        style: TextStyle(color: Colors.white),
+        style: const TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.w700,
+        ),
       ),
     ),
     secondaryBackground: Container(
-      color: Colors.blue,
+      color: tokens.primarySolid,
       alignment: Alignment.centerRight,
       padding: const EdgeInsets.all(20),
       child: Text(
         voWifiL10n(context).voWifiRead,
-        style: TextStyle(color: Colors.white),
+        style: const TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.w700,
+        ),
       ),
     ),
     confirmDismiss: (direction) async {
@@ -202,12 +245,13 @@ Widget recordSwipe(
         if (selection.editing)
           Checkbox(
             value: selection.selected.containsAll(ids),
+            activeColor: tokens.primary,
             onChanged: selection.busy ? null : (_) => selection.toggle(ids),
           )
         else if (unread)
-          const Padding(
-            padding: EdgeInsets.only(right: 6),
-            child: Icon(Icons.circle, size: 8, color: Colors.blue),
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: Icon(Icons.circle, size: 8, color: tokens.primary),
           ),
         Expanded(
           child: selection.editing

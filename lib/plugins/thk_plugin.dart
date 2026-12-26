@@ -8,6 +8,7 @@ import '../services/database_service.dart';
 import 'package:logging/logging.dart';
 import 'package:dlibphonenumber/dlibphonenumber.dart';
 import '../models/profile_card_bottom_data.dart';
+import '../theme/pilot_theme_tokens.dart';
 
 class ThkPlugin extends ProfilePlugin {
   static final Logger _log = Logger('ThkPlugin');
@@ -156,8 +157,9 @@ class ThkPlugin extends ProfilePlugin {
       }
     }
 
+    final emeraldTone = PilotThemeTokens.resolve(isDark: false).success;
     return ProfileCardBottomData(
-      themeColor: Colors.green,
+      themeColor: emeraldTone,
       phoneNumber: formattedNumber,
       lineExpiry: lineExpiry,
       balance: null,

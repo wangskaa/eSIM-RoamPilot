@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -13,7 +14,8 @@ import '../services/storage_maintenance_service.dart';
 import '../settings/app_settings.dart';
 import '../theme/app_theme.dart';
 import '../utils/platform_adapter.dart';
-import '../widgets/glass/glass_surface.dart';
+import '../vowifi/session_owner.dart';
+import '../widgets/common/pilot_visuals.dart';
 import '../widgets/lazy_tab_body.dart';
 import 'buy_page.dart';
 import 'card_tools_hub_page.dart';
@@ -33,12 +35,16 @@ class _MainTabScreenState extends State<MainTabScreen>
   int _currentIndex = 0;
   bool _smsRelayAvailable = PlatformX.isAndroid;
   bool _permissionsRequested = false;
+  bool _lastVoWifiLive =
+      VoWifiSessionOwner.instance.activeService?.registered == true;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     AppSettings().addListener(_onSettingsChanged);
+    VoWifiSessionOwner.instance.addListener(_onVoWifiOwnerChanged);
+    RemoteGatewayService.instance.runningState.addListener(_onSettingsChanged);
     if (PlatformX.isAndroid) unawaited(_loadSmsRelayAvailability());
     unawaited(
       Future<void>.delayed(
@@ -52,6 +58,10 @@ class _MainTabScreenState extends State<MainTabScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     AppSettings().removeListener(_onSettingsChanged);
+    VoWifiSessionOwner.instance.removeListener(_onVoWifiOwnerChanged);
+    RemoteGatewayService.instance.runningState.removeListener(
+      _onSettingsChanged,
+    );
     super.dispose();
   }
 
@@ -69,6 +79,15 @@ class _MainTabScreenState extends State<MainTabScreen>
 
   void _onSettingsChanged() {
     if (mounted) setState(() {});
+  }
+
+  void _onVoWifiOwnerChanged() {
+    final nextLive =
+        VoWifiSessionOwner.instance.activeService?.registered == true;
+    if (nextLive != _lastVoWifiLive) {
+      _lastVoWifiLive = nextLive;
+      if (mounted) setState(() {});
+    }
   }
 
   Future<void> _requestAndroidPermissions() async {
@@ -106,11 +125,12 @@ class _MainTabScreenState extends State<MainTabScreen>
     final l10n = AppLocalizations.of(context)!;
     final settings = AppSettings();
     final tokens = PilotThemeTokens.of(context);
-    final glass = settings.enableGlassUi || tokens.isGlass;
+    final mq = MediaQuery.of(context);
 
     final pluginTabs = PluginManager().appTabs;
+    final voWifiLive =
+        VoWifiSessionOwner.instance.activeService?.registered == true;
 
-    // 4 Golden Primary Domains + any optional active plugin/variant tabs.
     final tabEntries = <_MainTabEntry>[
       _MainTabEntry(
         id: 'profiles',
@@ -133,8 +153,9 @@ class _MainTabScreenState extends State<MainTabScreen>
           id: 'comms-hub',
           label: '通信接码',
           semanticHint: 'Wi-Fi 通话、短信验证码与远控网关',
-          icon: Icons.perm_phone_msg_outlined,
+          icon: Icons.chat_bubble_outline_rounded,
           activeIcon: Icons.perm_phone_msg_rounded,
+          showLiveDot: voWifiLive || RemoteGatewayService.instance.isRunning,
           pageBuilder: (_) =>
               CommsHubPage(smsRelayAvailable: _smsRelayAvailable),
         ),
@@ -142,7 +163,7 @@ class _MainTabScreenState extends State<MainTabScreen>
         id: 'vault-diagnostics',
         label: '金库诊断',
         semanticHint: '保号账本、LPA 囤卡库与离线排障',
-        icon: Icons.verified_user_outlined,
+        icon: Icons.shield_outlined,
         activeIcon: Icons.verified_user_rounded,
         pageBuilder: (_) => const CardToolsHubPage(),
       ),
@@ -189,166 +210,168 @@ class _MainTabScreenState extends State<MainTabScreen>
     }, growable: false);
 
     final showNav = tabEntries.length > 1;
-    final isDesktop = MediaQuery.of(context).size.width >= 840;
+    final screenWidth = mq.size.width;
+    final isDesktop = screenWidth >= 840;
+    final isExpandedSidebar = screenWidth >= 1120;
+    final keyboardVisible = mq.viewInsets.bottom > 80;
 
-    Widget body = IndexedStack(index: _currentIndex, children: pages);
+    Widget workspace = IndexedStack(index: _currentIndex, children: pages);
 
-    // Desktop adaptive navigation bar: labels are always visible (no hover-only reliance).
+    // Wide Tablet / Desktop (>= 840dp): Dual-Stage Left Titanium Navigation Rail
+    // (86dp compact rail at 840..1119dp; 212dp full instrument sidebar at >=1120dp).
     if (isDesktop && showNav) {
-      final topBarContent = Container(
-        padding: const EdgeInsets.all(5),
-        decoration: BoxDecoration(
-          color: glass ? Colors.transparent : tokens.surfaceElevated,
-          borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: tokens.border),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: tokens.isDark ? 0.25 : 0.08),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
+      return Scaffold(
+        backgroundColor: tokens.background,
+        body: Row(
+          children: [
+            _buildDesktopTitaniumRail(
+              context,
+              tokens: tokens,
+              entries: tabEntries,
+              expanded: isExpandedSidebar,
+              voWifiLive: voWifiLive,
+            ),
+            Expanded(
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1320),
+                  child: workspace,
+                ),
+              ),
             ),
           ],
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: List.generate(tabEntries.length, (index) {
-            final isActive = _currentIndex == index;
-            final entry = tabEntries[index];
-            final icon = isActive ? entry.activeIcon : entry.icon;
+      );
+    }
 
-            return Semantics(
-              button: true,
-              selected: isActive,
-              label: entry.label,
-              child: Material(
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: () {
-                    setState(() => _currentIndex = index);
-                    HapticFeedback.selectionClick();
-                  },
-                  borderRadius: BorderRadius.circular(20),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    constraints: const BoxConstraints(minHeight: 40),
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 8,
-                      horizontal: 14,
-                    ),
-                    decoration: BoxDecoration(
-                      color: isActive ? tokens.primary : Colors.transparent,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          icon,
-                          size: 18,
-                          color: isActive
-                              ? tokens.onPrimary
-                              : tokens.textSecondary,
-                        ),
-                        const SizedBox(width: 7),
-                        Text(
-                          entry.label,
-                          style: TextStyle(
-                            color: isActive
-                                ? tokens.onPrimary
-                                : tokens.textSecondary,
-                            fontWeight:
-                                isActive ? FontWeight.w700 : FontWeight.w600,
-                            fontSize: 13,
-                          ),
-                        ),
+    // Mobile & Foldable (< 840dp): Detached Floating Island Dock with automatic
+    // soft-keyboard avoidance and subtle bottom vignette scrim.
+    final showFloatingDock = showNav && !keyboardVisible;
+    Widget? floatingDock;
+    if (showFloatingDock) {
+      floatingDock = _buildFloatingIslandDock(
+        context,
+        tokens: tokens,
+        entries: tabEntries,
+        mq: mq,
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: tokens.background,
+      extendBody: showFloatingDock,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          workspace,
+          if (showFloatingDock)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 36 + mq.padding.bottom,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        tokens.background.withValues(alpha: 0.0),
+                        tokens.background.withValues(alpha: 0.86),
                       ],
                     ),
                   ),
                 ),
               ),
-            );
-          }),
-        ),
-      );
-
-      final topBar = glass
-          ? GlassSurface(radius: 24, child: topBarContent)
-          : topBarContent;
-
-      body = Column(
-        children: [
-          SafeArea(
-            bottom: false,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 8, bottom: 4),
-              child: Center(child: topBar),
             ),
-          ),
-          Expanded(child: body),
         ],
-      );
-    }
-
-    Widget? bottomNav;
-    if (showNav && !isDesktop) {
-      final bottomBarContent = Container(
-        decoration: BoxDecoration(
-          color: glass ? Colors.transparent : tokens.surface,
-          border: Border(
-            top: BorderSide(color: tokens.border, width: 1),
-          ),
-        ),
-        child: SafeArea(
-          top: false,
-          child: SizedBox(
-            height: 60,
-            child: Row(
-              children: List.generate(
-                tabEntries.length,
-                (index) => _buildMobileTabItem(
-                  context,
-                  tokens: tokens,
-                  index: index,
-                  isActive: _currentIndex == index,
-                  entry: tabEntries[index],
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-
-      bottomNav = glass
-          ? GlassSurface(borderRadius: BorderRadius.zero, child: bottomBarContent)
-          : bottomBarContent;
-    }
-
-    final scaffold = Scaffold(
-      backgroundColor: glass ? Colors.transparent : tokens.background,
-      body: body,
-      bottomNavigationBar: bottomNav,
+      ),
+      bottomNavigationBar: floatingDock,
     );
-
-    if (glass) {
-      return Stack(
-        children: [
-          const Positioned.fill(child: GlassBackdrop()),
-          scaffold,
-        ],
-      );
-    }
-
-    return scaffold;
   }
 
-  Widget _buildMobileTabItem(
+  Widget _buildFloatingIslandDock(
+    BuildContext context, {
+    required PilotThemeTokens tokens,
+    required List<_MainTabEntry> entries,
+    required MediaQueryData mq,
+  }) {
+    final isUltraCompact = mq.size.width < 340;
+    final reduceMotion =
+        mq.disableAnimations || mq.accessibleNavigation || mq.highContrast;
+    final bottomInset = mq.padding.bottom;
+    final dockHeight = isUltraCompact ? 56.0 : 62.0;
+
+    final Widget dockInner = Container(
+      height: dockHeight,
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 5),
+      decoration: BoxDecoration(
+        color: reduceMotion ? tokens.surface : tokens.floatingDockBg,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: tokens.border, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: tokens.isDark ? 0.42 : 0.10),
+            blurRadius: 24,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Row(
+        children: List.generate(
+          entries.length,
+          (index) => _buildFloatingTabItem(
+            context,
+            tokens: tokens,
+            index: index,
+            isActive: _currentIndex == index,
+            entry: entries[index],
+            isUltraCompact: isUltraCompact,
+            reduceMotion: reduceMotion,
+          ),
+        ),
+      ),
+    );
+
+    final Widget clippedDock = reduceMotion
+        ? dockInner
+        : ClipRRect(
+            borderRadius: BorderRadius.circular(24),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+              child: dockInner,
+            ),
+          );
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        isUltraCompact ? 10 : 16,
+        0,
+        isUltraCompact ? 10 : 16,
+        (bottomInset > 0 ? bottomInset + 4 : 10),
+      ),
+      child: Center(
+        heightFactor: 1.0,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: clippedDock,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFloatingTabItem(
     BuildContext context, {
     required PilotThemeTokens tokens,
     required int index,
     required bool isActive,
     required _MainTabEntry entry,
+    required bool isUltraCompact,
+    required bool reduceMotion,
   }) {
-    final color = isActive ? tokens.primary : tokens.textSecondary;
+    final fg = isActive ? tokens.primary : tokens.textSecondary;
 
     return Expanded(
       child: Semantics(
@@ -359,45 +382,93 @@ class _MainTabScreenState extends State<MainTabScreen>
         child: Material(
           color: Colors.transparent,
           child: InkWell(
+            borderRadius: BorderRadius.circular(18),
             onTap: () {
               if (_currentIndex != index) {
                 setState(() => _currentIndex = index);
                 HapticFeedback.selectionClick();
               }
             },
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 56, minWidth: 48),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+            child: AnimatedContainer(
+              duration: Duration(milliseconds: reduceMotion ? 0 : 180),
+              curve: Curves.easeOutCubic,
+              constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+              decoration: BoxDecoration(
+                color: isActive
+                    ? tokens.primary.withValues(
+                        alpha: tokens.isDark ? 0.16 : 0.10,
+                      )
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: isActive
+                      ? tokens.primary.withValues(
+                          alpha: tokens.isDark ? 0.38 : 0.26,
+                        )
+                      : Colors.transparent,
+                ),
+              ),
+              child: Stack(
+                alignment: Alignment.center,
                 children: [
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 3,
+                  if (isActive)
+                    Positioned(
+                      top: 3,
+                      child: Container(
+                        width: 14,
+                        height: 2.5,
+                        decoration: BoxDecoration(
+                          color: tokens.primary,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
                     ),
-                    decoration: BoxDecoration(
-                      color: isActive
-                          ? tokens.primary.withValues(alpha: 0.14)
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Icon(
-                      isActive ? entry.activeIcon : entry.icon,
-                      color: color,
-                      size: 21,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    entry.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: color,
-                      fontSize: 11.5,
-                      fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
-                    ),
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const SizedBox(height: 2),
+                      Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Icon(
+                            isActive ? entry.activeIcon : entry.icon,
+                            color: fg,
+                            size: isUltraCompact ? 19 : 20,
+                          ),
+                          if (entry.showLiveDot)
+                            Positioned(
+                              top: -1,
+                              right: -3,
+                              child: Container(
+                                width: 6.5,
+                                height: 6.5,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: tokens.success,
+                                  border: Border.all(
+                                    color: tokens.surface,
+                                    width: 1,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        entry.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: fg,
+                          fontSize: isUltraCompact ? 10.5 : 11,
+                          fontWeight: isActive
+                              ? FontWeight.w700
+                              : FontWeight.w600,
+                          letterSpacing: -0.1,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -408,18 +479,294 @@ class _MainTabScreenState extends State<MainTabScreen>
     );
   }
 
+  Widget _buildDesktopTitaniumRail(
+    BuildContext context, {
+    required PilotThemeTokens tokens,
+    required List<_MainTabEntry> entries,
+    required bool expanded,
+    required bool voWifiLive,
+  }) {
+    final railWidth = expanded ? 212.0 : 88.0;
+    final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+
+    return Container(
+      width: railWidth,
+      decoration: BoxDecoration(
+        color: tokens.cockpitSurface,
+        border: Border(right: BorderSide(color: tokens.border)),
+      ),
+      child: SafeArea(
+        right: false,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: expanded ? 12 : 8,
+            vertical: 14,
+          ),
+          child: Column(
+            crossAxisAlignment: expanded
+                ? CrossAxisAlignment.stretch
+                : CrossAxisAlignment.center,
+            children: [
+              // Brand header
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  expanded ? 6 : 0,
+                  2,
+                  expanded ? 6 : 0,
+                  14,
+                ),
+                child: expanded
+                    ? Row(
+                        children: [
+                          const SimPilotBrandMark(size: 30),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  AppSettings().appName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.3,
+                                    color: tokens.textPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  'TITANIUM COCKPIT',
+                                  maxLines: 1,
+                                  style: tokens.tabularStyle(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: tokens.primary,
+                                    letterSpacing: 0.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      )
+                    : const SimPilotBrandMark(size: 32),
+              ),
+              Divider(height: 1, color: tokens.border),
+              const SizedBox(height: 12),
+
+              // Nav items
+              Expanded(
+                child: ListView.separated(
+                  itemCount: entries.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 6),
+                  itemBuilder: (context, index) {
+                    final isActive = _currentIndex == index;
+                    final entry = entries[index];
+                    final fg = isActive ? tokens.primary : tokens.textSecondary;
+
+                    return Semantics(
+                      button: true,
+                      selected: isActive,
+                      label: entry.label,
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () {
+                            if (_currentIndex != index) {
+                              setState(() => _currentIndex = index);
+                              HapticFeedback.selectionClick();
+                            }
+                          },
+                          child: AnimatedContainer(
+                            duration: Duration(
+                              milliseconds: reduceMotion ? 0 : 170,
+                            ),
+                            constraints: BoxConstraints(
+                              minHeight: expanded ? 44 : 56,
+                            ),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: expanded ? 12 : 6,
+                              vertical: expanded ? 10 : 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isActive
+                                  ? tokens.surface
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: isActive
+                                    ? tokens.primary.withValues(alpha: 0.40)
+                                    : Colors.transparent,
+                              ),
+                            ),
+                            child: Stack(
+                              alignment: expanded
+                                  ? Alignment.centerLeft
+                                  : Alignment.center,
+                              children: [
+                                if (isActive)
+                                  Positioned(
+                                    left: expanded ? -12 : -6,
+                                    child: Container(
+                                      width: 3.5,
+                                      height: 20,
+                                      decoration: BoxDecoration(
+                                        color: tokens.primary,
+                                        borderRadius:
+                                            const BorderRadius.horizontal(
+                                              right: Radius.circular(4),
+                                            ),
+                                      ),
+                                    ),
+                                  ),
+                                if (expanded)
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        isActive
+                                            ? entry.activeIcon
+                                            : entry.icon,
+                                        size: 19,
+                                        color: fg,
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          entry.label,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: isActive
+                                                ? FontWeight.w700
+                                                : FontWeight.w600,
+                                            color: fg,
+                                          ),
+                                        ),
+                                      ),
+                                      if (entry.showLiveDot)
+                                        Container(
+                                          width: 7,
+                                          height: 7,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: tokens.success,
+                                          ),
+                                        ),
+                                    ],
+                                  )
+                                else
+                                  Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        isActive
+                                            ? entry.activeIcon
+                                            : entry.icon,
+                                        size: 20,
+                                        color: fg,
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        entry.label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: isActive
+                                              ? FontWeight.w700
+                                              : FontWeight.w600,
+                                          color: fg,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+
+              if (expanded)
+                Container(
+                  padding: const EdgeInsets.all(11),
+                  decoration: BoxDecoration(
+                    color: tokens.surface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: tokens.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 6.5,
+                            height: 6.5,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: tokens.success,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              voWifiLive
+                                  ? 'IMS 隧道已就绪'
+                                  : (RemoteGatewayService.instance.isRunning
+                                        ? '远控接码座舱在线'
+                                        : '座舱待机正常'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: tokens.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'OMAPI 0 闲置通道占用',
+                        style: tokens.tabularStyle(
+                          fontSize: 10.5,
+                          color: tokens.textTertiary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   IconData _resolveIcon(String name, bool active) {
     switch (name) {
       case 'web':
-        return active ? Icons.explore : Icons.explore_outlined;
+        return active ? Icons.explore_rounded : Icons.explore_outlined;
       case 'shopping_cart':
-        return active ? Icons.shopping_cart : Icons.shopping_cart_outlined;
+        return active
+            ? Icons.shopping_cart_rounded
+            : Icons.shopping_cart_outlined;
       case 'language':
-        return active ? Icons.language : Icons.language_outlined;
+        return active ? Icons.language_rounded : Icons.language_outlined;
       case 'sim_card':
-        return active ? Icons.sim_card : Icons.sim_card_outlined;
+        return active ? Icons.sim_card_rounded : Icons.sim_card_outlined;
       case 'devices_other':
-        return active ? Icons.devices_other : Icons.devices_other_outlined;
+        return active
+            ? Icons.devices_other_rounded
+            : Icons.devices_other_outlined;
       default:
         return active ? Icons.circle : Icons.circle_outlined;
     }
@@ -434,6 +781,7 @@ class _MainTabEntry {
     required this.activeIcon,
     required this.pageBuilder,
     this.semanticHint,
+    this.showLiveDot = false,
   });
 
   final String id;
@@ -442,4 +790,5 @@ class _MainTabEntry {
   final IconData icon;
   final IconData activeIcon;
   final WidgetBuilder pageBuilder;
+  final bool showLiveDot;
 }

@@ -151,20 +151,23 @@ class LocalNotificationService {
       AppLocalizations.supportedLocales,
     );
     final l10n = await AppLocalizations.delegate.load(locale);
+    final isZh = locale.languageCode.startsWith('zh');
     await _notificationsPlugin.show(
       // Existing reminder IDs are below 100,000.
       id: 0x40000000 | (messageId & 0x3fffffff),
       title: l10n.voWifiNewWiFiSMS,
       body: l10n.voWifiOpenToReadYourMessage,
-      notificationDetails: const fln.NotificationDetails(
+      notificationDetails: fln.NotificationDetails(
         android: fln.AndroidNotificationDetails(
           'vowifi_sms_channel',
-          'VoWiFi Messages',
-          channelDescription: 'Incoming Wi-Fi Calling SMS alerts',
+          isZh ? 'VoWiFi 短信通知' : 'VoWiFi Messages',
+          channelDescription: isZh
+              ? '收到 Wi-Fi 通话短信时的提醒通知'
+              : 'Incoming Wi-Fi Calling SMS alerts',
           importance: fln.Importance.high,
           priority: fln.Priority.high,
         ),
-        iOS: fln.DarwinNotificationDetails(
+        iOS: const fln.DarwinNotificationDetails(
           presentAlert: true,
           presentBanner: true,
           presentList: true,

@@ -4,7 +4,11 @@ import 'package:flutter/services.dart';
 import '../data/carrier_directory.dart';
 import '../services/card_vault_service.dart';
 import '../services/profile_size_prediction_service.dart';
+import '../theme/pilot_theme_tokens.dart';
 import '../utils/size_formatter.dart';
+import '../widgets/common/loading_spinner.dart';
+import '../widgets/common/pilot_visuals.dart';
+import '../widgets/styled_header_scaffold.dart';
 
 /// Offline toolbox uniting:
 /// 1. MCC-MNC / APN / 3GPP ePDG FQDN reference & calculator
@@ -28,13 +32,8 @@ class OfflineToolboxPage extends StatefulWidget {
   State<OfflineToolboxPage> createState() => _OfflineToolboxPageState();
 }
 
-class _OfflineToolboxPageState extends State<OfflineToolboxPage>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(
-    length: 3,
-    vsync: this,
-    initialIndex: widget.initialTab.clamp(0, 2),
-  );
+class _OfflineToolboxPageState extends State<OfflineToolboxPage> {
+  late int _tabIndex = widget.initialTab.clamp(0, 2);
   final ProfileSizePredictionService _sizeService =
       ProfileSizePredictionService();
   final _carrierSearch = TextEditingController();
@@ -62,7 +61,6 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage>
 
   @override
   void dispose() {
-    _tabs.dispose();
     _carrierSearch.dispose();
     _mccInput.dispose();
     _mncInput.dispose();
@@ -151,46 +149,69 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage>
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      showDragHandle: true,
+      backgroundColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setModal) {
-          final theme = Theme.of(context);
+          final tokens = PilotThemeTokens.of(context);
           final snippet = renderSnippet(platform, policyCtrl.text);
           return SafeArea(
-            child: Padding(
-              padding: EdgeInsets.only(
-                left: 16,
-                right: 16,
-                bottom: MediaQuery.of(context).viewInsets.bottom + 16,
+            top: false,
+            child: Container(
+              margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                12,
+                16,
+                MediaQuery.of(context).viewInsets.bottom + 16,
+              ),
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: tokens.border),
               ),
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    Center(
+                      child: Container(
+                        width: 38,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: tokens.border,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     Text(
                       'Wi-Fi 通话分流规则生成器 · $carrierTitle',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        color: tokens.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 6),
                     Text(
                       '提示：也可直接在当前卡「配置」中绑定本地 SOCKS5 端口而无需改全局规则；若使用 TUN 全局代理，请务必把 3gppnetwork.org 排除出 Fake-IP。',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.4,
+                        color: tokens.textSecondary,
                       ),
                     ),
                     const SizedBox(height: 12),
-                    TextField(
-                      controller: policyCtrl,
-                      decoration: const InputDecoration(
-                        labelText: '目标策略 / 节点组名（留空使用 DIRECT 直连）',
-                        hintText: '例如 DIRECT、Proxy、英国节点',
-                        isDense: true,
-                        border: OutlineInputBorder(),
+                    PilotLabeledField(
+                      label: '目标策略 / 节点组名（留空默认 DIRECT 直连）',
+                      child: TextField(
+                        controller: policyCtrl,
+                        decoration: const InputDecoration(
+                          hintText: '例如 DIRECT、Proxy、英国节点',
+                        ),
+                        onChanged: (_) => setModal(() {}),
                       ),
-                      onChanged: (_) => setModal(() {}),
                     ),
                     const SizedBox(height: 10),
                     Wrap(
@@ -215,28 +236,32 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage>
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: theme.colorScheme.surfaceContainerHighest
-                            .withValues(alpha: 0.6),
-                        borderRadius: BorderRadius.circular(10),
+                        color: tokens.cockpitSurface,
+                        borderRadius: BorderRadius.circular(tokens.smallRadius),
+                        border: Border.all(color: tokens.border),
                       ),
                       child: SelectableText(
                         snippet,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontFamily: 'monospace',
-                          height: 1.4,
+                        style: tokens.tabularStyle(
+                          fontSize: 11.5,
+                          height: 1.42,
+                          color: tokens.textPrimary,
                         ),
                       ),
                     ),
                     const SizedBox(height: 12),
-                    FilledButton.icon(
-                      icon: const Icon(Icons.copy_rounded, size: 18),
-                      label: const Text('复制规则片段'),
-                      onPressed: () async {
-                        await Clipboard.setData(ClipboardData(text: snippet));
-                        if (!ctx.mounted) return;
-                        Navigator.of(ctx).pop();
-                        _copy(snippet, '分流规则片段');
-                      },
+                    SizedBox(
+                      height: 46,
+                      child: FilledButton.icon(
+                        icon: const Icon(Icons.copy_rounded, size: 18),
+                        label: const Text('复制规则片段'),
+                        onPressed: () async {
+                          await Clipboard.setData(ClipboardData(text: snippet));
+                          if (!ctx.mounted) return;
+                          Navigator.of(ctx).pop();
+                          _copy(snippet, '分流规则片段');
+                        },
+                      ),
                     ),
                   ],
                 ),
@@ -251,27 +276,46 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('离线运营商与容量工具箱'),
-        bottom: TabBar(
-          controller: _tabs,
-          tabs: const [
-            Tab(icon: Icon(Icons.cell_tower_rounded), text: 'MCC / APN'),
-            Tab(icon: Icon(Icons.memory_rounded), text: 'eSIM 容量库'),
-            Tab(icon: Icon(Icons.qr_code_2_rounded), text: 'LPA 解析'),
-          ],
-        ),
-      ),
-      body: TabBarView(
-        controller: _tabs,
-        children: [_buildCarrierTab(), _buildSizeCatalogTab(), _buildLpaTab()],
+    return StyledHeaderScaffold(
+      title: '离线运营商与容量工具箱',
+      subtitle: 'MCC/APN/ePDG 速算 · 容量样本 · LPA 解析',
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: PilotSegmentedBar(
+              selectedIndex: _tabIndex,
+              onChanged: (idx) => setState(() => _tabIndex = idx),
+              items: const [
+                PilotSegmentItem(
+                  label: 'MCC/APN',
+                  icon: Icons.cell_tower_rounded,
+                ),
+                PilotSegmentItem(
+                  label: '容量样本',
+                  icon: Icons.memory_rounded,
+                ),
+                PilotSegmentItem(
+                  label: 'LPA 解析',
+                  icon: Icons.qr_code_2_rounded,
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: switch (_tabIndex) {
+              0 => _buildCarrierTab(),
+              1 => _buildSizeCatalogTab(),
+              _ => _buildLpaTab(),
+            },
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildCarrierTab() {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final results = CarrierDirectory.search(_carrierSearch.text);
     final customEpdg = CarrierDirectory.buildEpdgFqdn(
       _mccInput.text,
@@ -279,78 +323,111 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage>
     );
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        10,
+        16,
+        28 + MediaQuery.paddingOf(context).bottom,
+      ),
       children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '3GPP 标准 ePDG 域名速算',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(tokens.cardRadius),
+            border: Border.all(color: tokens.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '3GPP 标准 ePDG 域名速算',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
                 ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: PilotLabeledField(
+                      label: 'MCC (3 位国家码)',
                       child: TextField(
                         controller: _mccInput,
                         keyboardType: TextInputType.number,
                         maxLength: 3,
+                        style: tokens.tabularStyle(fontSize: 13.5),
                         decoration: const InputDecoration(
-                          labelText: 'MCC (3位)',
                           hintText: '如 234',
                           counterText: '',
-                          isDense: true,
-                          border: OutlineInputBorder(),
                         ),
                         onChanged: (_) => setState(() {}),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: PilotLabeledField(
+                      label: 'MNC (2-3 位网络码)',
                       child: TextField(
                         controller: _mncInput,
                         keyboardType: TextInputType.number,
                         maxLength: 3,
+                        style: tokens.tabularStyle(fontSize: 13.5),
                         decoration: const InputDecoration(
-                          labelText: 'MNC (2-3位)',
                           hintText: '如 15',
                           counterText: '',
-                          isDense: true,
-                          border: OutlineInputBorder(),
                         ),
                         onChanged: (_) => setState(() {}),
                       ),
                     ),
-                  ],
-                ),
-                if (customEpdg != null) ...[
-                  const SizedBox(height: 8),
-                  Row(
+                  ),
+                ],
+              ),
+              if (customEpdg != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tokens.cockpitSurface,
+                    borderRadius: BorderRadius.circular(tokens.smallRadius),
+                    border: Border.all(color: tokens.border),
+                  ),
+                  child: Row(
                     children: [
                       Expanded(
                         child: SelectableText(
                           customEpdg,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontFamily: 'monospace',
-                            color: theme.colorScheme.primary,
-                            fontWeight: FontWeight.w600,
+                          style: tokens.tabularStyle(
+                            fontSize: 12,
+                            color: tokens.primary,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
                       IconButton(
                         tooltip: '复制 ePDG',
-                        icon: const Icon(Icons.copy_rounded, size: 18),
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          Icons.copy_rounded,
+                          size: 17,
+                          color: tokens.textSecondary,
+                        ),
                         onPressed: () => _copy(customEpdg, 'ePDG'),
                       ),
                       IconButton(
                         tooltip: '生成代理分流规则',
-                        icon: const Icon(Icons.alt_route_rounded, size: 18),
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          Icons.alt_route_rounded,
+                          size: 17,
+                          color: tokens.primary,
+                        ),
                         onPressed: () => _showProxyRuleGeneratorSheet(
                           carrierTitle:
                               'PLMN ${_mccInput.text.trim()}/${_mncInput.text.trim()}',
@@ -361,140 +438,157 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage>
                       ),
                     ],
                   ),
-                ],
+                ),
               ],
-            ),
+            ],
           ),
         ),
         const SizedBox(height: 12),
-        TextField(
-          controller: _carrierSearch,
-          decoration: InputDecoration(
-            prefixIcon: const Icon(Icons.search),
-            hintText: '搜索运营商、品牌、PLMN 或 APN',
-            isDense: true,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        SizedBox(
+          height: 40,
+          child: TextField(
+            controller: _carrierSearch,
+            decoration: InputDecoration(
+              prefixIcon: Icon(
+                Icons.search_rounded,
+                size: 18,
+                color: tokens.textSecondary,
+              ),
+              hintText: '搜索运营商、品牌、PLMN 或 APN…',
+              contentPadding: EdgeInsets.zero,
+            ),
+            onChanged: (_) => setState(() {}),
           ),
-          onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: 10),
         for (final c in results)
-          Card(
+          Container(
             margin: const EdgeInsets.only(bottom: 10),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${c.carrierName} (${c.countryCode})',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: tokens.surface,
+              borderRadius: BorderRadius.circular(tokens.cardRadius),
+              border: Border.all(color: tokens.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    IsoCountryBadge(isoCode: c.countryCode, compact: true),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        c.carrierName,
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.textPrimary,
                         ),
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.primaryContainer,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          'PLMN ${c.mcc}/${c.mnc}',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            fontFamily: 'monospace',
-                          ),
-                        ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
                       ),
-                    ],
-                  ),
-                  if (c.brands.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      '常见品牌：${c.brands.join(' / ')}',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                      decoration: tokens.neutralPillDecoration(radius: 6),
+                      child: Text(
+                        'PLMN ${c.mcc}/${c.mnc}',
+                        style: tokens.tabularStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.textSecondary,
+                        ),
                       ),
                     ),
                   ],
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      ActionChip(
-                        avatar: const Icon(Icons.copy_rounded, size: 14),
-                        label: Text('APN: ${c.apn}'),
-                        onPressed: () => _copy(c.apn, 'APN'),
-                      ),
-                      ActionChip(
-                        avatar: const Icon(Icons.alt_route_rounded, size: 14),
-                        label: const Text('生成分流规则'),
-                        onPressed: () => _showProxyRuleGeneratorSheet(
-                          carrierTitle: '${c.carrierName} (${c.countryCode})',
-                          mcc: c.mcc,
-                          mnc: c.mnc,
-                          epdgFqdn: c.epdgFqdn,
-                        ),
-                      ),
-                    ],
+                ),
+                if (c.brands.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    '常见品牌：${c.brands.join(' / ')}',
+                    style: TextStyle(fontSize: 12, color: tokens.textSecondary),
                   ),
-                  const SizedBox(height: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.surfaceContainerHighest
-                          .withValues(alpha: 0.55),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.dns_outlined, size: 15),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: SelectableText(
-                            c.epdgFqdn,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontFamily: 'monospace',
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: '复制 ePDG',
-                          visualDensity: VisualDensity.compact,
-                          icon: const Icon(Icons.copy_rounded, size: 16),
-                          onPressed: () => _copy(c.epdgFqdn, 'ePDG'),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (c.vowifiNotes != null) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      'VoWiFi：${c.vowifiNotes}',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
-                  if (c.keepaliveHint != null) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      '保号参考：${c.keepaliveHint}',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
                 ],
-              ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    ActionChip(
+                      avatar: const Icon(Icons.copy_rounded, size: 14),
+                      label: Text('APN: ${c.apn}'),
+                      onPressed: () => _copy(c.apn, 'APN'),
+                    ),
+                    ActionChip(
+                      avatar: const Icon(Icons.alt_route_rounded, size: 14),
+                      label: const Text('生成分流规则'),
+                      onPressed: () => _showProxyRuleGeneratorSheet(
+                        carrierTitle: '${c.carrierName} (${c.countryCode})',
+                        mcc: c.mcc,
+                        mnc: c.mnc,
+                        epdgFqdn: c.epdgFqdn,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tokens.cockpitSurface,
+                    borderRadius: BorderRadius.circular(tokens.smallRadius),
+                    border: Border.all(color: tokens.borderSubtle),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.dns_outlined,
+                        size: 15,
+                        color: tokens.textSecondary,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: SelectableText(
+                          c.epdgFqdn,
+                          style: tokens.tabularStyle(
+                            fontSize: 11.5,
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '复制 ePDG',
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          Icons.copy_rounded,
+                          size: 16,
+                          color: tokens.textSecondary,
+                        ),
+                        onPressed: () => _copy(c.epdgFqdn, 'ePDG'),
+                      ),
+                    ],
+                  ),
+                ),
+                if (c.vowifiNotes != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'VoWiFi：${c.vowifiNotes}',
+                    style: TextStyle(fontSize: 12, color: tokens.textPrimary),
+                  ),
+                ],
+                if (c.keepaliveHint != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    '保号参考：${c.keepaliveHint}',
+                    style: TextStyle(fontSize: 12, color: tokens.textSecondary),
+                  ),
+                ],
+              ],
             ),
           ),
       ],
@@ -502,9 +596,9 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage>
   }
 
   Widget _buildSizeCatalogTab() {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     if (_loadingCatalog) {
-      return const Center(child: CircularProgressIndicator());
+      return Center(child: LoadingSpinner(color: tokens.primary));
     }
     final freeBytes = _effectiveFreeBytes;
     final rows = _sizeService.searchReferenceSizes(
@@ -516,49 +610,57 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage>
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
                 '本地离线收录 ${_sizeService.referenceEntryCount} 条运营商 Profile 占用样本'
                 '${widget.currentEid != null ? '（已按当前芯片 EUM 前缀匹配）' : ''}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+                style: TextStyle(fontSize: 12, color: tokens.textSecondary),
               ),
               const SizedBox(height: 8),
               Row(
                 children: [
                   Expanded(
-                    flex: 5,
-                    child: TextField(
-                      controller: _sizeSearch,
-                      decoration: InputDecoration(
-                        prefixIcon: const Icon(Icons.search),
-                        hintText: '搜索运营商 / SM-DP+',
-                        isDense: true,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                    flex: 62,
+                    child: SizedBox(
+                      height: 42,
+                      child: TextField(
+                        controller: _sizeSearch,
+                        decoration: InputDecoration(
+                          prefixIcon: Icon(
+                            Icons.search_rounded,
+                            size: 18,
+                            color: tokens.textSecondary,
+                          ),
+                          hintText: '搜索运营商 / SM-DP+',
+                          contentPadding: EdgeInsets.zero,
                         ),
+                        onChanged: (_) => setState(() {}),
                       ),
-                      onChanged: (_) => setState(() {}),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    flex: 3,
-                    child: TextField(
-                      controller: _freeKbInput,
-                      keyboardType: TextInputType.number,
-                      decoration: InputDecoration(
-                        labelText: '剩余(KB)',
-                        isDense: true,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                    flex: 38,
+                    child: SizedBox(
+                      height: 42,
+                      child: TextField(
+                        controller: _freeKbInput,
+                        keyboardType: TextInputType.number,
+                        style: tokens.tabularStyle(fontSize: 13),
+                        decoration: const InputDecoration(
+                          hintText: '剩余 KB',
+                          prefixText: '余 ',
+                          suffixText: ' KB',
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 10,
+                          ),
                         ),
+                        onChanged: (_) => setState(() {}),
                       ),
-                      onChanged: (_) => setState(() {}),
                     ),
                   ),
                 ],
@@ -568,11 +670,22 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage>
         ),
         Expanded(
           child: rows.isEmpty
-              ? const Center(child: Text('未找到匹配的容量样本'))
+              ? Center(
+                  child: Text(
+                    '未找到匹配的容量样本',
+                    style: TextStyle(color: tokens.textSecondary),
+                  ),
+                )
               : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    4,
+                    16,
+                    28 + MediaQuery.paddingOf(context).bottom,
+                  ),
                   itemCount: rows.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  separatorBuilder: (_, _) =>
+                      Divider(height: 1, color: tokens.borderSubtle),
                   itemBuilder: (_, idx) {
                     final r = rows[idx];
                     final spn = (r['serviceProviderName'] as String?) ?? '';
@@ -582,8 +695,12 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage>
                     final exact = r['exactEumMatch'] == true;
                     final fits =
                         freeBytes != null && size != null
-                            ? size <= freeBytes
-                            : null;
+                        ? size <= freeBytes
+                        : null;
+                    final sizeColor = fits == false
+                        ? tokens.danger
+                        : (fits == true ? tokens.success : tokens.textPrimary);
+
                     return Padding(
                       padding: const EdgeInsets.symmetric(vertical: 10),
                       child: Row(
@@ -595,25 +712,27 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage>
                               children: [
                                 Text(
                                   spn.isNotEmpty ? spn : rsp,
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w600,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: tokens.textPrimary,
                                   ),
                                 ),
-                                const SizedBox(height: 3),
+                                const SizedBox(height: 2.5),
                                 Text(
                                   'SM-DP+: $rsp',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    fontFamily: 'monospace',
-                                    color: theme.colorScheme.onSurfaceVariant,
+                                  style: tokens.tabularStyle(
+                                    fontSize: 11.5,
+                                    color: tokens.textSecondary,
                                   ),
                                 ),
                                 if (plmn.isNotEmpty) ...[
                                   const SizedBox(height: 2),
                                   Text(
                                     'PLMN: $plmn',
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      fontFamily: 'monospace',
-                                      color: theme.colorScheme.outline,
+                                    style: tokens.tabularStyle(
+                                      fontSize: 11,
+                                      color: tokens.textTertiary,
                                     ),
                                   ),
                                 ],
@@ -628,11 +747,10 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage>
                                 size != null
                                     ? SizeFormatter.format(size)
                                     : '未知',
-                                style: TextStyle(
+                                style: tokens.tabularStyle(
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w700,
-                                  color: fits == false
-                                      ? theme.colorScheme.error
-                                      : (fits == true ? Colors.green : null),
+                                  color: sizeColor,
                                 ),
                               ),
                               const SizedBox(height: 2),
@@ -640,7 +758,12 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage>
                                 fits == false
                                     ? '空间不足'
                                     : (exact ? '精确匹配' : '参考估算'),
-                                style: theme.textTheme.labelSmall,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: fits == false
+                                      ? tokens.danger
+                                      : tokens.textTertiary,
+                                ),
                               ),
                             ],
                           ),
@@ -655,50 +778,71 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage>
   }
 
   Widget _buildLpaTab() {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final parsedList = LpaClipboardParser.parseAll(_lpaInput.text);
 
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        10,
+        16,
+        28 + MediaQuery.paddingOf(context).bottom,
+      ),
       children: [
-        TextField(
-          controller: _lpaInput,
-          maxLines: 5,
-          decoration: InputDecoration(
-            labelText: 'LPA 激活码或订单文本',
-            hintText: '粘贴 LPA:1\$... 或整段运营商邮件/短信',
-            border: const OutlineInputBorder(),
-            suffixIcon: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: '从剪贴板粘贴',
-                  icon: const Icon(Icons.content_paste_rounded),
-                  onPressed: () async {
-                    final clip = await Clipboard.getData(Clipboard.kTextPlain);
-                    if (clip?.text != null && mounted) {
-                      setState(() => _lpaInput.text = clip!.text!);
-                    }
-                  },
+        PilotLabeledField(
+          label: 'LPA 激活码或整段订单邮件文本',
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
                 ),
-                if (_lpaInput.text.isNotEmpty)
-                  IconButton(
-                    tooltip: '清空',
-                    icon: const Icon(Icons.clear),
-                    onPressed: () => setState(() => _lpaInput.clear()),
+                onPressed: () async {
+                  final clip = await Clipboard.getData(Clipboard.kTextPlain);
+                  if (clip?.text != null && mounted) {
+                    setState(() => _lpaInput.text = clip!.text!);
+                  }
+                },
+                icon: const Icon(Icons.content_paste_rounded, size: 15),
+                label: const Text('剪贴板粘贴', style: TextStyle(fontSize: 12)),
+              ),
+              if (_lpaInput.text.isNotEmpty)
+                TextButton(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
                   ),
-              ],
-            ),
+                  onPressed: () => setState(() => _lpaInput.clear()),
+                  child: const Text('清空', style: TextStyle(fontSize: 12)),
+                ),
+            ],
           ),
-          onChanged: (_) => setState(() {}),
+          child: TextField(
+            controller: _lpaInput,
+            minLines: 3,
+            maxLines: 5,
+            style: tokens.tabularStyle(fontSize: 12.5, height: 1.4),
+            decoration: const InputDecoration(
+              hintText: '粘贴 LPA:1\$... 或整段运营商确认邮件/短信，支持批量识别多张激活码',
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
         ),
         const SizedBox(height: 12),
         if (_lpaInput.text.trim().isNotEmpty && parsedList.isEmpty)
-          Card(
-            color: theme.colorScheme.errorContainer.withValues(alpha: 0.4),
-            child: const Padding(
-              padding: EdgeInsets.all(12),
-              child: Text('未识别到合法的 GSMA LPA:1\$ 激活码或 SM-DP+/Matching ID。'),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: tokens.semanticPillDecoration(
+              tokens.danger,
+              radius: tokens.mediumRadius,
+            ),
+            child: Text(
+              '未识别到合法的 GSMA LPA:1\$ 激活码或 SM-DP+/Matching ID。',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: tokens.danger,
+              ),
             ),
           ),
         for (final item in parsedList) ...[
@@ -712,95 +856,114 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage>
                 smdpAddress: item.smdpAddress,
                 serviceProviderName: carrier,
               );
-              return Card(
+              return Container(
                 margin: const EdgeInsets.only(bottom: 12),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        carrier ?? item.smdpAddress,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: tokens.surface,
+                  borderRadius: BorderRadius.circular(tokens.cardRadius),
+                  border: Border.all(color: tokens.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      carrier ?? item.smdpAddress,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.textPrimary,
                       ),
-                      const SizedBox(height: 6),
-                      SelectableText(
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: tokens.cockpitSurface,
+                        borderRadius: BorderRadius.circular(tokens.smallRadius),
+                        border: Border.all(color: tokens.borderSubtle),
+                      ),
+                      child: SelectableText(
                         '标准 LPA: ${item.canonical}\n'
                         'SM-DP+: ${item.smdpAddress}\n'
                         'Matching ID: ${item.matchingId.isEmpty ? "(空)" : item.matchingId}'
                         '${item.smdpOid != null ? '\nSM-DP+ OID: ${item.smdpOid}' : ''}'
                         '\nConfirmation Code: ${item.confirmationCodeRequired ? "需要${item.confirmationCodeHint != null ? " (${item.confirmationCodeHint})" : ""}" : "不需要"}'
                         '${size != null ? '\n预估 NVRAM 占用: ${SizeFormatter.format(size)}' : ''}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontFamily: 'monospace',
+                        style: tokens.tabularStyle(
+                          fontSize: 11.5,
                           height: 1.45,
+                          color: tokens.textPrimary,
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          FilledButton.tonalIcon(
-                            onPressed: () async {
-                              final messenger = ScaffoldMessenger.of(context);
-                              final now = DateTime.now().millisecondsSinceEpoch;
-                              final existing = await CardVaultService()
-                                  .findByLpa(item.canonical);
-                              if (existing != null) {
-                                if (!mounted) return;
-                                messenger.showSnackBar(
-                                  const SnackBar(
-                                    content: Text('该 LPA 已在未启用卡片库中'),
-                                  ),
-                                );
-                                return;
-                              }
-                              await CardVaultService().addEntry(
-                                DormantEsimEntry(
-                                  nickname: carrier ?? item.smdpAddress,
-                                  lpaCode: item.canonical,
-                                  smdpAddress: item.smdpAddress,
-                                  matchingId: item.matchingId,
-                                  smdpOid: item.smdpOid,
-                                  confirmationCode: item.confirmationCodeHint,
-                                  carrierName: carrier,
-                                  predictedSizeBytes: size,
-                                  createdAtMs: now,
-                                  updatedAtMs: now,
-                                ),
-                              );
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        FilledButton.tonalIcon(
+                          onPressed: () async {
+                            final messenger = ScaffoldMessenger.of(context);
+                            final now = DateTime.now().millisecondsSinceEpoch;
+                            final existing = await CardVaultService().findByLpa(
+                              item.canonical,
+                            );
+                            if (existing != null) {
                               if (!mounted) return;
                               messenger.showSnackBar(
                                 const SnackBar(
-                                  content: Text('已存入「未启用 eSIM / LPA 卡片库」'),
+                                  content: Text('该 LPA 已在未启用卡片库中'),
                                 ),
                               );
-                            },
-                            icon: const Icon(Icons.inventory_2_outlined, size: 18),
-                            label: const Text('存入待激活库'),
-                          ),
-                          if (widget.onInstallLpa != null)
-                            FilledButton.icon(
-                              onPressed: () =>
-                                  widget.onInstallLpa!(item.canonical),
-                              icon: const Icon(
-                                Icons.sim_card_download_outlined,
-                                size: 18,
+                              return;
+                            }
+                            await CardVaultService().addEntry(
+                              DormantEsimEntry(
+                                nickname: carrier ?? item.smdpAddress,
+                                lpaCode: item.canonical,
+                                smdpAddress: item.smdpAddress,
+                                matchingId: item.matchingId,
+                                smdpOid: item.smdpOid,
+                                confirmationCode: item.confirmationCodeHint,
+                                carrierName: carrier,
+                                predictedSizeBytes: size,
+                                createdAtMs: now,
+                                updatedAtMs: now,
                               ),
-                              label: const Text('写入当前读卡器'),
-                            ),
-                          OutlinedButton.icon(
-                            onPressed: () => _copy(item.canonical, 'LPA'),
-                            icon: const Icon(Icons.copy_rounded, size: 16),
-                            label: const Text('复制标准 LPA'),
+                            );
+                            if (!mounted) return;
+                            messenger.showSnackBar(
+                              const SnackBar(
+                                content: Text('已存入「未启用 eSIM / LPA 卡片库」'),
+                              ),
+                            );
+                          },
+                          icon: const Icon(
+                            Icons.inventory_2_outlined,
+                            size: 18,
                           ),
-                        ],
-                      ),
-                    ],
-                  ),
+                          label: const Text('存入待激活库'),
+                        ),
+                        if (widget.onInstallLpa != null)
+                          FilledButton.icon(
+                            onPressed: () =>
+                                widget.onInstallLpa!(item.canonical),
+                            icon: const Icon(
+                              Icons.sim_card_download_outlined,
+                              size: 18,
+                            ),
+                            label: const Text('写入当前读卡器'),
+                          ),
+                        OutlinedButton.icon(
+                          onPressed: () => _copy(item.canonical, 'LPA'),
+                          icon: const Icon(Icons.copy_rounded, size: 16),
+                          label: const Text('复制标准 LPA'),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               );
             },

@@ -4,7 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../services/proxy_linkage_service.dart';
 import '../settings/app_settings.dart';
-import '../widgets/glass/glass_surface.dart';
+import '../theme/pilot_theme_tokens.dart';
+import '../widgets/common/pilot_visuals.dart';
 import '../widgets/styled_header_scaffold.dart';
 
 class ProxyConsolePage extends StatefulWidget {
@@ -60,10 +61,7 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
       secret: settings.proxySecret,
     );
 
-    // The SMS relay page writes the same two switches. Without this listener a
-    // toggle there leaves this page showing a stale value until it is reopened.
     settings.addListener(_syncFromSettings);
-
     unawaited(_initialLoad());
   }
 
@@ -106,9 +104,7 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
     required bool loadData,
   }) async {
     if (!mounted) return;
-    setState(() {
-      _testingConnection = true;
-    });
+    setState(() => _testingConnection = true);
 
     try {
       final result = await _service.testConnection();
@@ -147,9 +143,7 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
       });
     } finally {
       if (mounted) {
-        setState(() {
-          _testingConnection = false;
-        });
+        setState(() => _testingConnection = false);
       }
     }
   }
@@ -176,9 +170,7 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
   }
 
   Future<void> _saveAndConnect() async {
-    setState(() {
-      _savingConfig = true;
-    });
+    setState(() => _savingConfig = true);
 
     try {
       final rawUrl = _urlController.text.trim().isEmpty
@@ -219,9 +211,7 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
       });
     } finally {
       if (mounted) {
-        setState(() {
-          _savingConfig = false;
-        });
+        setState(() => _savingConfig = false);
       }
     }
   }
@@ -231,7 +221,7 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
       final groups = await _service.getSelectorGroups();
       final savedGroup = AppSettings().proxyTargetGroup.trim();
 
-      String activeGroup = _selectedGroup ?? savedGroup;
+      var activeGroup = _selectedGroup ?? savedGroup;
       if (groups.isNotEmpty) {
         final match = groups.any((g) => g.name == activeGroup);
         if (!match) {
@@ -259,9 +249,7 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
       });
     } catch (_) {
       if (!mounted) return;
-      setState(() {
-        _controllerUnreachable = true;
-      });
+      setState(() => _controllerUnreachable = true);
     }
   }
 
@@ -272,9 +260,7 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
     try {
       final now = await _service.getCurrentNode(group);
       if (!mounted) return;
-      setState(() {
-        _currentNode = now;
-      });
+      setState(() => _currentNode = now);
     } catch (_) {}
   }
 
@@ -304,18 +290,16 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
     final group = _selectedGroup;
     if (group == null || group.isEmpty) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('切换失败：未选定策略组')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('切换失败：未选定策略组')));
       return;
     }
-    // The list is built from the group's own `all`, so this only fires when a
-    // reload raced a switch. Saying so beats a controller-side rejection.
     if (!_nodes.any((n) => n.name == nodeName)) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('节点「$nodeName」不在策略组【$group】中')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('节点「$nodeName」不在策略组【$group】中')));
       return;
     }
 
@@ -324,14 +308,10 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
       if (!mounted) return;
 
       if (result.success) {
-        setState(() {
-          _currentNode = result.currentNode ?? nodeName;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('已切换到 $nodeName')),
-        );
-        // A node that was idle reports 0 ms until it is measured; the switch is
-        // the moment it becomes interesting.
+        setState(() => _currentNode = result.currentNode ?? nodeName);
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('已切换到 $nodeName')));
         unawaited(_measureNodeDelay(nodeName));
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -340,33 +320,24 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('切换失败：$e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('切换失败：$e')));
     }
   }
 
   Future<void> _measureNodeDelay(String nodeName) async {
-    setState(() {
-      _measuringNodes.add(nodeName);
-    });
-
+    setState(() => _measuringNodes.add(nodeName));
     try {
       final delay = await _service.measureDelay(nodeName);
       if (!mounted) return;
-      setState(() {
-        _localDelays[nodeName] = delay;
-      });
+      setState(() => _localDelays[nodeName] = delay);
     } catch (_) {
       if (!mounted) return;
-      setState(() {
-        _localDelays[nodeName] = null;
-      });
+      setState(() => _localDelays[nodeName] = null);
     } finally {
       if (mounted) {
-        setState(() {
-          _measuringNodes.remove(nodeName);
-        });
+        setState(() => _measuringNodes.remove(nodeName));
       }
     }
   }
@@ -383,11 +354,6 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
     }
   }
 
-  /// Measures every node with a small concurrency cap.
-  ///
-  /// Serial awaiting made the worst case `nodes × timeout` (seven nodes at five
-  /// seconds each is 35 s of a frozen-looking button). Four at a time keeps the
-  /// controller from being hammered while finishing in roughly a quarter of that.
   Future<void> _measureAllNodes() async {
     if (_measuringAll || _nodes.isEmpty) return;
     setState(() => _measuringAll = true);
@@ -415,35 +381,53 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
     }
   }
 
-  Color _delayColor(int? delay, ColorScheme scheme) {
-    if (delay == null) return scheme.onSurfaceVariant;
-    if (delay < 200) return Colors.green;
-    if (delay < 500) return Colors.orange;
-    return scheme.error;
+  Color _delayColor(int? delay, PilotThemeTokens tokens) {
+    if (delay == null) return tokens.textTertiary;
+    if (delay < 200) return tokens.success;
+    if (delay < 500) return tokens.warning;
+    return tokens.danger;
+  }
+
+  Widget _panel(
+    PilotThemeTokens tokens, {
+    required Widget child,
+    EdgeInsetsGeometry padding = const EdgeInsets.all(16),
+  }) {
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(color: tokens.border),
+      ),
+      child: child,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final inputBorder = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
-    );
+    final tokens = PilotThemeTokens.of(context);
+    final isMobileShell = MediaQuery.sizeOf(context).width < 840;
+    final bottomPad =
+        MediaQuery.paddingOf(context).bottom +
+        (widget.embeddedInHub && isMobileShell ? 96.0 : 32.0);
 
     final listBody = RefreshIndicator(
       onRefresh: _refreshAll,
+      color: tokens.primary,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        padding: EdgeInsets.fromLTRB(16, 12, 16, bottomPad),
         children: [
-          _buildConnectionCard(theme, inputBorder),
-          const SizedBox(height: 16),
-          _buildSelectorGroupCard(theme, inputBorder),
-          const SizedBox(height: 16),
-          _buildCurrentNodeCard(theme),
-          const SizedBox(height: 16),
-          _buildNodeListCard(theme),
-          const SizedBox(height: 16),
-          _buildAutomationCard(theme),
+          _buildConnectionCard(tokens),
+          const SizedBox(height: 12),
+          _buildSelectorGroupCard(tokens),
+          const SizedBox(height: 12),
+          _buildCurrentNodeCard(tokens),
+          const SizedBox(height: 12),
+          _buildNodeListCard(tokens),
+          const SizedBox(height: 12),
+          _buildAutomationCard(tokens),
         ],
       ),
     );
@@ -455,17 +439,20 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
     return StyledHeaderScaffold(
       showBackButton: ModalRoute.of(context)?.canPop ?? false,
       title: '代理控制台',
-      subtitle: '不切卡也能单独切换节点',
+      subtitle: '不切卡也能单独切换节点 · FlClash / Mihomo 外部控制',
       actions: [
         IconButton(
           tooltip: '刷新所有状态',
           icon: _refreshingAll
-              ? const SizedBox(
+              ? SizedBox(
                   width: 18,
                   height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: tokens.primary,
+                  ),
                 )
-              : const Icon(Icons.refresh),
+              : Icon(Icons.refresh_rounded, color: tokens.textSecondary),
           onPressed: _refreshingAll ? null : _refreshAll,
         ),
       ],
@@ -473,128 +460,199 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
     );
   }
 
-  Widget _buildConnectionCard(ThemeData theme, InputBorder inputBorder) {
-    return GlassCard(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+  Widget _buildConnectionCard(PilotThemeTokens tokens) {
+    final urlField = PilotLabeledField(
+      label: '控制器地址 (本机回环)',
+      child: TextField(
+        controller: _urlController,
+        style: tokens.tabularStyle(fontSize: 12.5, letterSpacing: -0.15),
+        decoration: const InputDecoration(
+          hintText: 'http://127.0.0.1:9090',
+          contentPadding: EdgeInsets.symmetric(horizontal: 11, vertical: 11),
+        ),
+      ),
+    );
+
+    final groupField = PilotLabeledField(
+      label: '默认策略组',
+      child: TextField(
+        controller: _groupController,
+        style: tokens.tabularStyle(fontSize: 12.5),
+        decoration: const InputDecoration(
+          hintText: 'PROXY',
+          contentPadding: EdgeInsets.symmetric(horizontal: 11, vertical: 11),
+        ),
+      ),
+    );
+
+    return _panel(
+      tokens,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final stackVertically = constraints.maxWidth < 330;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.router_outlined, color: theme.colorScheme.primary, size: 20),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '控制器连接',
-                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+              Row(
+                children: [
+                  PilotIconBox(
+                    icon: Icons.router_outlined,
+                    tone: _connectionSuccess ? tokens.success : tokens.primary,
+                    size: 34,
+                    iconSize: 18,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      '控制器连接',
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                  ),
+                  if (widget.embeddedInHub)
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: '刷新所有状态',
+                      icon: _refreshingAll
+                          ? SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: tokens.primary,
+                              ),
+                            )
+                          : Icon(
+                              Icons.refresh_rounded,
+                              size: 19,
+                              color: tokens.textSecondary,
+                            ),
+                      onPressed: _refreshingAll ? null : _refreshAll,
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              // 68% : 32% Business-Proportional Controller + Target Group Split
+              if (stackVertically) ...[
+                urlField,
+                const SizedBox(height: 10),
+                groupField,
+              ] else
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(flex: 68, child: urlField),
+                    const SizedBox(width: 8),
+                    Expanded(flex: 32, child: groupField),
+                  ],
+                ),
+              const SizedBox(height: 10),
+              PilotLabeledField(
+                label: '控制器密钥 (Secret)',
+                child: TextField(
+                  controller: _secretController,
+                  obscureText: true,
+                  style: tokens.tabularStyle(fontSize: 13),
+                  decoration: const InputDecoration(hintText: '留空表示无密钥'),
                 ),
               ),
-              if (widget.embeddedInHub)
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: '刷新所有状态',
-                  icon: _refreshingAll
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.refresh, size: 20),
-                  onPressed: _refreshingAll ? null : _refreshAll,
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 52,
+                    child: SizedBox(
+                      height: 46,
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                        onPressed: _savingConfig ? null : _saveAndConnect,
+                        icon: _savingConfig
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.save_outlined, size: 17),
+                        label: const Text(
+                          '保存并连接',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 48,
+                    child: SizedBox(
+                      height: 46,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                        onPressed: _testingConnection
+                            ? null
+                            : _testConnectionOnly,
+                        icon: _testingConnection
+                            ? SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: tokens.primary,
+                                ),
+                              )
+                            : const Icon(Icons.sensors_outlined, size: 17),
+                        label: const Text(
+                          '仅测试连接',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (_connectionStatus != null) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 9,
+                  ),
+                  decoration: tokens.semanticPillDecoration(
+                    _connectionSuccess ? tokens.success : tokens.danger,
+                    radius: tokens.smallRadius,
+                  ),
+                  child: Text(
+                    _connectionStatus!,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: _connectionSuccess
+                          ? tokens.success
+                          : tokens.danger,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
+              ],
             ],
-          ),
-          const SizedBox(height: 14),
-          TextField(
-            controller: _urlController,
-            decoration: InputDecoration(
-              labelText: '控制器地址',
-              hintText: 'http://127.0.0.1:9090',
-              border: inputBorder,
-              isDense: true,
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _secretController,
-            obscureText: true,
-            decoration: InputDecoration(
-              labelText: 'Secret',
-              hintText: '留空表示无密钥',
-              border: inputBorder,
-              isDense: true,
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _groupController,
-            decoration: InputDecoration(
-              labelText: '策略组',
-              hintText: 'PROXY / 节点选择',
-              border: inputBorder,
-              isDense: true,
-            ),
-          ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: _savingConfig ? null : _saveAndConnect,
-                  icon: _savingConfig
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                        )
-                      : const Icon(Icons.save_outlined, size: 18),
-                  label: const Text('保存并连接'),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _testingConnection ? null : _testConnectionOnly,
-                  icon: _testingConnection
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.sensors_outlined, size: 18),
-                  label: const Text('仅测试连接'),
-                ),
-              ),
-            ],
-          ),
-          if (_connectionStatus != null) ...[
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: _connectionSuccess
-                    ? theme.colorScheme.primaryContainer.withValues(alpha: 0.4)
-                    : theme.colorScheme.errorContainer.withValues(alpha: 0.4),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                _connectionStatus!,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: _connectionSuccess
-                      ? theme.colorScheme.onPrimaryContainer
-                      : theme.colorScheme.onErrorContainer,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ),
-          ],
-        ],
+          );
+        },
       ),
     );
   }
 
-  Widget _buildSelectorGroupCard(ThemeData theme, InputBorder inputBorder) {
+  Widget _buildSelectorGroupCard(PilotThemeTokens tokens) {
     final groupList = _groups;
     final currentValue = _selectedGroup;
     final hasMatch = groupList.any((g) => g.name == currentValue);
@@ -602,82 +660,71 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
         ? currentValue
         : (groupList.isNotEmpty ? groupList.first.name : null);
 
-    return GlassCard(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.alt_route_outlined, color: theme.colorScheme.primary, size: 20),
-              const SizedBox(width: 8),
-              Text(
-                '策略组选择',
-                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+    return _panel(
+      tokens,
+      child: PilotLabeledField(
+        label: '活跃策略组切换',
+        child: DropdownButtonFormField<String>(
+          key: ValueKey(effectiveValue),
+          initialValue: effectiveValue,
+          isExpanded: true,
+          dropdownColor: tokens.surface,
+          hint: Text(
+            groupList.isEmpty ? '连接控制器后加载策略组' : '选择策略组',
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 13, color: tokens.textTertiary),
+          ),
+          disabledHint: Text(
+            '未加载策略组（请先连接控制器）',
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 13, color: tokens.textTertiary),
+          ),
+          items: groupList.map((g) {
+            return DropdownMenuItem<String>(
+              value: g.name,
+              child: Text(
+                '${g.name} (${g.all.length} 个节点)',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 13.5, color: tokens.textPrimary),
               ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            key: ValueKey(effectiveValue),
-            initialValue: effectiveValue,
-            decoration: InputDecoration(
-              labelText: '目标策略组',
-              border: inputBorder,
-              isDense: true,
-            ),
-            items: groupList.map((g) {
-              return DropdownMenuItem<String>(
-                value: g.name,
-                child: Text(
-                  '${g.name} (${g.all.length}个节点)',
-                  overflow: TextOverflow.ellipsis,
-                ),
-              );
-            }).toList(),
-            onChanged: groupList.isEmpty ? null : _onGroupChanged,
-          ),
-        ],
+            );
+          }).toList(),
+          onChanged: groupList.isEmpty ? null : _onGroupChanged,
+        ),
       ),
     );
   }
 
-  Widget _buildCurrentNodeCard(ThemeData theme) {
-    return GlassCard(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+  Widget _buildCurrentNodeCard(PilotThemeTokens tokens) {
+    return _panel(
+      tokens,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Row(
         children: [
+          Icon(Icons.hub_outlined, color: tokens.primary, size: 19),
+          const SizedBox(width: 8),
           Expanded(
-            child: Row(
-              children: [
-                Icon(Icons.hub_outlined, color: theme.colorScheme.primary, size: 20),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text.rich(
-                    TextSpan(
-                      text: '当前：',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                      children: [
-                        TextSpan(
-                          text: _currentNode ?? '未知',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: theme.colorScheme.primary,
-                          ),
-                        ),
-                      ],
+            child: Text.rich(
+              TextSpan(
+                text: '当前生效节点：',
+                style: TextStyle(fontSize: 13, color: tokens.textSecondary),
+                children: [
+                  TextSpan(
+                    text: _currentNode ?? '未知',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.primary,
                     ),
-                    overflow: TextOverflow.ellipsis,
                   ),
-                ),
-              ],
+                ],
+              ),
+              overflow: TextOverflow.ellipsis,
             ),
           ),
           TextButton.icon(
             onPressed: _refreshCurrentNode,
-            icon: const Icon(Icons.refresh, size: 16),
+            icon: const Icon(Icons.refresh_rounded, size: 16),
             label: const Text('刷新'),
           ),
         ],
@@ -685,22 +732,21 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
     );
   }
 
-  Widget _buildNodeListCard(ThemeData theme) {
+  Widget _buildNodeListCard(PilotThemeTokens tokens) {
     if (_controllerUnreachable) {
-      return GlassCard(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
+      return _panel(
+        tokens,
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
         child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.wifi_off_outlined, size: 48, color: theme.colorScheme.error),
-              const SizedBox(height: 12),
+              Icon(Icons.wifi_off_rounded, size: 42, color: tokens.danger),
+              const SizedBox(height: 10),
               Text(
                 '控制器不可达，请检查地址与 FlClash / Mihomo 的「外部控制」是否开启。',
                 textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+                style: TextStyle(fontSize: 13, color: tokens.textSecondary),
               ),
             ],
           ),
@@ -709,53 +755,57 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
     }
 
     if (_nodes.isEmpty) {
-      return GlassCard(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+      return _panel(
+        tokens,
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
         child: Center(
           child: Text(
             '暂无可用节点',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+            style: TextStyle(fontSize: 13.5, color: tokens.textSecondary),
           ),
         ),
       );
     }
 
-    return GlassCard(
-      padding: const EdgeInsets.all(12),
+    return _panel(
+      tokens,
+      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            child: Row(
-              children: [
-                Icon(Icons.list_alt_outlined, color: theme.colorScheme.primary, size: 20),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    '策略组【${_selectedGroup ?? '—'}】可切换节点 (${_nodes.length})',
-                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+          Row(
+            children: [
+              Icon(Icons.list_alt_rounded, color: tokens.primary, size: 19),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '策略组【${_selectedGroup ?? '—'}】可切换节点 (${_nodes.length})',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.textPrimary,
                   ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
-                TextButton.icon(
-                  onPressed: _measuringAll ? null : _measureAllNodes,
-                  icon: _measuringAll
-                      ? const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.speed, size: 16),
-                  label: const Text('全部测速'),
-                ),
-              ],
-            ),
+              ),
+              TextButton.icon(
+                onPressed: _measuringAll ? null : _measureAllNodes,
+                icon: _measuringAll
+                    ? SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: tokens.primary,
+                        ),
+                      )
+                    : const Icon(Icons.speed_rounded, size: 16),
+                label: const Text('全部测速'),
+              ),
+            ],
           ),
-          const Divider(height: 16),
+          Divider(height: 16, color: tokens.borderSubtle),
           ListView.separated(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
@@ -763,23 +813,31 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
             separatorBuilder: (_, _) => const SizedBox(height: 6),
             itemBuilder: (context, index) {
               final node = _nodes[index];
-              final isCurrent = _currentNode != null && _currentNode == node.name;
+              final isCurrent =
+                  _currentNode != null && _currentNode == node.name;
               final delay = _localDelays.containsKey(node.name)
                   ? _localDelays[node.name]
                   : node.delay;
               final isMeasuring = _measuringNodes.contains(node.name);
+              final delayTone = _delayColor(delay, tokens);
 
               return Container(
                 decoration: BoxDecoration(
                   color: isCurrent
-                      ? theme.colorScheme.primaryContainer
-                      : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
-                  borderRadius: BorderRadius.circular(12),
-                  border: isCurrent
-                      ? Border.all(color: theme.colorScheme.primary.withValues(alpha: 0.6), width: 1.5)
-                      : null,
+                      ? tokens.surfaceActive
+                      : tokens.cockpitSurface,
+                  borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                  border: Border.all(
+                    color: isCurrent
+                        ? tokens.borderActive
+                        : tokens.borderSubtle,
+                    width: isCurrent ? 1.4 : 1.0,
+                  ),
                 ),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
                 child: Row(
                   children: [
                     Expanded(
@@ -790,36 +848,41 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
                             node.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontWeight: isCurrent ? FontWeight.bold : FontWeight.w500,
-                              color: isCurrent
-                                  ? theme.colorScheme.onPrimaryContainer
-                                  : theme.colorScheme.onSurface,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: isCurrent
+                                  ? FontWeight.w700
+                                  : FontWeight.w600,
+                              color: tokens.textPrimary,
                             ),
                           ),
                           const SizedBox(height: 4),
                           Row(
                             children: [
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: theme.colorScheme.secondaryContainer.withValues(alpha: 0.6),
-                                  borderRadius: BorderRadius.circular(6),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 1.5,
+                                ),
+                                decoration: tokens.neutralPillDecoration(
+                                  radius: 5,
                                 ),
                                 child: Text(
                                   node.type,
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: theme.colorScheme.onSecondaryContainer,
-                                    fontSize: 10,
+                                  style: tokens.tabularStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: tokens.textSecondary,
                                   ),
                                 ),
                               ),
                               const SizedBox(width: 8),
                               Text(
                                 delay == null ? '—' : '$delay ms',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                  color: _delayColor(delay, theme.colorScheme),
+                                style: tokens.tabularStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: delayTone,
                                 ),
                               ),
                             ],
@@ -830,18 +893,26 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
                     IconButton(
                       tooltip: '测速',
                       icon: isMeasuring
-                          ? const SizedBox(
+                          ? SizedBox(
                               width: 16,
                               height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: tokens.primary,
+                              ),
                             )
-                          : const Icon(Icons.speed, size: 20),
-                      onPressed: isMeasuring ? null : () => _measureNodeDelay(node.name),
+                          : Icon(
+                              Icons.speed_rounded,
+                              size: 19,
+                              color: tokens.textSecondary,
+                            ),
+                      onPressed: isMeasuring
+                          ? null
+                          : () => _measureNodeDelay(node.name),
                     ),
-                    const SizedBox(width: 4),
                     TextButton(
                       onPressed: () => _switchNode(node.name),
-                      child: const Text('切换'),
+                      child: Text(isCurrent ? '使用中' : '切换'),
                     ),
                   ],
                 ),
@@ -853,51 +924,100 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
     );
   }
 
-  Widget _buildAutomationCard(ThemeData theme) {
-    final subtle = theme.colorScheme.onSurfaceVariant;
-
-    return GlassCard(
-      padding: const EdgeInsets.all(16),
+  Widget _buildAutomationCard(PilotThemeTokens tokens) {
+    return _panel(
+      tokens,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(Icons.auto_mode_outlined, color: theme.colorScheme.primary, size: 20),
+              Icon(Icons.auto_mode_outlined, color: tokens.primary, size: 19),
               const SizedBox(width: 8),
               Text(
                 '自动化设置',
-                style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('切卡时自动按卡国别切节点'),
-            subtitle: Text(
-              '仅在切卡事件发生时生效；关闭后在此控制台仍可随时手动切换节点',
-              style: TextStyle(fontSize: 12, color: subtle),
-            ),
-            value: _linkageEnabled,
-            onChanged: (v) async {
-              setState(() => _linkageEnabled = v);
-              await AppSettings().setProxyLinkageEnabled(v);
-            },
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '切卡时自动按卡国别切节点',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '仅在切卡事件发生时生效；关闭后在此控制台仍可随时手动切换节点',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              PilotSwitch(
+                value: _linkageEnabled,
+                onChanged: (v) async {
+                  setState(() => _linkageEnabled = v);
+                  await AppSettings().setProxyLinkageEnabled(v);
+                },
+              ),
+            ],
           ),
-          const Divider(height: 16),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('切回默认卡时还原切卡前的节点'),
-            subtitle: Text(
-              '仅在主卡还原回滚时自动生效；在此页面手动切换节点不受此开关限制',
-              style: TextStyle(fontSize: 12, color: subtle),
-            ),
-            value: _autoRestore,
-            onChanged: (v) async {
-              setState(() => _autoRestore = v);
-              await AppSettings().setProxyAutoRestore(v);
-            },
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Divider(height: 1, color: tokens.borderSubtle),
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '切回默认卡时还原切卡前的节点',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '仅在主卡还原回滚时自动生效；在此页面手动切换节点不受此开关限制',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              PilotSwitch(
+                value: _autoRestore,
+                onChanged: (v) async {
+                  setState(() => _autoRestore = v);
+                  await AppSettings().setProxyAutoRestore(v);
+                },
+              ),
+            ],
           ),
         ],
       ),

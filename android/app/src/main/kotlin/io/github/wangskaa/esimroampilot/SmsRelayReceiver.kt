@@ -650,10 +650,11 @@ internal class SmsRelayReceiver : BroadcastReceiver() {
                                                 ep,
                                                 ch,
                                                 tk,
-                                                "📞 来电: $callerDisplay",
+                                                "来电 · $callerDisplay",
                                                 "收到外接卡 VoWiFi 呼入来电 (${origin.label})",
                                                 origin,
                                                 now,
+                                                isCallAlert = true,
                                             )
                                         }
                                     }
@@ -704,10 +705,11 @@ internal class SmsRelayReceiver : BroadcastReceiver() {
                                             ep,
                                             ch,
                                             tk,
-                                            "📞 来电: $callerDisplay",
+                                            "来电 · $callerDisplay",
                                             "收到外接卡 VoWiFi 呼入来电 (${origin.label})",
                                             origin,
                                             now,
+                                            isCallAlert = true,
                                         )
                                     } else {
                                         "cf_unconfigured"
@@ -875,10 +877,11 @@ internal class CallRelayReceiver : BroadcastReceiver() {
                                             ep,
                                             ch,
                                             tk,
-                                            "📞 来电: $callerDisplay",
+                                            "来电 · $callerDisplay",
                                             "收到呼入电话振铃提醒 (${origin.label})",
                                             origin,
                                             now,
+                                            isCallAlert = true,
                                         )
                                     }
                                 }
@@ -939,10 +942,11 @@ internal class CallRelayReceiver : BroadcastReceiver() {
                                         endpoint,
                                         channelId,
                                         token,
-                                        "📞 来电: $callerDisplay",
+                                        "来电 · $callerDisplay",
                                         "收到呼入电话振铃提醒 (${origin.label})",
                                         origin,
                                         now,
+                                        isCallAlert = true,
                                     )
                                 }
                             }
@@ -973,7 +977,7 @@ internal class CallRelayReceiver : BroadcastReceiver() {
                         appContext,
                         delivered = primaryError == null,
                         errorCode = primaryError,
-                        sender = "📞 来电: $callerDisplay",
+                        sender = "来电 · $callerDisplay",
                         body = "收到呼入电话振铃提醒 (${origin.label})",
                         slotIndex = origin.slotIndex,
                         carrierName = origin.carrierName,
@@ -1113,6 +1117,7 @@ internal object SmsRelayCfWorkerClient {
         body: String,
         origin: SmsRelayOrigin,
         receivedAtMillis: Long,
+        isCallAlert: Boolean = false,
     ): String? {
         val cleanChannelId = channelId.trim()
         if (!SmsRelayWebhookClient.isHeaderSafeToken(cleanChannelId)) {
@@ -1123,9 +1128,17 @@ internal object SmsRelayCfWorkerClient {
 
         val plainJson = JSONObject()
             .put("id", UUID.randomUUID().toString())
+            .put("type", if (isCallAlert) "call" else "sms")
             .put("sender", sender)
             .put("body", body)
-            .put("otp", TelegramBotClient.extractOtp(body) ?: JSONObject.NULL)
+            .put(
+                "otp",
+                if (isCallAlert) {
+                    JSONObject.NULL
+                } else {
+                    TelegramBotClient.extractOtp(body) ?: JSONObject.NULL
+                },
+            )
             .put("receivedAtEpochMillis", receivedAtMillis)
             .put("timestamp", receivedAtMillis)
             .put("slot", origin.slotIndex?.let { it + 1 } ?: JSONObject.NULL)

@@ -22,6 +22,7 @@ import 'package:nlpa2/models/euicc_profile.dart';
 import 'package:nlpa2/services/database_service.dart';
 import 'package:nlpa2/services/notification_service.dart';
 import 'package:nlpa2/settings/app_settings.dart';
+import 'package:nlpa2/widgets/common/simple_dialog_container.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -1744,7 +1745,7 @@ void main() {
         expect(calls, isEmpty);
         await tester.tap(
           find.descendant(
-            of: find.byType(AlertDialog),
+            of: find.byType(SimpleDialogContainer),
             matching: find.text(l10n.cancel),
           ),
         );

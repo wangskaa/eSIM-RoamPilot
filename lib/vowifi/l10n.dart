@@ -48,6 +48,13 @@ String localizedVoWifiError(
   "IMS messaging is not registered" => voWifiL10n(
     context,
   ).voWifiIMSMessagingIsNotRegistered,
+  "IMS is not registered" => voWifiL10n(context).voWifiWiFiCallingIsNotReady,
+  "Connect VoWiFi before calling." ||
+  "VoWiFi is not connected." => voWifiL10n(context).voWifiWiFiCallingIsNotReady,
+  "Microphone permission is required to make a VoWiFi call." ||
+  "Microphone permission is required to answer a VoWiFi call." => voWifiL10n(
+    context,
+  ).voWifiMicrophonePermissionIsRequiredToMakeACall,
   "SIM session changed" => voWifiL10n(context).voWifiSIMSessionChanged,
   "SIM session has ended" => voWifiL10n(context).voWifiSIMSessionHasEnded,
   "SIM session was cancelled." => voWifiL10n(

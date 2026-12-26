@@ -1,14 +1,10 @@
-import 'dart:ui' show PointMode;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../settings/app_settings.dart';
 import '../theme/app_theme.dart';
-import 'glass/glass_surface.dart';
 
-/// Reusable scaffold with safe-area-compliant header, >=48x48dp back target,
-/// and automatic 4-theme surface/backdrop integration.
+/// Reusable Titanium Cockpit scaffold with safe-area-compliant header,
+/// >=48x48dp tonal back squircle, and crisp 1px hairline separation.
 class StyledHeaderScaffold extends StatelessWidget {
   final String? title;
   final Widget? titleWidget;
@@ -35,22 +31,20 @@ class StyledHeaderScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final tokens = PilotThemeTokens.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final glass = AppSettings().enableGlassUi || tokens.isGlass;
+    final isDark = tokens.isDark;
 
-    final Widget headerContent = Container(
+    final Widget header = Container(
       padding: EdgeInsets.fromLTRB(
-        12,
-        (compact ? 6 : 10) + MediaQuery.of(context).padding.top,
-        16,
+        14,
+        (compact ? 6 : 8) + MediaQuery.of(context).padding.top,
+        14,
         compact ? 6 : 10,
       ),
       decoration: BoxDecoration(
-        color: glass ? Colors.transparent : tokens.surface,
+        color: tokens.surface,
         border: Border(
-          bottom: BorderSide(color: tokens.border, width: 1),
+          bottom: BorderSide(color: tokens.borderSubtle, width: 1),
         ),
       ),
       child: Row(
@@ -65,21 +59,32 @@ class StyledHeaderScaffold extends StatelessWidget {
               child: Material(
                 color: Colors.transparent,
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(tokens.smallRadius),
+                  borderRadius: BorderRadius.circular(tokens.smallRadius + 1),
                   onTap: () => Navigator.pop(context),
                   child: SizedBox(
                     width: 48,
-                    height: 48,
-                    child: Icon(
-                      Icons.arrow_back_rounded,
-                      color: tokens.textPrimary,
-                      size: 21,
+                    height: 44,
+                    child: Center(
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: tokens.surfaceElevated,
+                          borderRadius: BorderRadius.circular(tokens.smallRadius),
+                          border: Border.all(color: tokens.borderSubtle),
+                        ),
+                        child: Icon(
+                          Icons.arrow_back_rounded,
+                          color: tokens.textPrimary,
+                          size: 19,
+                        ),
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 8),
           ] else
             const SizedBox(width: 4),
           Expanded(
@@ -95,54 +100,33 @@ class StyledHeaderScaffold extends StatelessWidget {
                         Text(
                           title!,
                           style: TextStyle(
-                            fontSize: compact ? 16 : 19,
+                            fontSize: compact ? 16 : 18,
                             fontWeight: FontWeight.w700,
                             color: tokens.textPrimary,
-                            letterSpacing: -0.3,
+                            letterSpacing: -0.35,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                      if (subtitle != null)
+                      if (subtitle != null) ...[
+                        const SizedBox(height: 1.5),
                         Text(
                           subtitle!,
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 11.5,
+                            height: 1.28,
                             color: tokens.textSecondary,
                             fontWeight: FontWeight.w500,
                           ),
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
+                      ],
                     ],
                   ),
             ),
           ),
           ...?actions,
-        ],
-      ),
-    );
-
-    final header = glass
-        ? GlassSurface(borderRadius: BorderRadius.zero, child: headerContent)
-        : headerContent;
-
-    Widget contentBody = body;
-    if (tokens.hasDotGrid && !glass) {
-      contentBody = CustomPaint(
-        painter: _TacticalDotGridPainter(
-          dotColor: tokens.primary.withValues(alpha: isDark ? 0.12 : 0.14),
-        ),
-        child: body,
-      );
-    }
-
-    final scaffold = Scaffold(
-      backgroundColor: glass ? Colors.transparent : tokens.background,
-      body: Column(
-        children: [
-          header,
-          Expanded(child: contentBody),
         ],
       ),
     );
@@ -153,42 +137,15 @@ class StyledHeaderScaffold extends StatelessWidget {
         statusBarIconBrightness: isDark ? Brightness.light : Brightness.dark,
         statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
       ),
-      child: glass
-          ? Stack(
-              children: [
-                const Positioned.fill(child: GlassBackdrop()),
-                scaffold,
-              ],
-            )
-          : scaffold,
+      child: Scaffold(
+        backgroundColor: tokens.background,
+        body: Column(
+          children: [
+            header,
+            Expanded(child: body),
+          ],
+        ),
+      ),
     );
   }
-}
-
-class _TacticalDotGridPainter extends CustomPainter {
-  const _TacticalDotGridPainter({required this.dotColor});
-
-  final Color dotColor;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const step = 22.0;
-    final paint = Paint()
-      ..color = dotColor
-      ..strokeWidth = 1.4
-      ..strokeCap = StrokeCap.round;
-    final points = <Offset>[];
-    for (double y = 10; y < size.height; y += step) {
-      for (double x = 10; x < size.width; x += step) {
-        points.add(Offset(x, y));
-      }
-    }
-    if (points.isNotEmpty) {
-      canvas.drawPoints(PointMode.points, points, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _TacticalDotGridPainter oldDelegate) =>
-      oldDelegate.dotColor != dotColor;
 }

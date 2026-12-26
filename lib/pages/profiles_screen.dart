@@ -43,8 +43,6 @@ import 'notifications_screen.dart';
 import '../pages/settings_page.dart';
 import 'settings/display_settings_page.dart';
 import '../widgets/common/pilot_visuals.dart';
-import 'location_console_page.dart';
-import 'proxy_console_page.dart';
 import '../pages/settings/remote_settings_page.dart';
 import 'profile_tag_manager_page.dart';
 import '../widgets/profiles_screen/ble_scan_dialog.dart' as ble;
@@ -69,7 +67,6 @@ import 'batch_download_page.dart';
 import 'esim_transfer_page.dart';
 import 'aram_info_page.dart';
 import '../widgets/common/adaptive_context_menu.dart';
-import '../widgets/common/loading_spinner.dart';
 import '../widgets/profiles_screen/connect_step_message.dart';
 import '../widgets/profiles_screen/profile_loading_overlay.dart';
 import '../services/update_notifier.dart';
@@ -595,24 +592,35 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     final active = VoWifiSessionOwner.instance.activeService;
     if (active == null) return true;
     if (!mounted) return false;
-    final confirmed = await showDialog<bool>(
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final confirmed = await showGeneralDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Wi-Fi 通话正在运行'),
-        content: const Text(
-          '执行切卡、写卡或读卡操作需要先断开当前 Wi-Fi 通话会话，是否立即断开并继续？',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(AppLocalizations.of(ctx)!.cancel),
+      barrierDismissible: true,
+      barrierLabel: AppLocalizations.of(context)!.cancel,
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
+      pageBuilder: (ctx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(ctx);
+        return SimpleDialogContainer(
+          title: 'Wi-Fi 通话正在运行',
+          secondaryActionLabel: AppLocalizations.of(ctx)!.cancel,
+          onSecondaryAction: () => Navigator.of(ctx).pop(false),
+          primaryActionLabel: '断开并继续',
+          onPrimaryAction: () => Navigator.of(ctx).pop(true),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Text(
+              '执行切卡、写卡或读卡操作需要先断开当前 Wi-Fi 通话会话，是否立即断开并继续？',
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.5,
+                color: tokens.textSecondary,
+              ),
+            ),
           ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('断开并继续'),
-          ),
-        ],
-      ),
+        );
+      },
     );
     if (confirmed != true) return false;
     try {
@@ -822,25 +830,6 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     CardToolsHubPage.liveContext.value = _buildCardToolsLiveContext();
   }
 
-  void _openCardToolsHub() {
-    final ctx = _buildCardToolsLiveContext();
-    CardToolsHubPage.liveContext.value = ctx;
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => CardToolsHubPage(
-          connectedCards: ctx.connectedCards,
-          currentEid: ctx.currentEid,
-          freeNvramBytes: ctx.freeNvramBytes,
-          onOpenVoWifi: ctx.onOpenVoWifi,
-          onLaunchKeepAliveVoWifi: ctx.onLaunchKeepAliveVoWifi,
-          onManageSimPin: ctx.onManageSimPin,
-          onInspectPlainSim: ctx.onInspectPlainSim,
-          onInstallLpa: ctx.onInstallLpa,
-        ),
-      ),
-    );
-  }
-
   @override
   void initState() {
     super.initState();
@@ -853,12 +842,20 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        _loadReaders();
-        _checkForUpdates();
-        LocalNotificationService().checkPermission();
         unawaited(CardLedgerService().warmCache());
-        unawaited(LocalNotificationService().notifyDueKeepAlivesIfNeeded());
         ProfileRedaction.warmupOperatorPlaceholders();
+        // On headless background cold-boot (e.g. BOOT_COMPLETED / watchdog alarm),
+        // defer OMAPI APDU card scanning and foreground UI prompts until the user
+        // actually opens MainActivity (`AppLifecycleState.resumed`).
+        if (_isAppInForeground) {
+          _initialForegroundBootDone = true;
+          _loadReaders();
+          _checkForUpdates();
+          LocalNotificationService().checkPermission();
+          unawaited(LocalNotificationService().notifyDueKeepAlivesIfNeeded());
+        } else {
+          _pendingSimForceReloadOnResume = true;
+        }
       }
     });
 
@@ -932,6 +929,17 @@ class _ProfilesScreenState extends State<ProfilesScreen>
           _log.info(
             'Deferring UI reader reload on transient NOT_READY SIM state',
           );
+          return;
+        }
+        if (!_isAppInForeground) {
+          _log.info(
+            'Deferring UI SIM change reload while app is in background (state: $state)',
+          );
+          _simChangeDebounce?.cancel();
+          if (state == 'ABSENT') {
+            _readerStates.clear();
+          }
+          _pendingSimForceReloadOnResume = true;
           return;
         }
         _log.info(
@@ -1171,70 +1179,135 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       }
     }
 
-    return showDialog<Reader>(
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    return showGeneralDialog<Reader>(
       context: context,
-      builder: (context) => ValueListenableBuilder<Map<String, String>>(
-        valueListenable: _readerEids,
-        builder: (context, eids, _) {
-          return AlertDialog(
-            title: Text(AppLocalizations.of(context)!.selectDevice),
-            content: SizedBox(
-              width: double.maxFinite,
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: _readers.length,
-                itemBuilder: (context, index) {
-                  final reader = _readers[index];
-                  final eid = eids[reader.id];
-
-                  return ListTile(
-                    leading: Icon(
-                      ReaderHelper.getIconData(reader.id),
-                      color: ReaderHelper.getIconColor(
-                        reader.id,
-                        context,
-                        overrideColor: Theme.of(context).colorScheme.primary,
-                      ),
-                    ),
-                    title: Text(reader.name),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(reader.id, style: const TextStyle(fontSize: 10)),
-                        if (eid != null)
-                          Text(
-                            "EID: $eid",
-                            style: AppTheme.mono(
-                              const TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
+      barrierDismissible: true,
+      barrierLabel: AppLocalizations.of(context)!.cancel,
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
+      pageBuilder: (dialogCtx, anim1, anim2) =>
+          ValueListenableBuilder<Map<String, String>>(
+            valueListenable: _readerEids,
+            builder: (context, eids, _) {
+              final tokens = PilotThemeTokens.of(context);
+              final l10n = AppLocalizations.of(context)!;
+              return SimpleDialogContainer(
+                title: l10n.selectDevice,
+                secondaryActionLabel: l10n.cancel,
+                onSecondaryAction: () => Navigator.pop(dialogCtx),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var index = 0; index < _readers.length; index++) ...[
+                        if (index > 0) const SizedBox(height: 8),
+                        Builder(
+                          builder: (context) {
+                            final reader = _readers[index];
+                            final eid = eids[reader.id];
+                            return Material(
+                              color: tokens.cockpitSurface,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(
+                                  tokens.mediumRadius,
+                                ),
+                                side: BorderSide(color: tokens.borderSubtle),
                               ),
-                            ),
-                          )
-                        else
-                          Text(
-                            "EID: Retrieving...",
-                            style: const TextStyle(
-                              fontSize: 10,
-                              fontStyle: FontStyle.italic,
-                            ),
-                          ),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(
+                                  tokens.mediumRadius,
+                                ),
+                                onTap: () => Navigator.pop(dialogCtx, reader),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 10,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      PilotIconBox(
+                                        icon: ReaderHelper.getIconData(
+                                          reader.id,
+                                        ),
+                                        tone: ReaderHelper.getIconColor(
+                                          reader.id,
+                                          context,
+                                          overrideColor: tokens.primary,
+                                        ),
+                                        size: 36,
+                                        iconSize: 18,
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              reader.name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w700,
+                                                color: tokens.textPrimary,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              reader.id,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: tokens.tabularStyle(
+                                                fontSize: 10.5,
+                                                color: tokens.textTertiary,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              eid != null
+                                                  ? 'EID: $eid'
+                                                  : (isZh
+                                                        ? 'EID: 正在读取…'
+                                                        : 'EID: Retrieving...'),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: tokens.monoStyle(
+                                                fontSize: 10.5,
+                                                weight: eid != null
+                                                    ? FontWeight.w700
+                                                    : FontWeight.w500,
+                                                color: eid != null
+                                                    ? tokens.textSecondary
+                                                    : tokens.textTertiary,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Icon(
+                                        Icons.chevron_right_rounded,
+                                        size: 18,
+                                        color: tokens.textTertiary,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
                       ],
-                    ),
-                    onTap: () => Navigator.pop(context, reader),
-                  );
-                },
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: Text(AppLocalizations.of(context)!.cancel),
-              ),
-            ],
-          );
-        },
-      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
     );
   }
 
@@ -1308,7 +1381,16 @@ class _ProfilesScreenState extends State<ProfilesScreen>
   }
 
   late final RemoteCardStateSyncCoordinator _remoteSyncCoordinator;
-  bool _isAppInForeground = true;
+  static bool _isLifecycleForeground(AppLifecycleState? state) =>
+      state == null ||
+      state == AppLifecycleState.resumed ||
+      state == AppLifecycleState.inactive;
+
+  bool _isAppInForeground = _isLifecycleForeground(
+    WidgetsBinding.instance.lifecycleState,
+  );
+  bool _initialForegroundBootDone = false;
+  bool _pendingSimForceReloadOnResume = false;
   String? _pendingRemoteEstkAid;
   Timer? _remoteSyncDebounce;
 
@@ -1412,8 +1494,10 @@ class _ProfilesScreenState extends State<ProfilesScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.hidden) {
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
       _isAppInForeground = false;
+      _simChangeDebounce?.cancel();
       unawaited(
         _adapter.setAppInBackground(true).catchError((Object error) {
           _log.warning(
@@ -1424,19 +1508,30 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     }
     if (state == AppLifecycleState.resumed) {
       _isAppInForeground = true;
+      final forceSimReload = _pendingSimForceReloadOnResume;
+      _pendingSimForceReloadOnResume = false;
+      final firstForegroundOpen = !_initialForegroundBootDone;
+      _initialForegroundBootDone = true;
       unawaited(_adapter.setAppInBackground(false));
       _log.info("App resumed, refreshing readers and checking for deep links");
       final hasPendingRemote =
           _remoteSyncCoordinator.pendingSyncOnResume ||
           _remoteSyncCoordinator.hasUnhandledEvent();
       // Reload readers when app returns to foreground (e.g. after USB permission dialog).
-      // When a remote reader/chip change is pending, skip persisting or auto-loading
-      // the stale selected reader before the remote sync runs.
+      // When the engine cold-booted headlessly in the background, show the initial
+      // Titanium loading state if no readers have loaded yet, and run deferred
+      // foreground startup tasks once.
       _loadReaders(
-        skipLoading: true,
+        skipLoading: !(firstForegroundOpen && _readers.isEmpty),
+        force: forceSimReload || firstForegroundOpen,
         autoLoad: !hasPendingRemote,
         persistSelection: !hasPendingRemote,
       );
+      if (firstForegroundOpen) {
+        _checkForUpdates();
+        LocalNotificationService().checkPermission();
+        unawaited(LocalNotificationService().notifyDueKeepAlivesIfNeeded());
+      }
       if (hasPendingRemote) {
         _remoteSyncDebounce?.cancel();
         _remoteSyncDebounce = Timer(const Duration(milliseconds: 500), () {
@@ -2208,19 +2303,34 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       _omapiEuiccNoticesShown.add(key);
       _showingOmapiEuiccNotice = true;
       final l10n = AppLocalizations.of(context)!;
+      final reduceMotion =
+          MediaQuery.maybeOf(context)?.disableAnimations ?? false;
       unawaited(
-        showDialog<void>(
+        showGeneralDialog<void>(
           context: context,
-          builder: (context) => AlertDialog(
-            title: Text(l10n.omapiEuiccDetectedTitle),
-            content: Text(l10n.omapiEuiccSystemDisableWarning),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: Text(l10n.ok),
+          barrierDismissible: true,
+          barrierLabel: l10n.ok,
+          barrierColor: Colors.black.withValues(alpha: 0.62),
+          transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
+          pageBuilder: (dialogCtx, anim1, anim2) {
+            final tokens = PilotThemeTokens.of(dialogCtx);
+            return SimpleDialogContainer(
+              title: l10n.omapiEuiccDetectedTitle,
+              primaryActionLabel: l10n.ok,
+              onPrimaryAction: () => Navigator.pop(dialogCtx),
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Text(
+                  l10n.omapiEuiccSystemDisableWarning,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.5,
+                    color: tokens.textSecondary,
+                  ),
+                ),
               ),
-            ],
-          ),
+            );
+          },
         ).whenComplete(() => _showingOmapiEuiccNotice = false),
       );
     });
@@ -2666,229 +2776,418 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     return (eid, info2);
   }
 
+  Future<void> _triggerBleReaderScan() async {
+    if (_rejectVoWifiConflict()) return;
+    if (kIsWeb) {
+      final newReaderId = await BleManager().scanAndAddReaderForWeb();
+      if (newReaderId != null && mounted) {
+        await _loadReaders(skipLoading: true);
+        try {
+          final reader = _readers.firstWhere((r) => r.id == newReaderId);
+          await _selectReader(reader, userInitiated: true);
+        } catch (_) {}
+      }
+    } else {
+      final newReaderId = await ble.showBluetoothReaderPicker(context);
+      if (newReaderId != null && mounted) {
+        await _loadReaders(skipLoading: true);
+        try {
+          final reader = _readers.firstWhere((r) => r.id == newReaderId);
+          await _selectReader(reader, userInitiated: true);
+        } catch (_) {}
+      }
+    }
+  }
+
+  void _showQuickWorkbenchSheet() {
+    final settings = AppSettings();
+    final canPin = SimPinService.supportsReader(
+      _selectedReader,
+      adapter: _adapter,
+    );
+    final canBle = !PlatformX.isLinux && settings.enableBleConnector;
+    final canRemote = settings.enableRemoteConnector;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        return ListenableBuilder(
+          listenable: settings,
+          builder: (ctx, _) {
+            final tokens = PilotThemeTokens.of(ctx);
+            final modeLabel = switch (settings.themeMode) {
+              ThemeMode.system => '跟随系统',
+              ThemeMode.light => '陶瓷白钛',
+              ThemeMode.dark => '黑曜暗钛',
+            };
+            final modeIcon = switch (settings.themeMode) {
+              ThemeMode.system => Icons.brightness_auto_rounded,
+              ThemeMode.light => Icons.light_mode_rounded,
+              ThemeMode.dark => Icons.dark_mode_rounded,
+            };
+
+            final tiles = <({
+              IconData icon,
+              String title,
+              String subtitle,
+              Color accent,
+              VoidCallback? onTap,
+            })>[
+              if (canBle)
+                (
+                  icon: Icons.bluetooth_searching_rounded,
+                  title: '蓝牙读卡器',
+                  subtitle: '外置 BLE 读卡',
+                  accent: tokens.primary,
+                  onTap: () {
+                    Navigator.pop(sheetCtx);
+                    unawaited(_triggerBleReaderScan());
+                  },
+                ),
+              if (canRemote)
+                (
+                  icon: Icons.cloud_outlined,
+                  title: '远程云读卡器',
+                  subtitle: settings.remoCardUrls.isEmpty
+                      ? '配置云端通道'
+                      : '已配 ${settings.remoCardUrls.length} 个端点',
+                  accent: tokens.info,
+                  onTap: () {
+                    Navigator.pop(sheetCtx);
+                    if (settings.remoCardUrls.isNotEmpty) {
+                      unawaited(_connectRemoteReaders());
+                    } else {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const RemoteSettingsPage(),
+                        ),
+                      );
+                    }
+                  },
+                ),
+              (
+                icon: Icons.pin_outlined,
+                title: 'SIM PIN / PUK',
+                subtitle: canPin ? '管理卡片 PIN' : '需实体读卡器',
+                accent: canPin ? tokens.warning : tokens.textDisabled,
+                onTap: canPin
+                    ? () {
+                        Navigator.pop(sheetCtx);
+                        unawaited(_openSimPinManager());
+                      }
+                    : null,
+              ),
+              (
+                icon: Icons.sim_card_outlined,
+                title: '实体卡探测',
+                subtitle: canPin ? 'EF 与芯片短信' : '需实体读卡器',
+                accent: canPin ? tokens.secondary : tokens.textDisabled,
+                onTap: canPin
+                    ? () {
+                        Navigator.pop(sheetCtx);
+                        unawaited(_openPlainSimInspector());
+                      }
+                    : null,
+              ),
+              (
+                icon: modeIcon,
+                title: '明暗外观',
+                subtitle: '$modeLabel · 切换',
+                accent: tokens.primary,
+                onTap: () {
+                  final next = switch (settings.themeMode) {
+                    ThemeMode.system => ThemeMode.dark,
+                    ThemeMode.dark => ThemeMode.light,
+                    ThemeMode.light => ThemeMode.system,
+                  };
+                  settings.setThemeMode(next);
+                },
+              ),
+              (
+                icon: Icons.settings_outlined,
+                title: '系统设置',
+                subtitle: '通道与高级设置',
+                accent: tokens.textSecondary,
+                onTap: () {
+                  Navigator.pop(sheetCtx);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const SettingsPage()),
+                  );
+                },
+              ),
+            ];
+
+            return SafeArea(
+              top: false,
+              child: Container(
+                margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+                decoration: BoxDecoration(
+                  color: tokens.surface,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: tokens.border),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(
+                        alpha: tokens.isDark ? 0.45 : 0.12,
+                      ),
+                      blurRadius: 28,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 38,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: tokens.border,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Text(
+                          '快捷工作台',
+                          style: TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w800,
+                            color: tokens.textPrimary,
+                            letterSpacing: -0.2,
+                          ),
+                        ),
+                        const Spacer(),
+                        TextButton.icon(
+                          onPressed: () {
+                            Navigator.pop(sheetCtx);
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const DisplaySettingsPage(),
+                              ),
+                            );
+                          },
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          icon: Icon(
+                            Icons.tune_rounded,
+                            size: 15,
+                            color: tokens.primary,
+                          ),
+                          label: Text(
+                            '外观与排版',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.primary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: tiles.length,
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            mainAxisSpacing: 8,
+                            crossAxisSpacing: 8,
+                            mainAxisExtent: 68,
+                          ),
+                      itemBuilder: (ctx, i) {
+                        final item = tiles[i];
+                        final enabled = item.onTap != null;
+                        return Material(
+                          color: enabled
+                              ? tokens.cockpitSurface
+                              : tokens.surfaceSubtle,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(
+                              tokens.mediumRadius,
+                            ),
+                            side: BorderSide(color: tokens.borderSubtle),
+                          ),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(
+                              tokens.mediumRadius,
+                            ),
+                            onTap: item.onTap,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 9,
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 36,
+                                    height: 36,
+                                    decoration: BoxDecoration(
+                                      color: item.accent.withValues(
+                                        alpha: enabled
+                                            ? (tokens.isDark ? 0.16 : 0.10)
+                                            : 0.06,
+                                      ),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Icon(
+                                      item.icon,
+                                      size: 18,
+                                      color: item.accent,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 9),
+                                  Expanded(
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          item.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: enabled
+                                                ? tokens.textPrimary
+                                                : tokens.textDisabled,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 1.5),
+                                        Text(
+                                          item.subtitle,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: enabled
+                                                ? tokens.textSecondary
+                                                : tokens.textDisabled,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   List<Widget> _buildAppBarActions(
     BuildContext context,
     double screenWidth,
     bool isExtremelySmall,
   ) {
     final settings = AppSettings();
+    final tokens = PilotThemeTokens.of(context);
     final revealIdentifiers =
         settings.revealSensitiveProfileData ||
         settings.hasNoRedactionsConfigured;
-    // Unused theme removed
+    final isWideWorkbench = screenWidth >= 840;
 
-    // Calculate available space for actions
-    // Leading takes: logo (48px) + padding (12-20px) + text width (~100-120px on normal, 0 on extremely small)
-    final leadingWidth = isExtremelySmall ? 96.0 : 168.0;
-    // Reserve space for trailing padding
-    final trailingPadding = 8.0;
-    // Each IconButton is ~48px wide
-    final iconButtonWidth = 48.0;
-
-    final availableWidth = screenWidth - leadingWidth - trailingPadding;
-    final maxIconsBeforeFolding = (availableWidth / iconButtonWidth).floor();
-
-    // Define workbench actions in order (right-to-left folding priority):
-    // surface high-frequency workbench toggles up front and avoid duplicating
-    // primary bottom tabs unless space allows.
-    final allActions = <Map<String, dynamic>>[
-      {
-        'icon': settings.compactProfileCards
-            ? Icons.view_agenda_outlined
-            : Icons.view_stream_outlined,
-        'tooltip': settings.compactProfileCards ? '切换为标准卡片视图' : '切换为高密度单行视图',
-        'onPressed': () => settings.setCompactProfileCards(
-          !settings.compactProfileCards,
+    Widget actionIcon({
+      Key? buttonKey,
+      required IconData icon,
+      required String tooltip,
+      required VoidCallback onPressed,
+      bool highlighted = false,
+    }) {
+      return IconButton(
+        key: buttonKey,
+        tooltip: tooltip,
+        visualDensity: isExtremelySmall
+            ? VisualDensity.compact
+            : VisualDensity.standard,
+        icon: Icon(
+          icon,
+          size: 20,
+          color: highlighted ? tokens.primary : tokens.textSecondary,
         ),
-        'key': 'toggle_card_density',
-      },
-      if (_eid != null || _isUnsupported || _isAraMFailed)
-        {
-          'icon': revealIdentifiers
-              ? Icons.visibility_outlined
-              : Icons.visibility_off_outlined,
-          'tooltip': revealIdentifiers
-              ? '隐藏敏感标识'
-              : '显示完整标识',
-          'onPressed': _handleIdentifierVisibilityToggle,
-          'key': 'toggle_identifier_visibility',
-        },
-      {
-        'icon': Icons.palette_outlined,
-        'tooltip': '主题皮肤与显示设置',
-        'onPressed': () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const DisplaySettingsPage()),
-        ),
-        'key': 'display_themes',
-      },
-      {
-        'icon': Icons.refresh_rounded,
-        'tooltip': AppLocalizations.of(context)!.refreshDevices,
-        'onPressed': _refreshDeviceList,
-        'key': 'refresh',
-      },
-      if (SimPinService.supportsReader(_selectedReader, adapter: _adapter))
-        {
-          'icon': Icons.pin_outlined,
-          'tooltip': 'SIM PIN / PUK 管理',
-          'onPressed': () => unawaited(_openSimPinManager()),
-          'key': 'sim_pin',
-        },
-      if (PlatformX.isIOS || PlatformX.isAndroid)
-        {
-          'icon': Icons.wifi_calling_3_rounded,
-          'tooltip': AppLocalizations.of(context)!.voWifiWiFiCalling,
-          'onPressed': _openVoWifi,
-          'key': 'wifi_calling',
-        },
-      {
-        'icon': Icons.tune_rounded,
-        'tooltip': '卡务与离线工具箱',
-        'onPressed': _openCardToolsHub,
-        'key': 'card_tools_hub',
-      },
-      if (!PlatformX.isLinux && AppSettings().enableBleConnector)
-        {
-          'icon': Icons.bluetooth_searching,
-          'tooltip': AppLocalizations.of(context)!.scanBluetooth,
-          'onPressed': () async {
-            if (_rejectVoWifiConflict()) return;
-            if (kIsWeb) {
-              final newReaderId = await BleManager().scanAndAddReaderForWeb();
-              if (newReaderId != null && mounted) {
-                await _loadReaders(skipLoading: true);
-                try {
-                  final reader = _readers.firstWhere(
-                    (r) => r.id == newReaderId,
-                  );
-                  _selectReader(reader, userInitiated: true);
-                } catch (_) {}
-              }
-            } else {
-              final newReaderId = await ble.showBluetoothReaderPicker(context);
-              if (newReaderId != null && mounted) {
-                await _loadReaders(skipLoading: true);
-                try {
-                  final reader = _readers.firstWhere(
-                    (r) => r.id == newReaderId,
-                  );
-                  _selectReader(reader, userInitiated: true);
-                } catch (_) {}
-              }
-            }
-          },
-          'key': 'bluetooth',
-        },
-      if (AppSettings().enableRemoteConnector)
-        {
-          'icon': Icons.cloud_outlined,
-          'tooltip': AppLocalizations.of(context)!.remoteReaders,
-          'onPressed': () => _showRemoteReaderMenu(),
-          'key': 'remote',
-          'globalKey': _remoteReaderButtonKey,
-        },
-      if (PlatformX.isAndroid)
-        {
-          'icon': Icons.my_location,
-          'tooltip': '虚拟定位控制台',
-          'onPressed': () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const LocationConsolePage()),
-          ),
-          'key': 'location_console',
-        },
-      {
-        'icon': Icons.wifi_tethering,
-        'tooltip': '代理控制台',
-        'onPressed': () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => const ProxyConsolePage()),
-        ),
-        'key': 'proxy_console',
-      },
-      {
-        'icon': Icons.settings_outlined,
-        'tooltip': AppLocalizations.of(context)!.settingsTitle,
-        'onPressed': () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => const SettingsPage()),
-        ),
-        'key': 'settings',
-      },
-    ];
-
-    // Determine how many to show vs fold
-    // Always show at least 1 icon, fold the rest if needed
-    // Don't fold if only 1 would be folded (not worth it)
-    final numToShow = maxIconsBeforeFolding.clamp(1, allActions.length);
-    final numToFold = allActions.length - numToShow;
-
-    // Only create overflow menu if we need to fold 2 or more items
-    final shouldFold = numToFold >= 2;
-
-    final List<Widget> actions = [];
-
-    if (shouldFold) {
-      // Show first (numToShow - 1) as icons, rest in overflow
-      final visibleActions = allActions.take(numToShow - 1).toList();
-      final foldedActions = allActions.skip(numToShow - 1).toList();
-
-      // Add visible icons
-      for (final action in visibleActions) {
-        actions.add(
-          IconButton(
-            key: action['globalKey'] as GlobalKey?,
-            tooltip: action['tooltip'] as String,
-            icon: Icon(
-              action['icon'] as IconData,
-              color: AppTheme.onSurfaceSubtle(context),
-            ),
-            onPressed: action['onPressed'] as VoidCallback,
-          ),
-        );
-      }
-
-      // Add overflow menu with folded actions
-      actions.add(
-        PopupMenuButton<String>(
-          icon: Icon(Icons.more_vert, color: AppTheme.onSurfaceSubtle(context)),
-          tooltip: AppLocalizations.of(context)!.moreOptions,
-          onSelected: (value) async {
-            final action = foldedActions.firstWhere((a) => a['key'] == value);
-            (action['onPressed'] as VoidCallback)();
-          },
-          itemBuilder: (BuildContext context) => foldedActions.map((action) {
-            return PopupMenuItem<String>(
-              value: action['key'] as String,
-              child: ListTile(
-                leading: Icon(action['icon'] as IconData),
-                title: Text(action['tooltip'] as String),
-                contentPadding: EdgeInsets.zero,
-              ),
-            );
-          }).toList(),
-        ),
+        onPressed: onPressed,
       );
-    } else {
-      // Show all icons
-      for (final action in allActions) {
-        actions.add(
-          IconButton(
-            key: action['globalKey'] as GlobalKey?,
-            tooltip: action['tooltip'] as String,
-            icon: Icon(
-              action['icon'] as IconData,
-              color: AppTheme.onSurfaceSubtle(context),
-            ),
-            onPressed: action['onPressed'] as VoidCallback,
-          ),
-        );
-      }
     }
 
-    actions.add(const SizedBox(width: 8));
-    return actions;
+    // 3+1 Clean Titanium Workbench:
+    // Eliminates icons that duplicate primary bottom/left navigation tabs
+    // (VoWiFi, Proxy, Location, Card Tools Hub) while keeping high-frequency
+    // viewport toggles 1-tap away and consolidating hardware utilities into
+    // the 2×3 Quick Workbench sheet.
+    return <Widget>[
+      if (!isExtremelySmall)
+        actionIcon(
+          icon: settings.compactProfileCards
+              ? Icons.view_agenda_outlined
+              : Icons.view_stream_outlined,
+          tooltip: settings.compactProfileCards ? '切换为标准座舱视图' : '切换为高密度单行视图',
+          highlighted: settings.compactProfileCards,
+          onPressed: () =>
+              settings.setCompactProfileCards(!settings.compactProfileCards),
+        ),
+      if (!isExtremelySmall &&
+          (_eid != null || _isUnsupported || _isAraMFailed))
+        actionIcon(
+          icon: revealIdentifiers
+              ? Icons.visibility_outlined
+              : Icons.visibility_off_outlined,
+          tooltip: revealIdentifiers ? '隐藏敏感标识' : '显示完整标识',
+          onPressed: _handleIdentifierVisibilityToggle,
+        ),
+      if (isWideWorkbench &&
+          !PlatformX.isLinux &&
+          settings.enableBleConnector)
+        actionIcon(
+          icon: Icons.bluetooth_searching_rounded,
+          tooltip: AppLocalizations.of(context)!.scanBluetooth,
+          onPressed: () => unawaited(_triggerBleReaderScan()),
+        ),
+      if (isWideWorkbench && settings.enableRemoteConnector)
+        actionIcon(
+          buttonKey: _remoteReaderButtonKey,
+          icon: Icons.cloud_outlined,
+          tooltip: AppLocalizations.of(context)!.remoteReaders,
+          onPressed: _showRemoteReaderMenu,
+        ),
+      actionIcon(
+        icon: Icons.refresh_rounded,
+        tooltip: AppLocalizations.of(context)!.refreshDevices,
+        onPressed: _refreshDeviceList,
+      ),
+      actionIcon(
+        icon: Icons.tune_rounded,
+        tooltip: '快捷工作台与设置',
+        onPressed: _showQuickWorkbenchSheet,
+      ),
+      const SizedBox(width: 6),
+    ];
   }
 
   void _handleIdentifierVisibilityToggle() async {
@@ -3167,30 +3466,79 @@ class _ProfilesScreenState extends State<ProfilesScreen>
 
     if (reader.source is SeHalAdapter) {
       final l10n = AppLocalizations.of(context)!;
+      final reduceMotion =
+          MediaQuery.maybeOf(context)?.disableAnimations ?? false;
       final confirmed =
-          await showDialog<bool>(
+          await showGeneralDialog<bool>(
             context: context,
             barrierDismissible: false,
-            builder: (context) => AlertDialog(
-              title: Text(
-                enable ? l10n.seHalSwitchTitle : l10n.seHalDisableTitle,
-              ),
-              content: Text(
-                '${p.displayName}\nICCID: ${p.iccid}\n\n${enable ? l10n.seHalEnableWarning : l10n.seHalDisableWarning}',
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: Text(l10n.cancel),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.pop(context, true),
-                  child: Text(
-                    enable ? l10n.seHalAcceptSwitch : l10n.seHalAcceptDisable,
+            barrierLabel: l10n.cancel,
+            barrierColor: Colors.black.withValues(alpha: 0.62),
+            transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
+            pageBuilder: (dialogCtx, anim1, anim2) {
+              final tokens = PilotThemeTokens.of(dialogCtx);
+              return SimpleDialogContainer(
+                title: enable ? l10n.seHalSwitchTitle : l10n.seHalDisableTitle,
+                secondaryActionLabel: l10n.cancel,
+                onSecondaryAction: () => Navigator.pop(dialogCtx, false),
+                primaryActionLabel: enable
+                    ? l10n.seHalAcceptSwitch
+                    : l10n.seHalAcceptDisable,
+                isPrimaryDestructive: !enable,
+                onPrimaryAction: () => Navigator.pop(dialogCtx, true),
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(11),
+                        decoration: BoxDecoration(
+                          color: tokens.cockpitSurface,
+                          borderRadius: BorderRadius.circular(
+                            tokens.smallRadius,
+                          ),
+                          border: Border.all(color: tokens.borderSubtle),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              p.displayName,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: tokens.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              'ICCID: ${p.iccid}',
+                              style: tokens.monoStyle(
+                                fontSize: 11.5,
+                                color: tokens.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        enable
+                            ? l10n.seHalEnableWarning
+                            : l10n.seHalDisableWarning,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          height: 1.5,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
-            ),
+              );
+            },
           ) ??
           false;
       if (!confirmed || !mounted) return;
@@ -3649,32 +3997,48 @@ class _ProfilesScreenState extends State<ProfilesScreen>
   /// the card is willing to give up. lpac's fixed set leaves the provisioning
   /// and pre-loaded test profiles behind, which on some cards is every profile
   /// they have, so those are on by default here too.
-  static const List<({String key, String label, String detail})>
+  static const List<({
+    String key,
+    String label,
+    String labelZh,
+    String detail,
+    String detailZh,
+  })>
   _purgeOptionRows = [
     (
       key: 'operational',
       label: 'Operational profiles',
+      labelZh: '正式商用套餐卡片 (Operational)',
       detail: 'Downloaded carrier profiles',
+      detailZh: '已下载写入的运营商 eSIM Profile',
     ),
     (
       key: 'fieldLoadedTest',
       label: 'Field-loaded test profiles',
+      labelZh: '后载入测试卡片 (Field-loaded test)',
       detail: 'Test profiles downloaded after issue',
+      detailZh: '出厂后下载安装的测试类 Profile',
     ),
     (
       key: 'preLoadedTest',
       label: 'Pre-loaded test profiles',
+      labelZh: '预置测试卡片 (Pre-loaded test)',
       detail: 'Test profiles shipped on the card',
+      detailZh: '芯片出厂自带的预置测试 Profile',
     ),
     (
       key: 'provisioning',
       label: 'Provisioning profiles',
+      labelZh: '引导配置卡片 (Provisioning)',
       detail: 'Bootstrap profiles shipped on the card',
+      detailZh: '芯片出厂内置的 Bootstrap 引导 Profile',
     ),
     (
       key: 'resetDefaultSmdp',
       label: 'Reset default SM-DP+',
+      labelZh: '重置默认 SM-DP+ 地址',
       detail: 'Clears the configured default server',
+      detailZh: '清空芯片内已配置的默认 SM-DP+ 服务器',
     ),
   ];
 
@@ -3684,55 +4048,104 @@ class _ProfilesScreenState extends State<ProfilesScreen>
   /// ticked, because an empty BIT STRING is not a request the card can act on.
   Future<Map<String, bool>?> _showPurgeOptionsDialog() {
     final selected = {for (final o in _purgeOptionRows) o.key: true};
-    return showDialog<Map<String, bool>>(
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    return showGeneralDialog<Map<String, bool>>(
       context: context,
       barrierDismissible: true,
-      builder: (ctx) => StatefulBuilder(
+      barrierLabel: AppLocalizations.of(context)!.cancel,
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
+      pageBuilder: (ctx, anim1, anim2) => StatefulBuilder(
         builder: (ctx, setLocal) {
+          final tokens = PilotThemeTokens.of(ctx);
           final anySelected = selected.values.any((v) => v);
-          return AlertDialog(
-            title: const Text('Purge eUICC'),
-            content: SingleChildScrollView(
+          return SimpleDialogContainer(
+            title: isZh ? '抹除重置 eUICC 芯片' : 'Purge eUICC',
+            secondaryActionLabel: AppLocalizations.of(ctx)!.cancel,
+            onSecondaryAction: () => Navigator.of(ctx).pop(),
+            primaryActionLabel: isZh ? '继续抹除' : 'Purge',
+            isPrimaryDestructive: true,
+            onPrimaryAction: anySelected
+                ? () => Navigator.of(ctx).pop(Map.of(selected))
+                : null,
+            child: Padding(
+              padding: const EdgeInsets.all(18),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: 8),
-                    child: Text('Choose what the card should erase.'),
+                  Text(
+                    isZh
+                        ? '请选择需要从物理 eUICC 芯片永久擦除的内容项：'
+                        : 'Choose what the card should erase:',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: tokens.textSecondary,
+                    ),
                   ),
+                  const SizedBox(height: 10),
                   for (final option in _purgeOptionRows)
-                    CheckboxListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      value: selected[option.key],
-                      title: Text(option.label),
-                      subtitle: Text(
-                        option.detail,
-                        style: Theme.of(ctx).textTheme.bodySmall,
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 7),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          color: tokens.cockpitSurface,
+                          borderRadius: BorderRadius.circular(
+                            tokens.smallRadius,
+                          ),
+                          border: Border.all(
+                            color: (selected[option.key] ?? false)
+                                ? tokens.danger.withValues(alpha: 0.36)
+                                : tokens.borderSubtle,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    isZh ? option.labelZh : option.label,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: tokens.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    isZh ? option.detailZh : option.detail,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: tokens.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            PilotSwitch(
+                              value: selected[option.key] ?? false,
+                              semanticLabel: isZh
+                                  ? option.labelZh
+                                  : option.label,
+                              onChanged: (v) =>
+                                  setLocal(() => selected[option.key] = v),
+                            ),
+                          ],
+                        ),
                       ),
-                      onChanged: (v) =>
-                          setLocal(() => selected[option.key] = v ?? false),
                     ),
                 ],
               ),
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: Text(AppLocalizations.of(ctx)!.cancel),
-              ),
-              TextButton(
-                onPressed: anySelected
-                    ? () => Navigator.of(ctx).pop(Map.of(selected))
-                    : null,
-                style: TextButton.styleFrom(
-                  foregroundColor: Theme.of(ctx).colorScheme.error,
-                ),
-                child: const Text('Purge'),
-              ),
-            ],
           );
         },
       ),
@@ -3749,6 +4162,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     final reader = _selectedReader;
     if (reader == null) return;
     final profileCount = _profiles?.length ?? 0;
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
 
     final options = await _showPurgeOptionsDialog();
     if (options == null) return;
@@ -3756,16 +4170,17 @@ class _ProfilesScreenState extends State<ProfilesScreen>
 
     final chosen = _purgeOptionRows
         .where((o) => options[o.key] ?? false)
-        .map((o) => o.label.toLowerCase())
+        .map((o) => isZh ? o.labelZh : o.label.toLowerCase())
         .join('\n• ');
     final secondConfirmed = await _showPremiumConfirmDialog(
-      title: "Purge eUICC — are you sure?",
-      message:
-          "Last chance. On ${_eid ?? reader.name} this erases "
-          "permanently:\n\n• $chosen\n\n"
-          "$profileCount profile(s) are currently installed. There is no way "
-          "to recover them.",
-      confirmLabel: "Erase everything",
+      title: isZh ? '二次确认：彻底抹除 eUICC？' : 'Purge eUICC — are you sure?',
+      message: isZh
+          ? '最后确认！该操作将在 ${_eid ?? reader.name} 上永久擦除以下内容：\n\n• $chosen\n\n当前芯片共有 $profileCount 张卡片，擦除后无法恢复。'
+          : 'Last chance. On ${_eid ?? reader.name} this erases '
+                'permanently:\n\n• $chosen\n\n'
+                '$profileCount profile(s) are currently installed. There is no way '
+                'to recover them.',
+      confirmLabel: isZh ? '彻底清空芯片' : 'Erase everything',
       isDestructive: true,
       swapButtons: true,
     );
@@ -3773,7 +4188,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     if (!mounted) return;
 
     setState(() {
-      _operationLoadingMessage = "Purging eUICC...";
+      _operationLoadingMessage = isZh ? '正在抹除重置 eUICC…' : 'Purging eUICC...';
       _error = null;
     });
 
@@ -3812,8 +4227,8 @@ class _ProfilesScreenState extends State<ProfilesScreen>
               SnackBar(
                 content: Text(
                   result == EuiccMemoryResetResponse_resetResult.nothingToDelete
-                      ? "eUICC was already empty"
-                      : "eUICC purged",
+                      ? (isZh ? 'eUICC 芯片内无待擦除内容' : 'eUICC was already empty')
+                      : (isZh ? 'eUICC 芯片已完成抹除重置' : 'eUICC purged'),
                 ),
                 duration: const Duration(seconds: 2),
               ),
@@ -3982,6 +4397,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
   Future<void> _showProfileContextMenu(
     EuiccProfile profile, {
     GlobalKey? anchorKey,
+    Offset? position,
   }) async {
     if (NotificationService().isProcessing.value) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -3989,7 +4405,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
           content: Text(
             AppLocalizations.of(context)!.notificationProcessingError,
           ),
-          backgroundColor: Colors.orange,
+          backgroundColor: PilotThemeTokens.of(context).warning,
         ),
       );
       return;
@@ -4025,6 +4441,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     final result = await AdaptiveContextMenu.show<String>(
       context: context,
       anchorKey: anchorKey,
+      position: position,
       title: profile.displayName,
       items: [
         if (hasUsage)
@@ -4315,22 +4732,26 @@ class _ProfilesScreenState extends State<ProfilesScreen>
         context: context,
         barrierDismissible: true,
         barrierLabel: AppLocalizations.of(context)!.close,
-        barrierColor: Colors.black.withValues(alpha: 0.3),
-        transitionDuration: const Duration(milliseconds: 300),
+        barrierColor: Colors.black.withValues(alpha: 0.62),
+        transitionDuration: const Duration(milliseconds: 200),
         pageBuilder: (context, anim1, anim2) {
+          final tokens = PilotThemeTokens.of(context);
           return Center(
             child: Container(
               width: 500,
               height: 600,
               clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surface,
-                borderRadius: BorderRadius.circular(24),
+                color: tokens.surface,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: tokens.border),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.2),
-                    blurRadius: 40,
-                    spreadRadius: 10,
+                    color: Colors.black.withValues(
+                      alpha: tokens.isDark ? 0.5 : 0.16,
+                    ),
+                    blurRadius: 36,
+                    offset: const Offset(0, 14),
                   ),
                 ],
               ),
@@ -4372,7 +4793,6 @@ class _ProfilesScreenState extends State<ProfilesScreen>
   }
 
   Widget _buildDeepLinkBanner() {
-    final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
 
     final hasLpa = _pendingDeepLinkCode != null;
@@ -4409,149 +4829,177 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       });
     }
 
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
-      decoration: AppTheme.bannerDecoration(context),
-      child: Row(
-        children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: theme.colorScheme.primary.withValues(alpha: 0.12),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, color: theme.colorScheme.primary, size: 18),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  title,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+    final tokens = PilotThemeTokens.of(context);
+    return LayoutBuilder(
+      builder: (bannerContext, constraints) {
+        final isCompact = constraints.maxWidth < 430;
+        final actionRow = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (hasLpa)
+              TextButton(
+                onPressed: () async {
+                  final raw = _pendingDeepLinkCode;
+                  if (raw == null) return;
+                  final parsed = LpaClipboardParser.parse(raw);
+                  if (parsed == null) return;
+                  final vault = CardVaultService();
+                  final existing = await vault.findByLpa(parsed.canonical);
+                  if (existing == null) {
+                    final sizeService = ProfileSizePredictionService();
+                    await sizeService.ensureLoaded();
+                    final carrier = sizeService.inferCarrierForSmdp(
+                      parsed.smdpAddress,
+                    );
+                    final predicted = sizeService.predictSize(
+                      eid: _eid,
+                      smdpAddress: parsed.smdpAddress,
+                      serviceProviderName: carrier,
+                    );
+                    final now = DateTime.now().millisecondsSinceEpoch;
+                    await vault.addEntry(
+                      DormantEsimEntry(
+                        nickname: carrier ?? parsed.smdpAddress,
+                        lpaCode: parsed.canonical,
+                        smdpAddress: parsed.smdpAddress,
+                        matchingId: parsed.matchingId,
+                        smdpOid: parsed.smdpOid,
+                        confirmationCode: parsed.confirmationCodeHint,
+                        carrierName: carrier,
+                        predictedSizeBytes: predicted,
+                        createdAtMs: now,
+                        updatedAtMs: now,
+                      ),
+                    );
+                  }
+                  dismiss();
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        existing == null
+                            ? '已将 DeepLink 激活码暂存到未启用卡片库'
+                            : '该激活码已在未启用卡片库中（${existing.nickname}）',
+                      ),
+                    ),
+                  );
+                },
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  minimumSize: const Size(0, 34),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  source,
-                  style: AppTheme.mono(
-                    TextStyle(
-                      fontSize: 11,
-                      color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                child: const Text('暂存入库', style: TextStyle(fontSize: 12)),
+              ),
+            if (_readers.isEmpty)
+              TextButton(
+                onPressed: _refreshDeviceList,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  minimumSize: const Size(0, 34),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                ),
+                child: Text(
+                  l10n.refreshDevices,
+                  style: const TextStyle(fontSize: 12),
+                ),
+              )
+            else
+              FilledButton(
+                onPressed: hasLpa
+                    ? _handleDeepLinkDownload
+                    : _handlePendingSigning,
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  minimumSize: const Size(0, 34),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(tokens.smallRadius),
+                  ),
+                ),
+                child: Text(
+                  hasLpa ? l10n.downloadHere : l10n.sign,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+          ],
+        );
+
+        return Container(
+          width: double.infinity,
+          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+          decoration: AppTheme.bannerDecoration(context),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  PilotIconBox(
+                    icon: icon,
+                    tone: tokens.primary,
+                    size: 34,
+                    iconSize: 17,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          title,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.textPrimary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          source,
+                          style: tokens.monoStyle(
+                            fontSize: 11,
+                            color: tokens.textSecondary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
                     ),
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  if (!isCompact) ...[
+                    const SizedBox(width: 8),
+                    actionRow,
+                  ],
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 18,
+                    color: tokens.textTertiary,
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: dismiss,
+                  ),
+                ],
+              ),
+              if (isCompact) ...[
+                const SizedBox(height: 8),
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: actionRow,
+                  ),
                 ),
               ],
-            ),
+            ],
           ),
-          const SizedBox(width: 8),
-          if (hasLpa)
-            TextButton(
-              onPressed: () async {
-                final raw = _pendingDeepLinkCode;
-                if (raw == null) return;
-                final parsed = LpaClipboardParser.parse(raw);
-                if (parsed == null) return;
-                final vault = CardVaultService();
-                final existing = await vault.findByLpa(parsed.canonical);
-                if (existing == null) {
-                  final sizeService = ProfileSizePredictionService();
-                  await sizeService.ensureLoaded();
-                  final carrier = sizeService.inferCarrierForSmdp(
-                    parsed.smdpAddress,
-                  );
-                  final predicted = sizeService.predictSize(
-                    eid: _eid,
-                    smdpAddress: parsed.smdpAddress,
-                    serviceProviderName: carrier,
-                  );
-                  final now = DateTime.now().millisecondsSinceEpoch;
-                  await vault.addEntry(
-                    DormantEsimEntry(
-                      nickname: carrier ?? parsed.smdpAddress,
-                      lpaCode: parsed.canonical,
-                      smdpAddress: parsed.smdpAddress,
-                      matchingId: parsed.matchingId,
-                      smdpOid: parsed.smdpOid,
-                      confirmationCode: parsed.confirmationCodeHint,
-                      carrierName: carrier,
-                      predictedSizeBytes: predicted,
-                      createdAtMs: now,
-                      updatedAtMs: now,
-                    ),
-                  );
-                }
-                dismiss();
-                if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      existing == null
-                          ? '已将 DeepLink 激活码暂存到未启用卡片库'
-                          : '该激活码已在未启用卡片库中（${existing.nickname}）',
-                    ),
-                  ),
-                );
-              },
-              style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                minimumSize: const Size(0, 34),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-              ),
-              child: const Text('暂存入库', style: TextStyle(fontSize: 12)),
-            ),
-          if (_readers.isEmpty)
-            TextButton(
-              onPressed: _refreshDeviceList,
-              style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                minimumSize: const Size(0, 34),
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-              ),
-              child: Text(
-                l10n.refreshDevices,
-                style: const TextStyle(fontSize: 12),
-              ),
-            )
-          else
-            FilledButton(
-              onPressed: hasLpa
-                  ? _handleDeepLinkDownload
-                  : _handlePendingSigning,
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                minimumSize: const Size(0, 34),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-              child: Text(
-                hasLpa ? l10n.downloadHere : l10n.sign,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            iconSize: 18,
-            color: theme.colorScheme.onSurface.withValues(alpha: 0.45),
-            icon: const Icon(Icons.close_rounded),
-            onPressed: dismiss,
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -4783,22 +5231,50 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     if (reader == null) return;
 
     final l10n = AppLocalizations.of(context)!;
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     // Progress dialog while we talk to the card + SM-DS.
-    showDialog<void>(
+    showGeneralDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => PopScope(
-        canPop: false,
-        child: AlertDialog(
-          content: Row(
-            children: [
-              const CircularProgressIndicator(),
-              const SizedBox(width: 20),
-              Expanded(child: Text(l10n.discoveringProfiles)),
-            ],
+      barrierLabel: l10n.discoveringProfiles,
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
+      pageBuilder: (dialogCtx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(dialogCtx);
+        return PopScope(
+          canPop: false,
+          child: SimpleDialogContainer(
+            title: l10n.discoverProfiles,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      color: tokens.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Text(
+                      l10n.discoveringProfiles,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
 
     List<DiscoveredEvent> events;
@@ -4862,18 +5338,82 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     List<DiscoveredEvent> events,
   ) {
     final l10n = AppLocalizations.of(context)!;
-    return showDialog<DiscoveredEvent>(
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    return showGeneralDialog<DiscoveredEvent>(
       context: context,
-      builder: (ctx) => SimpleDialog(
-        title: Text(l10n.transferSelectProfile),
-        children: [
-          for (final e in events)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(ctx, e),
-              child: Text(l10n.transferProfileOnServer(e.eventId, e.address)),
+      barrierDismissible: true,
+      barrierLabel: l10n.cancel,
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
+      pageBuilder: (ctx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(ctx);
+        return SimpleDialogContainer(
+          title: l10n.transferSelectProfile,
+          secondaryActionLabel: l10n.cancel,
+          onSecondaryAction: () => Navigator.pop(ctx),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final e in events)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Material(
+                      color: tokens.cockpitSurface,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          tokens.mediumRadius,
+                        ),
+                        side: BorderSide(color: tokens.borderSubtle),
+                      ),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(
+                          tokens.mediumRadius,
+                        ),
+                        onTap: () => Navigator.pop(ctx, e),
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Row(
+                            children: [
+                              PilotIconBox(
+                                icon: Icons.sim_card_download_rounded,
+                                tone: tokens.primary,
+                                size: 34,
+                                iconSize: 17,
+                              ),
+                              const SizedBox(width: 11),
+                              Expanded(
+                                child: Text(
+                                  l10n.transferProfileOnServer(
+                                    e.eventId,
+                                    e.address,
+                                  ),
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: tokens.textPrimary,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: tokens.textTertiary,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
-        ],
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -4911,9 +5451,10 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       context: context,
       barrierDismissible: true,
       barrierLabel: AppLocalizations.of(context)!.dismiss,
-      barrierColor: Colors.black.withValues(alpha: 0.5),
-      transitionDuration: const Duration(milliseconds: 200),
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: const Duration(milliseconds: 180),
       pageBuilder: (context, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(context);
         return RepaintBoundary(
           child: SimpleDialogContainer(
             title: AppLocalizations.of(context)!.renameProfile,
@@ -4923,35 +5464,29 @@ class _ProfilesScreenState extends State<ProfilesScreen>
                 Navigator.pop(context, nameController.text.trim()),
             onSecondaryAction: () => Navigator.pop(context),
             child: Padding(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(18),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    AppLocalizations.of(context)!.nickname,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.onSurfaceSubtle(context),
+                  PilotLabeledField(
+                    label: AppLocalizations.of(context)!.nickname,
+                    child: TextField(
+                      controller: nameController,
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        hintText: AppLocalizations.of(
+                          context,
+                        )!.enterProfileNickname,
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: nameController,
-                    autofocus: true,
-                    decoration: InputDecoration(
-                      hintText: AppLocalizations.of(
-                        context,
-                      )!.enterProfileNickname,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
                   Text(
                     AppLocalizations.of(context)!.tagsManagedSeparately,
                     style: TextStyle(
-                      fontSize: 11,
-                      color: AppTheme.onSurfaceVerySubtle(context),
+                      fontSize: 11.5,
+                      color: tokens.textTertiary,
                     ),
                   ),
                 ],
@@ -5065,82 +5600,130 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     final hasCustomIcon =
         profile.customIcon != null && profile.customIcon!.isNotEmpty;
 
-    final result = await showDialog<String>(
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final result = await showGeneralDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(AppLocalizations.of(context)!.changeProfileIcon),
-        contentPadding: const EdgeInsets.fromLTRB(0, 20, 0, 0),
-        content: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(context).size.height * 0.5,
-            maxWidth: 400,
-          ),
-          child: SingleChildScrollView(
+      barrierDismissible: true,
+      barrierLabel: AppLocalizations.of(context)!.cancel,
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
+      pageBuilder: (dialogCtx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(dialogCtx);
+        final l10n = AppLocalizations.of(dialogCtx)!;
+        Widget buildOption({
+          required IconData icon,
+          required String title,
+          String? subtitle,
+          required String value,
+          bool destructive = false,
+        }) {
+          final tone = destructive ? tokens.danger : tokens.primary;
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Material(
+              color: tokens.cockpitSurface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                side: BorderSide(color: tokens.borderSubtle),
+              ),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                onTap: () => Navigator.pop(dialogCtx, value),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    children: [
+                      PilotIconBox(
+                        icon: icon,
+                        tone: tone,
+                        size: 34,
+                        iconSize: 17,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              title,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: destructive
+                                    ? tokens.danger
+                                    : tokens.textPrimary,
+                              ),
+                            ),
+                            if (subtitle != null) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                subtitle,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: tokens.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: tokens.textTertiary,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+
+        return SimpleDialogContainer(
+          title: l10n.changeProfileIcon,
+          secondaryActionLabel: l10n.cancel,
+          onSecondaryAction: () => Navigator.pop(dialogCtx),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ListTile(
-                  dense: true,
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 4,
-                  ),
-                  leading: const Icon(Icons.photo_library_outlined),
-                  title: Text(AppLocalizations.of(context)!.selectFromGallery),
-                  onTap: () => Navigator.pop(context, 'gallery'),
+                buildOption(
+                  icon: Icons.photo_library_outlined,
+                  title: l10n.selectFromGallery,
+                  value: 'gallery',
                 ),
                 if (hasNekokoIcon)
-                  ListTile(
-                    dense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 4,
-                    ),
-                    leading: const Icon(Icons.cloud_outlined),
-                    title: Text(AppLocalizations.of(context)!.useRemoteIcon),
-                    subtitle: Text(
-                      AppLocalizations.of(context)!.nekokoOperatorIcon,
-                      style: const TextStyle(fontSize: 11),
-                    ),
-                    onTap: () => Navigator.pop(context, 'remote'),
+                  buildOption(
+                    icon: Icons.cloud_outlined,
+                    title: l10n.useRemoteIcon,
+                    subtitle: l10n.nekokoOperatorIcon,
+                    value: 'remote',
                   ),
                 if (hasProfileIcon)
-                  ListTile(
-                    dense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 4,
-                    ),
-                    leading: const Icon(Icons.sim_card_outlined),
-                    title: Text(AppLocalizations.of(context)!.useProfileIcon),
-                    subtitle: Text(
-                      AppLocalizations.of(context)!.iconFromEsim,
-                      style: const TextStyle(fontSize: 11),
-                    ),
-                    onTap: () => Navigator.pop(context, 'profile'),
+                  buildOption(
+                    icon: Icons.sim_card_outlined,
+                    title: l10n.useProfileIcon,
+                    subtitle: l10n.iconFromEsim,
+                    value: 'profile',
                   ),
                 if (hasCustomIcon)
-                  ListTile(
-                    dense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 4,
-                    ),
-                    leading: const Icon(Icons.delete_outline),
-                    title: Text(AppLocalizations.of(context)!.removeCustomIcon),
-                    onTap: () => Navigator.pop(context, 'remove'),
+                  buildOption(
+                    icon: Icons.delete_outline_rounded,
+                    title: l10n.removeCustomIcon,
+                    value: 'remove',
+                    destructive: true,
                   ),
               ],
             ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(AppLocalizations.of(context)!.cancel),
-          ),
-        ],
-      ),
+        );
+      },
     );
 
     if (result == null) return;
@@ -5482,10 +6065,10 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       context: context,
       barrierDismissible: true,
       barrierLabel: AppLocalizations.of(context)!.dismiss,
-      barrierColor: Colors.black.withValues(alpha: 0.5),
-      transitionDuration: const Duration(milliseconds: 200),
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: const Duration(milliseconds: 180),
       pageBuilder: (context, anim1, anim2) {
-        final theme = Theme.of(context);
+        final tokens = PilotThemeTokens.of(context);
         return SimpleDialogContainer(
           title: title,
           isPrimaryDestructive: isDestructive && !swapButtons,
@@ -5507,35 +6090,33 @@ class _ProfilesScreenState extends State<ProfilesScreen>
               ? () => Navigator.pop(context, false)
               : () => Navigator.pop(context, true),
           child: Padding(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
                   message,
-                  textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 14,
-                    color: AppTheme.onSurfaceSubtle(context),
-                    height: 1.4,
+                    fontSize: 13.5,
+                    color: tokens.textSecondary,
+                    height: 1.5,
                   ),
                 ),
                 if (details != null) ...[
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: theme.colorScheme.primary.withValues(alpha: 0.05),
-                      borderRadius: BorderRadius.circular(12),
+                      color: tokens.cockpitSurface,
+                      borderRadius: BorderRadius.circular(tokens.smallRadius),
+                      border: Border.all(color: tokens.borderSubtle),
                     ),
                     child: SelectableText(
                       details,
-                      style: AppTheme.mono(
-                        TextStyle(
-                          fontSize: 12,
-                          color: theme.colorScheme.primary,
-                        ),
+                      style: tokens.monoStyle(
+                        fontSize: 12,
+                        color: tokens.textPrimary,
                       ),
                     ),
                   ),
@@ -5549,8 +6130,6 @@ class _ProfilesScreenState extends State<ProfilesScreen>
   }
 
   Future<void> _showDataUsageDialog(EuiccProfile profile) async {
-    final theme = Theme.of(context);
-
     // Fetch fresh data
     Map<String, dynamic>? data;
     try {
@@ -5565,93 +6144,119 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     if (!mounted) return;
 
     final packages = data['packages'] as List;
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
 
-    showDialog(
+    await showGeneralDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Row(
-          children: [
-            Icon(Icons.data_usage_rounded, color: theme.colorScheme.primary),
-            const SizedBox(width: 8),
-            Text(AppLocalizations.of(context)!.dataUsage),
-          ],
-        ),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: ListView.separated(
-            shrinkWrap: true,
-            itemCount: packages.length,
-            separatorBuilder: (context, index) => const Divider(),
-            itemBuilder: (context, index) {
-              final pkg = packages[index] as Map;
-              final double total = (pkg['totalGB'] as num?)?.toDouble() ?? 0.0;
-              final double used = (pkg['usedGB'] as num?)?.toDouble() ?? 0.0;
-              final String label =
-                  pkg['label'] ?? AppLocalizations.of(context)!.dataPlan;
-              final String? validity = pkg['validity'];
-
-              final double percentage = total > 0
-                  ? (used / total).clamp(0.0, 1.0)
-                  : 0.0;
-
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  LinearProgressIndicator(
-                    value: percentage,
-                    backgroundColor: theme.colorScheme.surfaceContainerHighest,
-                    valueColor: AlwaysStoppedAnimation<Color>(
-                      percentage > 0.9 ? Colors.red : theme.colorScheme.primary,
-                    ),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        "$used GB ${AppLocalizations.of(context)!.used}",
-                        style: TextStyle(
-                          color: AppTheme.onSurfaceSubtle(context),
-                          fontSize: 12,
-                        ),
-                      ),
-                      Text(
-                        "$total GB ${AppLocalizations.of(context)!.total}",
-                        style: TextStyle(
-                          color: AppTheme.onSurfaceSubtle(context),
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (validity != null) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      AppLocalizations.of(context)!.expires(validity),
-                      style: TextStyle(
-                        color: AppTheme.onSurfaceSubtle(context),
-                        fontSize: 12,
-                      ),
-                    ),
+      barrierDismissible: true,
+      barrierLabel: AppLocalizations.of(context)!.close,
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
+      pageBuilder: (dialogCtx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(dialogCtx);
+        final l10n = AppLocalizations.of(dialogCtx)!;
+        return SimpleDialogContainer(
+          title: l10n.dataUsage,
+          headerAction: PilotIconBox(
+            icon: Icons.data_usage_rounded,
+            tone: tokens.primary,
+            size: 32,
+            iconSize: 16,
+          ),
+          primaryActionLabel: l10n.close,
+          onPrimaryAction: () => Navigator.pop(dialogCtx),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var index = 0; index < packages.length; index++) ...[
+                  if (index > 0) ...[
+                    const SizedBox(height: 12),
+                    Divider(height: 1, color: tokens.borderSubtle),
+                    const SizedBox(height: 12),
                   ],
+                  Builder(
+                    builder: (context) {
+                      final pkg = packages[index] as Map;
+                      final double total =
+                          (pkg['totalGB'] as num?)?.toDouble() ?? 0.0;
+                      final double used =
+                          (pkg['usedGB'] as num?)?.toDouble() ?? 0.0;
+                      final String label = pkg['label'] ?? l10n.dataPlan;
+                      final String? validity = pkg['validity'];
+                      final double percentage = total > 0
+                          ? (used / total).clamp(0.0, 1.0)
+                          : 0.0;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            label,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          LinearProgressIndicator(
+                            value: percentage,
+                            backgroundColor: tokens.cockpitSurface,
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              percentage > 0.9 ? tokens.danger : tokens.primary,
+                            ),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  '$used GB ${l10n.used}',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: tokens.tabularStyle(
+                                    fontSize: 12,
+                                    color: tokens.textSecondary,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  '$total GB ${l10n.total}',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: tokens.tabularStyle(
+                                    fontSize: 12,
+                                    color: tokens.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (validity != null) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              l10n.expires(validity),
+                              style: tokens.tabularStyle(
+                                fontSize: 11.5,
+                                color: tokens.textTertiary,
+                              ),
+                            ),
+                          ],
+                        ],
+                      );
+                    },
+                  ),
                 ],
-              );
-            },
+              ],
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(AppLocalizations.of(context)!.close),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -5665,54 +6270,58 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       context: context,
       barrierDismissible: true,
       barrierLabel: AppLocalizations.of(context)!.dismiss,
-      barrierColor: Colors.black.withValues(alpha: 0.5),
-      transitionDuration: const Duration(milliseconds: 200),
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: const Duration(milliseconds: 180),
       pageBuilder: (context, anim1, anim2) {
-        final theme = Theme.of(context);
+        final tokens = PilotThemeTokens.of(context);
+        final tone = isError ? tokens.danger : tokens.primary;
         return SimpleDialogContainer(
           title: title,
-          headerAction: isError
-              ? Icon(Icons.error_outline, color: Colors.red, size: 24)
-              : Icon(
-                  Icons.info_outline,
-                  color: theme.colorScheme.primary,
-                  size: 24,
-                ),
+          headerAction: PilotIconBox(
+            icon: isError
+                ? Icons.error_outline_rounded
+                : Icons.info_outline_rounded,
+            tone: tone,
+            size: 32,
+            iconSize: 16,
+          ),
           primaryActionLabel: AppLocalizations.of(context)!.ok,
           onPrimaryAction: () => Navigator.pop(context),
           child: Padding(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
                   message,
-                  textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 14,
-                    color: AppTheme.onSurfaceSubtle(context),
-                    height: 1.4,
+                    fontSize: 13.5,
+                    color: tokens.textSecondary,
+                    height: 1.5,
                   ),
                 ),
                 if (details != null) ...[
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: (isError ? Colors.red : theme.colorScheme.primary)
-                          .withValues(alpha: 0.05),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
+                    decoration: isError
+                        ? tokens.semanticPillDecoration(
+                            tokens.danger,
+                            radius: tokens.smallRadius,
+                          )
+                        : BoxDecoration(
+                            color: tokens.cockpitSurface,
+                            borderRadius: BorderRadius.circular(
+                              tokens.smallRadius,
+                            ),
+                            border: Border.all(color: tokens.borderSubtle),
+                          ),
                     child: SelectableText(
                       details,
-                      style: AppTheme.mono(
-                        TextStyle(
-                          fontSize: 12,
-                          color: isError
-                              ? Colors.red[300]
-                              : theme.colorScheme.primary,
-                        ),
+                      style: tokens.monoStyle(
+                        fontSize: 12,
+                        color: isError ? tokens.danger : tokens.textPrimary,
                       ),
                     ),
                   ),
@@ -5747,8 +6356,10 @@ class _ProfilesScreenState extends State<ProfilesScreen>
           _eid!.startsWith('89043051') &&
           _manager.nxpInfos.containsKey(_eid))
         AdaptiveContextMenuItem(
-          label: "NXP memory Info",
-          icon: Icons.memory,
+          label: Localizations.localeOf(context).languageCode.startsWith('zh')
+              ? 'NXP 芯片内存诊断'
+              : 'NXP memory Info',
+          icon: Icons.memory_rounded,
           value: 'nxp_info',
         ),
       AdaptiveContextMenuItem(
@@ -5756,13 +6367,12 @@ class _ProfilesScreenState extends State<ProfilesScreen>
         icon: Icons.copy,
         value: 'copy',
       ),
-      // Developer-mode only: this erases every profile on the card. Kept out
-      // of the localised strings for the same reason as "NXP memory Info" --
-      // it is a debugging affordance, not a shipped feature.
       if (AppSettings().developerModeEnabled)
         AdaptiveContextMenuItem(
-          label: "Purge eUICC",
-          icon: Icons.delete_forever,
+          label: Localizations.localeOf(context).languageCode.startsWith('zh')
+              ? '抹除重置 eUICC'
+              : 'Purge eUICC',
+          icon: Icons.delete_forever_rounded,
           value: 'purge',
           isDestructive: true,
         ),
@@ -5837,22 +6447,31 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     if (_rejectVoWifiConflict()) return;
     if (_eid == null || !_manager.nxpInfos.containsKey(_eid)) return;
     final nxpInfo = _manager.nxpInfos[_eid]!;
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
 
-    String osInfoStr = nxpInfo.osInformation != null
-        ? "\n\nOS Information:\n${nxpInfo.osInformation}"
+    final osInfoStr = nxpInfo.osInformation != null
+        ? (isZh
+              ? "\n\n系统信息 (OS Info):\n${nxpInfo.osInformation}"
+              : "\n\nOS Information:\n${nxpInfo.osInformation}")
         : "";
 
     _showPremiumInfoDialog(
-      title: "NXP Memory Info",
-      message:
-          "Detected model: ${nxpInfo.modelName}\n"
-          "Firmware version: ${nxpInfo.firmwareVersion}",
-      details:
-          "Available: ${nxpInfo.availableBytes} bytes\n"
-          "Total memory: ${nxpInfo.totalOrUnknownBytes} bytes\n"
-          "Volatile: ${nxpInfo.volatileBytes} bytes\n"
-          "Reserved blocks: ${nxpInfo.reservedBlocks}"
-          "$osInfoStr",
+      title: isZh ? "NXP 芯片内存诊断" : "NXP Memory Info",
+      message: isZh
+          ? "芯片型号：${nxpInfo.modelName}\n固件版本：${nxpInfo.firmwareVersion}"
+          : "Detected model: ${nxpInfo.modelName}\n"
+                "Firmware version: ${nxpInfo.firmwareVersion}",
+      details: isZh
+          ? "可用闪存：${nxpInfo.availableBytes} bytes\n"
+                "总计容量：${nxpInfo.totalOrUnknownBytes} bytes\n"
+                "易失内存：${nxpInfo.volatileBytes} bytes\n"
+                "保留区块：${nxpInfo.reservedBlocks}"
+                "$osInfoStr"
+          : "Available: ${nxpInfo.availableBytes} bytes\n"
+                "Total memory: ${nxpInfo.totalOrUnknownBytes} bytes\n"
+                "Volatile: ${nxpInfo.volatileBytes} bytes\n"
+                "Reserved blocks: ${nxpInfo.reservedBlocks}"
+                "$osInfoStr",
       isError: false,
     );
   }
@@ -5978,58 +6597,99 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     if (!mounted) return null;
 
     String password = "";
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
 
-    return showDialog<String>(
+    return showGeneralDialog<String>(
       context: context,
       barrierDismissible: false,
       useRootNavigator: true,
-      builder: (context) => AlertDialog(
-        title: Text(AppLocalizations.of(context)!.remoteReaderPassword),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (url != null)
+      barrierLabel: AppLocalizations.of(context)!.cancel,
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
+      pageBuilder: (dialogCtx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(dialogCtx);
+        final l10n = AppLocalizations.of(dialogCtx)!;
+        return SimpleDialogContainer(
+          title: l10n.remoteReaderPassword,
+          headerAction: url != null
+              ? InkWell(
+                  borderRadius: BorderRadius.circular(tokens.smallRadius),
+                  onTap: () => Navigator.pop(dialogCtx, "DELETE_CONNECTION"),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 5,
+                    ),
+                    decoration: tokens.semanticPillDecoration(
+                      tokens.danger,
+                      radius: tokens.smallRadius,
+                    ),
+                    child: Text(
+                      l10n.deleteConnection,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.danger,
+                      ),
+                    ),
+                  ),
+                )
+              : null,
+          secondaryActionLabel: l10n.cancel,
+          onSecondaryAction: () => Navigator.pop(dialogCtx, null),
+          primaryActionLabel: l10n.connect,
+          onPrimaryAction: () => Navigator.pop(dialogCtx, password),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (url != null) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tokens.cockpitSurface,
+                      borderRadius: BorderRadius.circular(tokens.smallRadius),
+                      border: Border.all(color: tokens.borderSubtle),
+                    ),
+                    child: Text(
+                      "${l10n.server}: $url",
+                      style: tokens.monoStyle(
+                        fontSize: 11.5,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 Text(
-                  "${AppLocalizations.of(context)!.server}: $url",
-                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  l10n.remoteReaderPasswordSubtitle,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.45,
+                    color: tokens.textSecondary,
+                  ),
                 ),
-              if (url != null) const SizedBox(height: 8),
-              Text(AppLocalizations.of(context)!.remoteReaderPasswordSubtitle),
-              const SizedBox(height: 16),
-              TextField(
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context)!.password,
-                  border: const OutlineInputBorder(),
+                const SizedBox(height: 14),
+                PilotLabeledField(
+                  label: l10n.password,
+                  child: TextField(
+                    obscureText: true,
+                    autofocus: true,
+                    onChanged: (val) => password = val,
+                    onSubmitted: (val) => Navigator.pop(dialogCtx, val),
+                  ),
                 ),
-                obscureText: true,
-                autofocus: true,
-                onChanged: (val) => password = val,
-                onSubmitted: (val) => Navigator.pop(context, val),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          if (url != null)
-            TextButton(
-              onPressed: () => Navigator.pop(context, "DELETE_CONNECTION"),
-              child: Text(
-                AppLocalizations.of(context)!.deleteConnection,
-                style: const TextStyle(color: Colors.red),
-              ),
+              ],
             ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, null),
-            child: Text(AppLocalizations.of(context)!.cancel),
           ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, password),
-            child: Text(AppLocalizations.of(context)!.connect),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -6126,15 +6786,13 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     double paddingV,
     bool isLocked,
   ) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final reader = _selectedReader;
 
     if (_status == ReaderStatus.loading &&
         _profiles == null &&
         _error == null) {
-      // The ProfileLoadingOverlay in the main Stack will handle this.
-      // Return empty to avoid "double loading" message.
-      return const SizedBox.shrink();
+      return _buildLoadingSkeleton(tokens, padding, paddingV);
     }
 
     switch (_status) {
@@ -6223,22 +6881,41 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     final filteredProfiles = _getFilteredSortedProfiles();
     if (filteredProfiles.isEmpty) {
       return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.search_off,
-              size: 48,
-              color: theme.colorScheme.onSurface.withValues(alpha: 0.3),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              AppLocalizations.of(context)!.noProfilesMatch,
-              style: TextStyle(
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: padding),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.search_off_rounded,
+                size: 44,
+                color: tokens.textTertiary,
               ),
-            ),
-          ],
+              const SizedBox(height: 12),
+              Text(
+                AppLocalizations.of(context)!.noProfilesMatch,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.textSecondary,
+                ),
+              ),
+              if (_searchQuery.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    _searchController.clear();
+                    setState(() {
+                      _searchQuery = '';
+                      _filteredProfiles = null;
+                    });
+                  },
+                  icon: const Icon(Icons.close_rounded, size: 16),
+                  label: const Text('清除搜索条件'),
+                ),
+              ],
+            ],
+          ),
         ),
       );
     }
@@ -6247,10 +6924,43 @@ class _ProfilesScreenState extends State<ProfilesScreen>
         (PlatformX.isAndroid || PlatformX.isIOS) &&
         reader != null &&
         VoWifiService.supports(reader);
+    final compactMode = AppSettings().compactProfileCards;
+    final hasActiveHero =
+        !compactMode && filteredProfiles.any((p) => p.enabled);
+    final activeVoWifi = VoWifiSessionOwner.instance.activeService;
+    final crossReaderVoWifi =
+        activeVoWifi != null &&
+        reader != null &&
+        activeVoWifi.reader.id != reader.id;
+    final hasActiveSearch =
+        _searchQuery.isNotEmpty ||
+        AppSettings().profileSortType != ProfileSortType.none;
 
     return ProfileListSection(
       key: const PageStorageKey('profile_list'),
       profiles: filteredProfiles,
+      totalProfileCount: _profiles?.length,
+      hasActiveSearch: hasActiveSearch,
+      searchBar: AppSettings().showProfileSearch
+          ? ProfileSearchSortRow(
+              padding: 0,
+              controller: _searchController,
+              hasQuery: _searchQuery.isNotEmpty,
+              onClear: () {
+                _searchController.clear();
+                setState(() {
+                  _searchQuery = '';
+                  _filteredProfiles = null;
+                });
+              },
+              onSearchChanged: (v) {
+                setState(() {
+                  _searchQuery = v;
+                  _filteredProfiles = null;
+                });
+              },
+            )
+          : null,
       eid: _eid,
       togglingIccid: _togglingIccid,
       deletingIccid: _deletingIccid,
@@ -6261,13 +6971,39 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       isLocked: isLocked,
       onToggle: _toggleProfile,
       onMenu: (p, key) => _showProfileContextMenu(p, anchorKey: key),
+      onMenuAt: (p, key, pos) =>
+          _showProfileContextMenu(p, anchorKey: key, position: pos),
       onTagTap: _openTagManager,
       onRefresh: _listProfiles,
+      heroVoWifiBayBuilder: (showInlineVoWifi && hasActiveHero)
+          ? (heroProfile) {
+              final bottomData = PluginManager().getMergedProfileCardBottomData(
+                heroProfile,
+              );
+              return HomeVoWifiCard(
+                adapter: _adapter,
+                reader: reader,
+                profiles: _profiles ?? filteredProfiles,
+                isSwitchingProfile:
+                    _isSwitching || ProfilesScreen.isSwitchingGlobal,
+                embeddedInHeroCard: true,
+                hideDuplicatePhone: bottomData?.phoneNumber != null,
+                onOpenConsole:
+                    ({int initialTab = 0, String? overrideIccid}) =>
+                        _openVoWifi(
+                          initialTab: initialTab,
+                          overrideIccid: overrideIccid,
+                        ),
+              );
+            }
+          : null,
       topCard: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           TemporaryOtpSessionBanner(onReverted: _listProfiles),
-          if (showInlineVoWifi)
+          if (crossReaderVoWifi)
+            _buildCrossReaderVoWifiStrip(tokens, activeVoWifi),
+          if (showInlineVoWifi && !hasActiveHero)
             HomeVoWifiCard(
               adapter: _adapter,
               reader: reader,
@@ -6285,12 +7021,162 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     );
   }
 
+  Widget _buildCrossReaderVoWifiStrip(
+    PilotThemeTokens tokens,
+    VoWifiService activeVoWifi,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: tokens.surfaceActive,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(tokens.mediumRadius),
+          side: BorderSide(color: tokens.success.withValues(alpha: 0.45)),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(tokens.mediumRadius),
+          onTap: () => _openVoWifi(initialTab: 0),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8.5),
+            child: Row(
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: tokens.success,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '后台 Wi-Fi 通话运行中 · ${activeVoWifi.reader.name.split('|').first.trim()}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                ),
+                Text(
+                  '查看通话 ›',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.success,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLoadingSkeleton(
+    PilotThemeTokens tokens,
+    double padding,
+    double paddingV,
+  ) {
+    Widget bar(double width, double height) => Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: tokens.surfaceElevated,
+        borderRadius: BorderRadius.circular(5),
+      ),
+    );
+
+    return IgnorePointer(
+      child: ListView(
+        physics: const NeverScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(padding, paddingV + 4, padding, 24),
+        children: [
+          Container(
+            height: 116,
+            margin: const EdgeInsets.only(bottom: 14),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: tokens.surface.withValues(alpha: 0.72),
+              borderRadius: BorderRadius.circular(tokens.cardRadius),
+              border: Border.all(color: tokens.borderSubtle),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                bar(92, 16),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: tokens.surfaceElevated,
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        bar(148, 14),
+                        const SizedBox(height: 8),
+                        bar(196, 11),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          for (var i = 0; i < 3; i++)
+            Container(
+              height: 66,
+              margin: const EdgeInsets.only(bottom: 9),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: tokens.surface.withValues(alpha: 0.65),
+                borderRadius: BorderRadius.circular(tokens.cardRadius),
+                border: Border.all(color: tokens.borderSubtle),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: tokens.surfaceElevated,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      bar(132, 13),
+                      const SizedBox(height: 6),
+                      bar(176, 10),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final settings = AppSettings();
     return LayoutBuilder(
-      builder: (context, constraints) {
+      builder: (bannerContext, constraints) {
         final isWide = constraints.maxWidth > 800;
         final isMobileNarrow = PlatformX.isMobile && constraints.maxWidth < 600;
         bool useTabs =
@@ -6493,15 +7379,15 @@ class _ProfilesScreenState extends State<ProfilesScreen>
                     onRefreshNotifications: _loadPendingNotificationCount,
                   ),
 
-                  // Search and Sort Row
-                  if (((_profiles != null && _profiles!.isNotEmpty) ||
-                          _searchQuery.isNotEmpty) &&
+                  // Fallback Search Bar when active query yields 0 matching profiles
+                  if (_searchQuery.isNotEmpty &&
+                      (_getFilteredSortedProfiles().isEmpty) &&
                       AppSettings().showProfileSearch)
                     RepaintBoundary(
                       child: ProfileSearchSortRow(
                         padding: padding,
                         controller: _searchController,
-                        hasQuery: _searchQuery.isNotEmpty,
+                        hasQuery: true,
                         onClear: () {
                           _searchController.clear();
                           setState(() {
@@ -6642,51 +7528,39 @@ class _ProfilesScreenState extends State<ProfilesScreen>
                       AppSettings().showLogConsole)
                     Builder(
                       builder: (context) {
-                        final maxConsole = (constraints.maxHeight - 140).clamp(
-                          120.0,
-                          double.infinity,
-                        );
+                        final dockClearance = !isWide
+                            ? MediaQuery.paddingOf(context).bottom + 78.0
+                            : 0.0;
+                        final maxConsole =
+                            (constraints.maxHeight - 140 - dockClearance).clamp(
+                              120.0,
+                              double.infinity,
+                            );
                         final height = _consoleHeight.clamp(120.0, maxConsole);
-                        return SizedBox(
-                          height: height,
-                          child: LogConsole(
-                            onClose: () async {
-                              await AppSettings().setShowLogConsole(false);
-                              if (mounted) setState(() {});
-                            },
-                            onResize: (dy) => setState(() {
-                              // Dragging the handle up grows the console.
-                              _consoleHeight = (height - dy).clamp(
-                                120.0,
-                                maxConsole,
-                              );
-                            }),
+                        return Padding(
+                          padding: EdgeInsets.only(bottom: dockClearance),
+                          child: SizedBox(
+                            height: height,
+                            child: LogConsole(
+                              onClose: () async {
+                                await AppSettings().setShowLogConsole(false);
+                                if (mounted) setState(() {});
+                              },
+                              onResize: (dy) => setState(() {
+                                // Dragging the handle up grows the console.
+                                _consoleHeight = (height - dy).clamp(
+                                  120.0,
+                                  maxConsole,
+                                );
+                              }),
+                            ),
                           ),
                         );
                       },
                     ),
                 ],
               ),
-              floatingActionButton:
-                  (_profiles?.isNotEmpty ?? false) && !PlatformX.isMobile
-                  ? FloatingActionButton.extended(
-                      onPressed: _listProfiles,
-                      backgroundColor: theme.colorScheme.primary,
-                      foregroundColor: Colors.white,
-                      elevation: 4,
-                      icon: _loading
-                          ? const LoadingSpinner(
-                              size: 18,
-                              color: Colors.white,
-                              strokeWidth: 2,
-                            )
-                          : const Icon(Icons.refresh),
-                      label: Text(
-                        AppLocalizations.of(context)!.refresh,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                    )
-                  : null,
+              floatingActionButton: null,
             ),
           ],
         );
@@ -6698,26 +7572,36 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     VoidCallback? onRetry,
     VoidCallback? onClear,
   }) async {
-    final confirmed = await showDialog<bool>(
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final confirmed = await showGeneralDialog<bool>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
-        title: const Text('重置 OMAPI 安全保护锁？'),
-        content: const Text(
-          '如果是覆盖安装更新或系统后台强杀触发的保护锁，重置后会立即清掉安全标记并重新连接内置卡槽，无需重启手机。\n\n'
-          '如果刚才确实在切换/写入 eSIM 途中发生通道故障，仍建议重启手机后再试。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(false),
-            child: const Text('取消'),
+      barrierDismissible: true,
+      barrierLabel: '取消',
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
+      pageBuilder: (dialogCtx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(dialogCtx);
+        return SimpleDialogContainer(
+          title: '重置 OMAPI 安全保护锁？',
+          secondaryActionLabel: '取消',
+          onSecondaryAction: () => Navigator.of(dialogCtx).pop(false),
+          primaryActionLabel: '确认重置并重连',
+          onPrimaryAction: () => Navigator.of(dialogCtx).pop(true),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Text(
+              '如果是覆盖安装更新或系统后台强杀触发的保护锁，重置后会立即清掉安全标记并重新连接内置卡槽，无需重启手机。\n\n'
+              '如果刚才确实在切换/写入 eSIM 途中发生通道故障，仍建议重启手机后再试。',
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.5,
+                color: tokens.textSecondary,
+              ),
+            ),
           ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(true),
-            child: const Text('确认重置并重连'),
-          ),
-        ],
-      ),
+        );
+      },
     );
     if (confirmed != true || !mounted) return;
 
@@ -6784,7 +7668,6 @@ class ProfileSearchSortRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final tokens = PilotThemeTokens.of(context);
     final l10n = AppLocalizations.of(context)!;
     final barRadius = tokens.smallRadius;
@@ -6939,25 +7822,25 @@ class ProfileSearchSortRow extends StatelessWidget {
                         ProfileSortType.none,
                         l10n.sortDefault,
                         currentSort,
-                        theme,
+                        tokens,
                       ),
                       _buildSortItem(
                         ProfileSortType.nickname,
                         l10n.sortNickname,
                         currentSort,
-                        theme,
+                        tokens,
                       ),
                       _buildSortItem(
                         ProfileSortType.country,
                         l10n.sortCountry,
                         currentSort,
-                        theme,
+                        tokens,
                       ),
                       _buildSortItem(
                         ProfileSortType.iccid,
                         l10n.sortIccid,
                         currentSort,
-                        theme,
+                        tokens,
                       ),
                     ],
                   ),
@@ -6974,7 +7857,7 @@ class ProfileSearchSortRow extends StatelessWidget {
     ProfileSortType value,
     String label,
     ProfileSortType currentSort,
-    ThemeData theme,
+    PilotThemeTokens tokens,
   ) {
     final isSelected = value == currentSort;
     return PopupMenuItem<ProfileSortType>(
@@ -6982,19 +7865,19 @@ class ProfileSearchSortRow extends StatelessWidget {
       child: Row(
         children: [
           Icon(
-            isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
+            isSelected
+                ? Icons.radio_button_checked_rounded
+                : Icons.radio_button_off_rounded,
             size: 18,
-            color: isSelected ? theme.colorScheme.primary : theme.disabledColor,
+            color: isSelected ? tokens.primary : tokens.textTertiary,
           ),
           const SizedBox(width: 12),
           Text(
             label,
             style: TextStyle(
-              fontSize: 14,
-              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-              color: isSelected
-                  ? theme.colorScheme.primary
-                  : theme.colorScheme.onSurface,
+              fontSize: 13.5,
+              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+              color: isSelected ? tokens.primary : tokens.textPrimary,
             ),
           ),
         ],

@@ -116,27 +116,36 @@ class NetworkStatusPlugin :
         when (call.method) {
             "isSupported" -> result.success(isSupported(appContext))
             "refresh" -> {
-                // The page asks for data right after it subscribes, and the
-                // platform's onListen can still be in flight at that moment.
-                // Answering "not_listening" left the page empty until the app
-                // was restarted, so start monitoring here and return the
-                // snapshot instead of erroring.
-                if (subscriptionsListener == null) {
-                    startMonitoring()
-                }
-                val error = refreshSubscriptions()
-                if (error == null) {
-                    result.success(snapshotMap())
+                // Only refresh active callbacks when an EventChannel subscriber is
+                // attached; otherwise perform a leak-free one-shot read so background
+                // callers never leave permanent SignalStrengthsListeners registered.
+                if (eventSink != null) {
+                    if (subscriptionsListener == null) {
+                        startMonitoring()
+                    }
+                    val error = refreshSubscriptions()
+                    if (error == null) {
+                        result.success(snapshotMap())
+                    } else {
+                        result.error(error, error, null)
+                    }
                 } else {
-                    result.error(error, error, null)
+                    val (error, payload) = readOneShotSnapshot()
+                    if (error == null) {
+                        result.success(payload)
+                    } else {
+                        result.error(error, error, null)
+                    }
                 }
             }
             "snapshot" -> {
-                if (subscriptionsListener == null) {
-                    startMonitoring()
+                if (eventSink != null && subscriptionsListener != null) {
+                    refreshSubscriptions()
+                    result.success(snapshotMap())
+                } else {
+                    val (_, payload) = readOneShotSnapshot()
+                    result.success(payload)
                 }
-                refreshSubscriptions()
-                result.success(snapshotMap())
             }
             "accelerateNetworkSearch" -> {
                 val ctx = appContext
@@ -281,6 +290,93 @@ class NetworkStatusPlugin :
         }
 
         refreshSubscriptions()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun readOneShotSnapshot(): Pair<String?, Map<String, Any?>> {
+        val context = appContext ?: return "telephony_unavailable" to mapOf(
+            "error" to "telephony_unavailable",
+            "subscriptions" to emptyList<Map<String, Any?>>(),
+        )
+        val error = availabilityError(context)
+        if (error != null) {
+            return error to mapOf(
+                "error" to error,
+                "subscriptions" to emptyList<Map<String, Any?>>(),
+            )
+        }
+        val manager = context.getSystemService(SubscriptionManager::class.java)
+        val telephonyManager = context.getSystemService(TelephonyManager::class.java)
+        if (manager == null || telephonyManager == null) {
+            return "telephony_unavailable" to mapOf(
+                "error" to "telephony_unavailable",
+                "subscriptions" to emptyList<Map<String, Any?>>(),
+            )
+        }
+        val activeSubscriptions = try {
+            manager.activeSubscriptionInfoList.orEmpty()
+        } catch (_: SecurityException) {
+            return "permission_required" to mapOf(
+                "error" to "permission_required",
+                "subscriptions" to emptyList<Map<String, Any?>>(),
+            )
+        } catch (_: RuntimeException) {
+            return "telephony_unavailable" to mapOf(
+                "error" to "telephony_unavailable",
+                "subscriptions" to emptyList<Map<String, Any?>>(),
+            )
+        }
+        val items = activeSubscriptions.map { info ->
+            val subscriptionId = info.subscriptionId
+            val subManager = runCatching { telephonyManager.createForSubscriptionId(subscriptionId) }.getOrNull()
+            val liveService = subManager?.let {
+                runCatching { it.serviceState }.getOrNull()?.let(::extractServiceState)
+            }
+            val liveSignal = subManager?.let {
+                runCatching { it.signalStrength }.getOrNull()?.let(::extractSignalStrength)
+            }
+            val tmRoaming = subManager?.let {
+                runCatching { it.isNetworkRoaming }.getOrDefault(false)
+            } ?: false
+            val tmOperator = subManager?.let {
+                runCatching { it.networkOperatorName?.takeIf { name -> !isPlaceholderCarrierName(name) } }.getOrNull()
+            }
+            val rawSubCarrier = info.carrierName?.toString()?.takeIf(String::isNotBlank)
+            val validCarrier = liveService?.third
+                ?: tmOperator
+                ?: rawSubCarrier?.takeIf { !isPlaceholderCarrierName(it) }
+            val rawIsEmergencyOrNoService = rawSubCarrier != null &&
+                isPlaceholderCarrierName(rawSubCarrier) &&
+                liveService?.third == null &&
+                tmOperator == null
+            val effectiveServiceState = when {
+                rawIsEmergencyOrNoService -> ServiceState.STATE_OUT_OF_SERVICE
+                liveService != null -> liveService.first
+                else -> null
+            }
+            val effectiveRoaming = when {
+                liveService?.second == true || tmRoaming -> true
+                liveService != null -> liveService.second
+                else -> null
+            }
+            SubscriptionSnapshot(
+                subscriptionId = subscriptionId,
+                slotIndex = info.simSlotIndex,
+                displayName = info.displayName?.toString()?.takeIf(String::isNotBlank),
+                carrierName = validCarrier ?: rawSubCarrier,
+                serviceState = effectiveServiceState,
+                roaming = effectiveRoaming,
+                signalDbm = liveSignal?.first,
+                signalLevel = liveSignal?.second,
+                error = null,
+            )
+        }
+            .sortedWith(compareBy<SubscriptionSnapshot> { it.slotIndex }.thenBy { it.subscriptionId })
+            .map(SubscriptionSnapshot::toMap)
+        return null to mapOf(
+            "error" to null,
+            "subscriptions" to items,
+        )
     }
 
     @SuppressLint("MissingPermission")

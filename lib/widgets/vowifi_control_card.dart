@@ -5,15 +5,11 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../services/remote_profile_controller.dart';
 import '../services/vowifi_platform_service.dart';
-import '../settings/app_settings.dart';
-import '../widgets/glass/glass_surface.dart';
+import '../theme/pilot_theme_tokens.dart';
+import 'common/loading_spinner.dart';
+import 'common/pilot_visuals.dart';
 
 /// Controls the phone's own Wi-Fi Calling switch for the selected subscription.
-///
-/// This is a different feature from the VoWiFi tab, which runs its own ePDG
-/// tunnel from a card reader: this card flips the switch the platform's
-/// ImsService honours, so the carrier's own number becomes reachable over Wi-Fi
-/// in the system dialer and SMS app.
 class VowifiControlCard extends StatefulWidget {
   const VowifiControlCard({super.key, required this.controller});
 
@@ -51,9 +47,6 @@ class _VowifiControlCardState extends State<VowifiControlCard> {
         _capabilities = capabilities;
         _status = status;
         _loading = false;
-        // A null status means the controller could not resolve which
-        // subscription the selected reader serves. Saying so is more useful
-        // than showing an empty card that looks like a bug.
         if (status == null) _error = 'no_subscription';
       });
     } catch (e) {
@@ -105,48 +98,84 @@ class _VowifiControlCardState extends State<VowifiControlCard> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final capabilities = _capabilities;
     final status = _status;
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: _wrap(
-        Column(
+    const modes = <VowifiCallingMode>[
+      VowifiCallingMode.wifiOnly,
+      VowifiCallingMode.wifiPreferred,
+      VowifiCallingMode.cellularPreferred,
+    ];
+    final currentMode = status?.mode == VowifiCallingMode.unknown
+        ? VowifiCallingMode.wifiOnly
+        : (status?.mode ?? VowifiCallingMode.wifiOnly);
+    final selectedModeIdx = modes.indexOf(currentMode).clamp(0, 2);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(color: tokens.border),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Icon(Icons.wifi_calling_3, color: theme.colorScheme.primary),
+                PilotIconBox(
+                  icon: Icons.wifi_calling_3_rounded,
+                  tone: tokens.primary,
+                  size: 38,
+                  iconSize: 19,
+                ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(l10n.wfcTitle, style: theme.textTheme.titleMedium),
-                      Text(l10n.wfcSubtitle, style: theme.textTheme.bodySmall),
+                      Text(
+                        l10n.wfcTitle,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        l10n.wfcSubtitle,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
                     ],
                   ),
                 ),
                 if (_busy)
-                  const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
+                  LoadingSpinner(size: 18, strokeWidth: 2, color: tokens.primary),
               ],
             ),
             if (_loading)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 20),
-                child: Center(child: CircularProgressIndicator()),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 20),
+                child: Center(child: LoadingSpinner(color: tokens.primary)),
               )
             else if (capabilities != null && !capabilities.usable)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
                 child: Text(
                   l10n.wfcRootRequired,
-                  style: theme.textTheme.bodySmall,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.45,
+                    color: tokens.textSecondary,
+                  ),
                 ),
               )
             else if (_error == 'no_subscription')
@@ -154,24 +183,38 @@ class _VowifiControlCardState extends State<VowifiControlCard> {
                 padding: const EdgeInsets.only(top: 12),
                 child: Text(
                   l10n.wfcNoSubscription,
-                  style: theme.textTheme.bodySmall,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.45,
+                    color: tokens.textSecondary,
+                  ),
                 ),
               )
             else if (_error != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),
-                child: Text(
-                  '${l10n.wfcWriteFailed}\n$_error',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.error,
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: tokens.semanticPillDecoration(
+                    tokens.danger,
+                    radius: tokens.smallRadius,
+                  ),
+                  child: Text(
+                    '${l10n.wfcWriteFailed}\n$_error',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: tokens.danger,
+                      height: 1.4,
+                    ),
                   ),
                 ),
               )
             else if (status != null) ...[
-              const Divider(height: 24),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                title: Text(l10n.wfcEnabled),
+              const SizedBox(height: 12),
+              Divider(height: 1, color: tokens.borderSubtle),
+              _buildToggleRow(
+                tokens: tokens,
+                title: l10n.wfcEnabled,
                 value: status.enabled,
                 onChanged: _busy
                     ? null
@@ -179,9 +222,10 @@ class _VowifiControlCardState extends State<VowifiControlCard> {
                         () => widget.controller.setVowifiEnabled(value),
                       ),
               ),
-              SwitchListTile.adaptive(
-                contentPadding: EdgeInsets.zero,
-                title: Text(l10n.wfcRoamingEnabled),
+              Divider(height: 1, color: tokens.borderSubtle),
+              _buildToggleRow(
+                tokens: tokens,
+                title: l10n.wfcRoamingEnabled,
                 value: status.roamingEnabled,
                 onChanged: _busy
                     ? null
@@ -189,48 +233,57 @@ class _VowifiControlCardState extends State<VowifiControlCard> {
                         () => widget.controller.setVowifiRoamingEnabled(value),
                       ),
               ),
-              const SizedBox(height: 8),
-              Text(
-                _modeLabel(l10n, status.mode),
-                style: theme.textTheme.bodyMedium,
-              ),
-              const SizedBox(height: 8),
-              SegmentedButton<VowifiCallingMode>(
-                segments: [
-                  ButtonSegment(
-                    value: VowifiCallingMode.wifiOnly,
-                    label: Text(l10n.wfcModeWifiOnly),
-                  ),
-                  ButtonSegment(
-                    value: VowifiCallingMode.wifiPreferred,
-                    label: Text(l10n.wfcModeWifiPreferred),
-                  ),
-                  ButtonSegment(
-                    value: VowifiCallingMode.cellularPreferred,
-                    label: Text(l10n.wfcModeCellularPreferred),
-                  ),
-                ],
-                selected: {
-                  status.mode == VowifiCallingMode.unknown
-                      ? VowifiCallingMode.wifiOnly
-                      : status.mode,
-                },
-                emptySelectionAllowed: false,
-                onSelectionChanged: _busy
-                    ? null
-                    : (selection) => _apply(
-                        () => widget.controller.setVowifiMode(selection.first),
+              const SizedBox(height: 10),
+              PilotLabeledField(
+                label: _modeLabel(l10n, status.mode),
+                child: IgnorePointer(
+                  ignoring: _busy,
+                  child: Opacity(
+                    opacity: _busy ? 0.6 : 1.0,
+                    child: PilotSegmentedBar(
+                      compact: true,
+                      selectedIndex: selectedModeIdx,
+                      onChanged: (idx) => _apply(
+                        () => widget.controller.setVowifiMode(modes[idx]),
                       ),
+                      items: [
+                        PilotSegmentItem(label: l10n.wfcModeWifiOnly),
+                        PilotSegmentItem(label: l10n.wfcModeWifiPreferred),
+                        PilotSegmentItem(label: l10n.wfcModeCellularPreferred),
+                      ],
+                    ),
+                  ),
+                ),
               ),
               const SizedBox(height: 12),
-              Text(l10n.wfcReloadHint, style: theme.textTheme.bodySmall),
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerLeft,
+              Text(
+                l10n.wfcReloadHint,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.4,
+                  color: tokens.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 42,
                 child: OutlinedButton.icon(
                   onPressed: _busy ? null : _reload,
-                  icon: const Icon(Icons.restart_alt),
-                  label: Text(l10n.wfcReload),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: tokens.textPrimary,
+                    side: BorderSide(color: tokens.border),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(tokens.smallRadius),
+                    ),
+                  ),
+                  icon: const Icon(Icons.restart_alt_rounded, size: 17),
+                  label: Text(
+                    l10n.wfcReload,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -240,19 +293,32 @@ class _VowifiControlCardState extends State<VowifiControlCard> {
     );
   }
 
-  Widget _wrap(Widget child) {
-    if (AppSettings().enableGlassUi) {
-      return GlassSurface(
-        radius: 20,
-        child: Padding(padding: const EdgeInsets.all(16), child: child),
-      );
-    }
-    final theme = Theme.of(context);
-    return Card(
-      elevation: 0,
-      color: theme.colorScheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      child: Padding(padding: const EdgeInsets.all(16), child: child),
+  Widget _buildToggleRow({
+    required PilotThemeTokens tokens,
+    required String title,
+    required bool value,
+    required ValueChanged<bool>? onChanged,
+  }) {
+    return InkWell(
+      onTap: onChanged == null ? null : () => onChanged(!value),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.textPrimary,
+                ),
+              ),
+            ),
+            PilotSwitch(value: value, onChanged: onChanged),
+          ],
+        ),
+      ),
     );
   }
 

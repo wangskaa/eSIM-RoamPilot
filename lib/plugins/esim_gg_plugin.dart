@@ -8,7 +8,9 @@ import '../models/euicc_profile.dart';
 import '../services/card_status_cache.dart';
 import '../services/database_service.dart';
 import 'package:url_launcher/url_launcher.dart';
-import '../theme/app_theme.dart';
+import '../theme/pilot_theme_tokens.dart';
+import '../widgets/common/pilot_visuals.dart';
+import '../widgets/styled_header_scaffold.dart';
 import 'package:dlibphonenumber/dlibphonenumber.dart';
 import '../models/profile_card_bottom_data.dart';
 
@@ -119,21 +121,31 @@ class EsimGgPlugin extends ProfilePlugin {
     final cacheKey = '${id}_${profile.iccid}';
     final data = CardStatusCache().getCardStatusSync(cacheKey);
     if (data == null) {
+      final tokens = PilotThemeTokens.of(context);
       return Padding(
         padding: const EdgeInsets.only(top: 4.0),
-        child: Row(
-          children: [
-            Icon(
-              Icons.verified_user_outlined,
-              size: 12,
-              color: Colors.blue[700],
-            ),
-            const SizedBox(width: 4),
-            Text(
-              AppLocalizations.of(context)!.pluginEsimGgProfile,
-              style: AppTheme.badgeTextStyle(context, Colors.blue[700]!),
-            ),
-          ],
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+          decoration: tokens.semanticPillDecoration(tokens.primary, radius: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.verified_user_outlined,
+                size: 12,
+                color: tokens.primary,
+              ),
+              const SizedBox(width: 4),
+              Text(
+                AppLocalizations.of(context)!.pluginEsimGgProfile,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.primary,
+                ),
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -178,7 +190,7 @@ class EsimGgPlugin extends ProfilePlugin {
         packageName != null && remainingRaw != null && totalRaw != null;
 
     return ProfileCardBottomData(
-      themeColor: Colors.blue,
+      themeColor: const Color(0xFF4F46E5),
       phoneNumber: number,
       lineExpiry: null, // User requested no line expiry for eSIM.gg
       balance: (balance is num)
@@ -205,30 +217,69 @@ class EsimGgPortalPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(AppLocalizations.of(context)!.pluginEsimGgPortal),
-      ),
+    final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
+
+    return StyledHeaderScaffold(
+      title: l10n.pluginEsimGgPortal,
       body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(
-              Icons.shopping_bag_outlined,
-              size: 64,
-              color: Colors.blue,
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 360),
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: tokens.surface,
+              borderRadius: BorderRadius.circular(tokens.cardRadius),
+              border: Border.all(color: tokens.border),
             ),
-            const SizedBox(height: 24),
-            Text(
-              AppLocalizations.of(context)!.pluginEsimGgWelcome,
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PilotIconBox(
+                  icon: Icons.shopping_bag_outlined,
+                  tone: tokens.primary,
+                  size: 52,
+                  iconSize: 24,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  l10n.pluginEsimGgWelcome,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  height: 45,
+                  child: FilledButton.icon(
+                    onPressed: () => _launchUrl('https://esim.gg/'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: tokens.primarySolid,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          tokens.smallRadius + 1,
+                        ),
+                      ),
+                    ),
+                    icon: const Icon(Icons.open_in_new_rounded, size: 17),
+                    label: Text(
+                      l10n.pluginVisitWebsite,
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: () => _launchUrl('https://esim.gg/'),
-              child: Text(AppLocalizations.of(context)!.pluginVisitWebsite),
-            ),
-          ],
+          ),
         ),
       ),
     );

@@ -13,6 +13,8 @@ import '../utils/crypto_utils.dart';
 import '../utils/iccid_formatter.dart';
 import '../utils/size_formatter.dart';
 import '../widgets/styled_header_scaffold.dart';
+import '../widgets/common/pilot_visuals.dart';
+import '../widgets/common/simple_dialog_container.dart';
 import '../theme/app_theme.dart';
 import '../logic/profile_download_session.dart';
 import '../widgets/lpa_text_editing_controller.dart';
@@ -34,6 +36,17 @@ class BatchDownloadItem {
   bool isSuccess = false;
   bool isError = false;
   String? message;
+
+  String localizedStatus(bool isZh) {
+    if (!isZh) return status;
+    return switch (status) {
+      'Pending' => '待处理',
+      'Running' => '写入中',
+      'Success' => '已完成',
+      'Error' => '失败',
+      _ => status,
+    };
+  }
 
   BatchDownloadItem({required this.lpa});
 }
@@ -217,7 +230,7 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
                 content: Text(
                   AppLocalizations.of(context)!.insufficientSpaceStoppingBatch,
                 ),
-                backgroundColor: Colors.red,
+                backgroundColor: PilotThemeTokens.of(context).danger,
               ),
             );
           }
@@ -678,46 +691,71 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
   Future<String?> _promptConfirmationCode(int index, String smdp) async {
     final item = _items[index];
     final TextEditingController ccController = TextEditingController();
-    return showDialog<String>(
+    return showGeneralDialog<String>(
       context: context,
       barrierDismissible: false,
-      builder: (context) {
-        return AlertDialog(
-          title: Text(AppLocalizations.of(context)!.confirmationCodeRequired),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                "${AppLocalizations.of(context)!.lpa}: ${item.lpa}",
-                style: const TextStyle(fontSize: 12),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                "${AppLocalizations.of(context)!.smdp}: $smdp",
-                style: const TextStyle(fontSize: 12),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: ccController,
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context)!.confirmationCode,
-                  hintText: AppLocalizations.of(context)!.enterConfirmationCode,
+      barrierLabel: AppLocalizations.of(context)!.cancel,
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (dialogCtx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(dialogCtx);
+        final l10n = AppLocalizations.of(dialogCtx)!;
+        return SimpleDialogContainer(
+          title: l10n.confirmationCodeRequired,
+          secondaryActionLabel: l10n.cancel,
+          onSecondaryAction: () => Navigator.pop(dialogCtx),
+          primaryActionLabel: l10n.ok,
+          onPrimaryAction: () =>
+              Navigator.pop(dialogCtx, ccController.text.trim()),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: tokens.cockpitSurface,
+                    borderRadius: BorderRadius.circular(tokens.smallRadius),
+                    border: Border.all(color: tokens.borderSubtle),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        "${l10n.lpa}: ${item.lpa}",
+                        style: tokens.monoStyle(
+                          fontSize: 11.5,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        "${l10n.smdp}: $smdp",
+                        style: tokens.monoStyle(
+                          fontSize: 11.5,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                autofocus: true,
-              ),
-            ],
+                const SizedBox(height: 14),
+                PilotLabeledField(
+                  label: l10n.confirmationCode,
+                  child: TextField(
+                    controller: ccController,
+                    autofocus: true,
+                    style: tokens.monoStyle(fontSize: 13.5),
+                    decoration: InputDecoration(
+                      hintText: l10n.enterConfirmationCode,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(AppLocalizations.of(context)!.cancel),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(context, ccController.text.trim()),
-              child: Text(AppLocalizations.of(context)!.ok),
-            ),
-          ],
         );
       },
     ).whenComplete(
@@ -769,7 +807,7 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
             content: Text(
               AppLocalizations.of(context)!.exportFailed(e.toString()),
             ),
-            backgroundColor: Colors.red,
+            backgroundColor: PilotThemeTokens.of(context).danger,
           ),
         );
       }
@@ -785,15 +823,21 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final l10n = AppLocalizations.of(context)!;
+    final overCapacity =
+        _remainingSpace != null && _totalPredictedSize > _remainingSpace!;
 
     return StyledHeaderScaffold(
       title: l10n.batchDownloadTitle,
+      subtitle: '最多同时批量写入 20 张 LPA 激活码 · 实时 NVRAM 余量比对',
       actions: [
         if (_items.isNotEmpty)
           IconButton(
-            icon: const Icon(Icons.file_download_outlined),
+            icon: Icon(
+              Icons.file_download_outlined,
+              color: tokens.textSecondary,
+            ),
             tooltip: l10n.exportCsv,
             onPressed: _exportCsv,
           ),
@@ -801,138 +845,139 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (_remainingSpace != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Text(
-                      "${l10n.remainingSpace}: ${SizeFormatter.format(_remainingSpace!)}",
-                      style: TextStyle(
-                        color: theme.colorScheme.primary,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ),
-                if (_totalPredictedSize > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                borderRadius: BorderRadius.circular(tokens.cardRadius),
+                border: Border.all(color: tokens.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_remainingSpace != null || _totalPredictedSize > 0) ...[
+                    Row(
                       children: [
-                        Row(
-                          children: [
-                            Text(
-                              "${l10n.estimatedDownloadSize}: ${SizeFormatter.format(_totalPredictedSize)}",
-                              style: TextStyle(
-                                color: theme.colorScheme.onSurface.withValues(
-                                  alpha: 0.6,
-                                ),
-                                fontSize: 13,
+                        if (_remainingSpace != null) ...[
+                          NvramSegmentedBar(
+                            freeBytes: _remainingSpace!,
+                            compact: true,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '${l10n.remainingSpace}: ${SizeFormatter.format(_remainingSpace!)}',
+                              style: tokens.tabularStyle(
+                                color: tokens.textPrimary,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12.5,
                               ),
                             ),
-                            if (_remainingSpace != null &&
-                                _totalPredictedSize > _remainingSpace!) ...[
-                              const SizedBox(width: 8),
-                              Icon(
-                                Icons.warning_amber_rounded,
-                                size: 16,
-                                color: theme.colorScheme.error,
-                              ),
-                            ],
-                          ],
-                        ),
-                        if (_remainingSpace != null &&
-                            _totalPredictedSize > _remainingSpace!)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 4),
+                          ),
+                        ] else
+                          const Spacer(),
+                        if (_totalPredictedSize > 0)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2.5,
+                            ),
+                            decoration: overCapacity
+                                ? tokens.semanticPillDecoration(
+                                    tokens.danger,
+                                    radius: 6,
+                                  )
+                                : tokens.neutralPillDecoration(radius: 6),
                             child: Text(
-                              l10n.insufficientStorageWarning,
-                              style: TextStyle(
-                                color: theme.colorScheme.error,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
+                              '${l10n.estimatedDownloadSize}: ${SizeFormatter.format(_totalPredictedSize)}',
+                              style: tokens.tabularStyle(
+                                color: overCapacity
+                                    ? tokens.danger
+                                    : tokens.textSecondary,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ),
                       ],
                     ),
-                  ),
-                TextField(
-                  controller: _inputController,
-                  maxLines: 5,
-                  enabled: !_isProcessing,
-                  decoration: InputDecoration(
-                    hintText: l10n.batchDownloadHint,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    filled: true,
-                    fillColor: AppTheme.surfaceSubtle(context),
-                  ),
-                  onChanged: (_) {
-                    if (!_isFinished) {
-                      _parseInput();
-                    }
-                  },
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        l10n.foundLpaCodes(_items.length),
-                        style: TextStyle(
-                          color: AppTheme.onSurfaceSubtle(context),
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                    if (_isProcessing)
-                      ElevatedButton.icon(
-                        onPressed: _stopRequested
-                            ? null
-                            : () => setState(() => _stopRequested = true),
-                        icon: const Icon(Icons.stop),
-                        label: Text(
-                          _stopRequested ? l10n.stopping : l10n.stopBatch,
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: theme.colorScheme.error,
-                          foregroundColor: theme.colorScheme.onError,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                            vertical: 12,
-                          ),
-                        ),
-                      )
-                    else
-                      ElevatedButton.icon(
-                        onPressed: (_items.isEmpty) ? null : _startBatch,
-                        icon: const Icon(Icons.play_arrow),
-                        label: Text(l10n.startBatch),
-                        style: ElevatedButton.styleFrom(
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                            vertical: 12,
+                    if (overCapacity)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          l10n.insufficientStorageWarning,
+                          style: TextStyle(
+                            color: tokens.danger,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
+                    const SizedBox(height: 12),
                   ],
-                ),
-              ],
+                  PilotLabeledField(
+                    label: '批量 LPA 激活码队列（每行 1 条 LPA:1\$ 激活码）',
+                    child: TextField(
+                      controller: _inputController,
+                      minLines: 3,
+                      maxLines: 5,
+                      enabled: !_isProcessing,
+                      style: tokens.tabularStyle(
+                        fontSize: 12.5,
+                        height: 1.4,
+                        color: tokens.textPrimary,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: l10n.batchDownloadHint,
+                      ),
+                      onChanged: (_) {
+                        if (!_isFinished) {
+                          _parseInput();
+                        }
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          l10n.foundLpaCodes(_items.length),
+                          style: tokens.tabularStyle(
+                            color: tokens.textSecondary,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ),
+                      if (_isProcessing)
+                        FilledButton.icon(
+                          onPressed: _stopRequested
+                              ? null
+                              : () => setState(() => _stopRequested = true),
+                          icon: const Icon(Icons.stop_rounded, size: 18),
+                          label: Text(
+                            _stopRequested ? l10n.stopping : l10n.stopBatch,
+                          ),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: tokens.danger,
+                            foregroundColor: Colors.white,
+                          ),
+                        )
+                      else
+                        FilledButton.icon(
+                          onPressed: _items.isEmpty ? null : _startBatch,
+                          icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                          label: Text(l10n.startBatch),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
-          const Divider(height: 1),
+          Divider(height: 1, color: tokens.borderSubtle),
           Expanded(
             child: _items.isEmpty
                 ? Center(
@@ -977,8 +1022,8 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
                                     label: Text(
                                       "#",
                                       style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        color: theme.colorScheme.primary,
+                                        fontWeight: FontWeight.w800,
+                                        color: tokens.primary,
                                       ),
                                     ),
                                   ),
@@ -986,8 +1031,8 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
                                     label: Text(
                                       l10n.lpa,
                                       style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        color: theme.colorScheme.primary,
+                                        fontWeight: FontWeight.w800,
+                                        color: tokens.primary,
                                       ),
                                     ),
                                   ),
@@ -995,8 +1040,8 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
                                     label: Text(
                                       l10n.status,
                                       style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        color: theme.colorScheme.primary,
+                                        fontWeight: FontWeight.w800,
+                                        color: tokens.primary,
                                       ),
                                     ),
                                   ),
@@ -1004,8 +1049,8 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
                                     label: Text(
                                       l10n.iccid,
                                       style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        color: theme.colorScheme.primary,
+                                        fontWeight: FontWeight.w800,
+                                        color: tokens.primary,
                                       ),
                                     ),
                                   ),
@@ -1013,8 +1058,8 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
                                     label: Text(
                                       l10n.size,
                                       style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        color: theme.colorScheme.primary,
+                                        fontWeight: FontWeight.w800,
+                                        color: tokens.primary,
                                       ),
                                     ),
                                   ),
@@ -1023,15 +1068,28 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
                                   ), // For actions
                                 ],
                                 rows: List.generate(_items.length, (index) {
+                                  final isZh = Localizations.localeOf(
+                                    context,
+                                  ).languageCode.startsWith('zh');
                                   final item = _items[index];
                                   final isCurrent = index == _currentIndex;
                                   final isPending =
                                       !_isProcessing || index > _currentIndex;
+                                  final statusLabel = item.localizedStatus(
+                                    isZh,
+                                  );
 
                                   return DataRow(
                                     selected: isCurrent,
                                     cells: [
-                                      DataCell(Text("${index + 1}")),
+                                      DataCell(
+                                        Text(
+                                          "${index + 1}",
+                                          style: tokens.tabularStyle(
+                                            fontSize: 12.5,
+                                          ),
+                                        ),
+                                      ),
                                       DataCell(
                                         ConstrainedBox(
                                           constraints: const BoxConstraints(
@@ -1040,6 +1098,9 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
                                           child: Text(
                                             item.lpa,
                                             overflow: TextOverflow.ellipsis,
+                                            style: tokens.monoStyle(
+                                              fontSize: 12,
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -1052,61 +1113,79 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
                                               if (item.isSuccess)
-                                                const Icon(
-                                                  Icons.check_circle,
-                                                  color: Colors.green,
+                                                Icon(
+                                                  Icons.check_circle_rounded,
+                                                  color: tokens.success,
                                                   size: 18,
                                                 )
                                               else if (item.isError)
-                                                const Icon(
-                                                  Icons.cancel,
-                                                  color: Colors.red,
+                                                Icon(
+                                                  Icons.cancel_rounded,
+                                                  color: tokens.danger,
                                                   size: 18,
                                                 )
                                               else if (isCurrent)
-                                                const SizedBox(
+                                                SizedBox(
                                                   width: 14,
                                                   height: 14,
                                                   child:
                                                       CircularProgressIndicator(
                                                         strokeWidth: 2,
+                                                        color: tokens.primary,
                                                       ),
                                                 )
                                               else
-                                                const Icon(
-                                                  Icons.help_outline,
-                                                  color: Colors.grey,
+                                                Icon(
+                                                  Icons.schedule_rounded,
+                                                  color: tokens.textTertiary,
                                                   size: 18,
                                                 ),
                                               const SizedBox(width: 8),
                                               Expanded(
                                                 child: Text(
                                                   item.message != null
-                                                      ? "${item.status}: ${item.message}"
-                                                      : item.status,
+                                                      ? "$statusLabel: ${item.message}"
+                                                      : statusLabel,
                                                   overflow:
                                                       TextOverflow.ellipsis,
                                                   maxLines: 2,
+                                                  style: TextStyle(
+                                                    fontSize: 12.5,
+                                                    color: item.isError
+                                                        ? tokens.danger
+                                                        : tokens.textPrimary,
+                                                  ),
                                                 ),
                                               ),
                                             ],
                                           ),
                                         ),
                                       ),
-                                      DataCell(Text(item.iccid ?? '-')),
+                                      DataCell(
+                                        Text(
+                                          item.iccid ?? '-',
+                                          style: tokens.monoStyle(
+                                            fontSize: 12,
+                                            color: tokens.textSecondary,
+                                          ),
+                                        ),
+                                      ),
                                       DataCell(
                                         Text(
                                           item.size != null
                                               ? SizeFormatter.format(item.size!)
                                               : '-',
+                                          style: tokens.tabularStyle(
+                                            fontSize: 12.5,
+                                          ),
                                         ),
                                       ),
                                       DataCell(
                                         isPending
                                             ? IconButton(
-                                                icon: const Icon(
+                                                icon: Icon(
                                                   Icons.remove_circle_outline,
-                                                  color: Colors.red,
+                                                  color: tokens.danger,
                                                   size: 20,
                                                 ),
                                                 onPressed: () =>

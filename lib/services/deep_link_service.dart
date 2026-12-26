@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../logic/signing_logic.dart';
 import '../adapter/composite_adapter.dart';
+import '../theme/pilot_theme_tokens.dart';
 import '../utils/platform_adapter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../main.dart'; // To get navigatorKey
@@ -303,10 +304,13 @@ class DeepLinkService {
       _log.severe("Deep link signing failed: $e");
       final navContext = navigatorKey.currentContext;
       if (navContext != null && navContext.mounted) {
+        final isZh = Localizations.localeOf(
+          navContext,
+        ).languageCode.startsWith('zh');
         ScaffoldMessenger.maybeOf(navContext)?.showSnackBar(
           SnackBar(
-            content: Text("Signing failed: $e"),
-            backgroundColor: Colors.redAccent,
+            content: Text(isZh ? "签名失败：$e" : "Signing failed: $e"),
+            backgroundColor: PilotThemeTokens.of(navContext).danger,
           ),
         );
       }

@@ -23,10 +23,17 @@ class VoWifiSessionOwner extends ChangeNotifier with WidgetsBindingObserver {
       ? _service
       : null;
   Timer? _poll;
-  bool _foreground = true;
+  bool _foreground = _isLifecycleForeground(
+    WidgetsBinding.instance.lifecycleState,
+  );
   bool _refreshing = false;
   final Map<String, ({String iccid, String alias})> _activeCardsByReader = {};
   final Map<String, String> _aliasesByCanonicalIccid = {};
+
+  static bool _isLifecycleForeground(AppLifecycleState? state) =>
+      state == null ||
+      state == AppLifecycleState.resumed ||
+      state == AppLifecycleState.inactive;
 
   static String canonicalIccid(String iccid) {
     final norm = iccid.replaceAll(RegExp(r'[\s-]'), '').toUpperCase();
@@ -120,16 +127,36 @@ class VoWifiSessionOwner extends ChangeNotifier with WidgetsBindingObserver {
     final current = _service;
     if (current != null && (current.active || current.busy)) return current;
     _poll?.cancel();
-    current?.removeListener(notifyListeners);
+    _poll = null;
+    current?.removeListener(_onServiceChanged);
     current?.dispose();
     final service =
         createService?.call(adapter, reader, iccid) ??
         VoWifiService(adapter: adapter, reader: reader, profileIccid: iccid);
     _service = service;
-    service.addListener(notifyListeners);
+    service.addListener(_onServiceChanged);
     notifyListeners();
-    _poll = Timer.periodic(const Duration(seconds: 2), (_) => _refresh());
+    _syncPollTimer();
     return service;
+  }
+
+  void _onServiceChanged() {
+    _syncPollTimer();
+    notifyListeners();
+  }
+
+  void _syncPollTimer() {
+    final svc = _service;
+    final shouldPoll = _foreground && svc != null && (svc.active || svc.busy);
+    if (shouldPoll && _poll == null) {
+      // Native OnEvent pushes every state transition immediately; a 5s
+      // foreground-only fallback avoids redundant cross-channel JSON polling
+      // and stops completely in standby / when disconnected.
+      _poll = Timer.periodic(const Duration(seconds: 5), (_) => _refresh());
+    } else if (!shouldPoll && _poll != null) {
+      _poll?.cancel();
+      _poll = null;
+    }
   }
 
   Future<void> _refresh() async {
@@ -144,15 +171,19 @@ class VoWifiSessionOwner extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _foreground = state == AppLifecycleState.resumed;
-    if (_foreground) unawaited(_refresh());
+    _foreground = _isLifecycleForeground(state);
+    _syncPollTimer();
+    if (_foreground && _service != null && (_service!.active || _service!.busy)) {
+      unawaited(_refresh());
+    }
   }
 
   @override
   void dispose() {
     _poll?.cancel();
+    _poll = null;
     WidgetsBinding.instance.removeObserver(this);
-    _service?.removeListener(notifyListeners);
+    _service?.removeListener(_onServiceChanged);
     _service?.dispose();
     super.dispose();
   }

@@ -10,6 +10,7 @@ import '../services/notification_service.dart';
 import '../services/smds_discovery_service.dart';
 import '../services/transfer_downloader.dart';
 import '../settings/app_settings.dart';
+import '../theme/pilot_theme_tokens.dart';
 import '../ts43/entitlement.dart';
 import '../ts43/enums.dart';
 import '../ts43/errors.dart';
@@ -19,9 +20,13 @@ import '../ts43/ts43_client.dart';
 import '../ts43/types.dart';
 import '../ts43/websheet.dart';
 import '../utils/imei_codec.dart';
+import '../widgets/common/loading_spinner.dart';
+import '../widgets/common/pilot_visuals.dart';
+import '../widgets/common/simple_dialog_container.dart';
+import '../widgets/styled_header_scaffold.dart';
 
-/// Multi-step wizard driving a TS.43 carrier-managed eSIM transfer of an
-/// eligible (enabled) source profile onto the managed eUICC.
+/// Multi-step Titanium wizard driving a TS.43 carrier-managed eSIM transfer of
+/// an eligible (enabled) source profile onto the managed eUICC.
 class EsimTransferPage extends StatefulWidget {
   final ProfileManager manager;
   final Adapter adapter;
@@ -50,6 +55,7 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
   String? _message;
   String? _error;
   double? _progress;
+  int _activeStep = 0; // 0..3
 
   SourceSimChannel? _source;
   Ts43Client? _client;
@@ -70,11 +76,12 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
 
   AppLocalizations get _l10n => AppLocalizations.of(context)!;
 
-  void _setStatus(String s, {double? progress}) {
+  void _setStatus(String s, {double? progress, int? step}) {
     if (!mounted) return;
     setState(() {
       _status = s;
       _progress = progress;
+      if (step != null) _activeStep = step;
     });
   }
 
@@ -84,13 +91,15 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
       if (!mounted) return;
 
       // 1. Ensure the source profile is enabled and read the target EID.
-      _setStatus(_l10n.transferEnablingSource);
+      _setStatus(_l10n.transferEnablingSource, step: 0);
       String? targetEid;
       final session = await widget.manager.openSession();
       try {
         if (!widget.profile.enabled) {
-          await widget.manager.enableProfile(widget.profile.rawIccid,
-              useChannel: session);
+          await widget.manager.enableProfile(
+            widget.profile.rawIccid,
+            useChannel: session,
+          );
         }
         try {
           targetEid = await widget.manager.getEid(useChannel: session);
@@ -103,7 +112,7 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
       if (!mounted) return;
 
       // 2. Read the source SIM identity over its USIM applet.
-      _setStatus(_l10n.transferReadingSource);
+      _setStatus(_l10n.transferReadingSource, step: 1);
       _source = SourceSimChannel(widget.adapter);
       try {
         _identity = await _source!.probe();
@@ -115,11 +124,13 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
       if (!mounted) return;
 
       // 3. Discover the carrier entitlement configuration.
-      _setStatus(_l10n.transferCheckingEligibility);
+      _setStatus(_l10n.transferCheckingEligibility, step: 2);
       Entitlement entitlement;
       try {
-        entitlement =
-            await Ts43EntitlementDb.discover(_identity!, SimType.esim);
+        entitlement = await Ts43EntitlementDb.discover(
+          _identity!,
+          SimType.esim,
+        );
       } on EntitlementException catch (e) {
         _log.warning('Entitlement discovery failed: $e');
         if (mounted) _terminalError(_l10n.transferNoEntitlement);
@@ -138,15 +149,17 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
         eid: targetEid ?? '',
       );
 
-      _client = Ts43Client(Ts43Config(
-        entitlement: entitlement,
-        source: Endpoint(channel: _source, device: source),
-        target: Endpoint(device: target),
-        appVersion: '1',
-      ));
+      _client = Ts43Client(
+        Ts43Config(
+          entitlement: entitlement,
+          source: Endpoint(channel: _source, device: source),
+          target: Endpoint(device: target),
+          appVersion: '1',
+        ),
+      );
 
       // 5. Run the transfer state machine.
-      _setStatus(_l10n.transferContactingCarrier);
+      _setStatus(_l10n.transferContactingCarrier, step: 3);
       var result = await _client!.transfer();
       if (!mounted) return;
       await _drive(result);
@@ -172,46 +185,58 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
           final event = result.event as UserInputEvent;
           final answer = await _askUserInput(event.message);
           if (answer == null || !mounted) return;
-          _setStatus(_l10n.transferContactingCarrier);
-          result = await _client!
-              .continueFlow(result, ContinueRequest(userInput: answer));
+          _setStatus(_l10n.transferContactingCarrier, step: 3);
+          result = await _client!.continueFlow(
+            result,
+            ContinueRequest(userInput: answer),
+          );
           break;
         case Ts43State.pendingWebsheet:
           final event = result.event as WebsheetEvent;
           final ws = await _openWebsheet(event.websheet);
           if (ws == null || !mounted) return;
-          _setStatus(_l10n.transferContactingCarrier);
-          result = await _client!
-              .continueFlow(result, ContinueRequest(websheet: ws));
+          _setStatus(_l10n.transferContactingCarrier, step: 3);
+          result = await _client!.continueFlow(
+            result,
+            ContinueRequest(websheet: ws),
+          );
           break;
         case Ts43State.pendingSourceProfileDeletion:
           final event = result.event as SourceProfileDeletionEvent;
           final ok = await _deleteSourceProfile(event.iccid);
           if (!ok || !mounted) return;
-          _setStatus(_l10n.transferContactingCarrier);
+          _setStatus(_l10n.transferContactingCarrier, step: 3);
           result = await _client!.continueFlow(
-              result, const ContinueRequest(sourceProfileDeleted: true));
+            result,
+            const ContinueRequest(sourceProfileDeleted: true),
+          );
           break;
         case Ts43State.pendingDownload:
           final iccid = await _downloadProfile(result.downloadConfig);
           if (!mounted) return;
-          _setStatus(_l10n.transferContactingCarrier);
-          result = await _client!
-              .completeActivation(result, ActivationResult(iccid: iccid ?? ''));
+          _setStatus(_l10n.transferContactingCarrier, step: 3);
+          result = await _client!.completeActivation(
+            result,
+            ActivationResult(iccid: iccid ?? ''),
+          );
           break;
         case Ts43State.pendingSmdsDiscovery:
           final iccid = await _smdsDiscoverAndDownload();
-          if (iccid == null || !mounted) return; // terminal state handled or cancelled
-          _setStatus(_l10n.transferContactingCarrier);
-          result = await _client!
-              .completeActivation(result, ActivationResult(iccid: iccid));
+          if (iccid == null || !mounted) return;
+          _setStatus(_l10n.transferContactingCarrier, step: 3);
+          result = await _client!.completeActivation(
+            result,
+            ActivationResult(iccid: iccid),
+          );
           break;
         case Ts43State.pendingDelayedDownload:
           final iccid = await _promptInstalledIccid();
           if (iccid == null || !mounted) return;
-          _setStatus(_l10n.transferContactingCarrier);
-          result = await _client!
-              .completeActivation(result, ActivationResult(iccid: iccid));
+          _setStatus(_l10n.transferContactingCarrier, step: 3);
+          result = await _client!.completeActivation(
+            result,
+            ActivationResult(iccid: iccid),
+          );
           break;
         default:
           _terminalInfo(_l10n.transferPendingActivation);
@@ -220,56 +245,66 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
     }
   }
 
-  // ---- Event handlers ----
-
   Future<UserInputResult?> _askUserInput(Message message) async {
     final controller = TextEditingController();
-    return showDialog<UserInputResult>(
+    return showGeneralDialog<UserInputResult>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) {
-        return AlertDialog(
-          title: Text(message.title.isNotEmpty ? message.title : _l10n.transferTitle),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (message.text.isNotEmpty) Text(message.text),
-              if (message.acceptFreeText) ...[
-                const SizedBox(height: 12),
-                TextField(
-                  controller: controller,
-                  decoration: InputDecoration(
-                    hintText: message.acceptFreeTextHint,
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          actions: [
-            if (message.rejectButton)
-              TextButton(
-                onPressed: () => Navigator.pop(
-                    ctx,
-                    const UserInputResult(button: MessageButton.rejected)),
-                child: Text(message.rejectButtonLabel.isNotEmpty
+      barrierLabel: _l10n.transferTitle,
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (ctx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(ctx);
+        return SimpleDialogContainer(
+          title: message.title.isNotEmpty ? message.title : _l10n.transferTitle,
+          secondaryActionLabel: message.rejectButton
+              ? (message.rejectButtonLabel.isNotEmpty
                     ? message.rejectButtonLabel
-                    : _l10n.transferReject),
-              ),
-            FilledButton(
-              onPressed: () => Navigator.pop(
-                ctx,
-                UserInputResult(
-                  response: controller.text,
-                  button: MessageButton.accepted,
-                ),
-              ),
-              child: Text(message.acceptButtonLabel.isNotEmpty
-                  ? message.acceptButtonLabel
-                  : _l10n.transferAccept),
+                    : _l10n.transferReject)
+              : null,
+          onSecondaryAction: message.rejectButton
+              ? () => Navigator.pop(
+                  ctx,
+                  const UserInputResult(button: MessageButton.rejected),
+                )
+              : null,
+          primaryActionLabel: message.acceptButtonLabel.isNotEmpty
+              ? message.acceptButtonLabel
+              : _l10n.transferAccept,
+          onPrimaryAction: () => Navigator.pop(
+            ctx,
+            UserInputResult(
+              response: controller.text,
+              button: MessageButton.accepted,
             ),
-          ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (message.text.isNotEmpty)
+                  Text(
+                    message.text,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      height: 1.5,
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                if (message.acceptFreeText) ...[
+                  if (message.text.isNotEmpty) const SizedBox(height: 12),
+                  TextField(
+                    controller: controller,
+                    decoration: InputDecoration(
+                      hintText: message.acceptFreeTextHint,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         );
       },
     ).whenComplete(
@@ -283,33 +318,42 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
   Future<WebsheetResult?> _openWebsheet(Websheet websheet) async {
     return Navigator.push<WebsheetResult>(
       context,
-      MaterialPageRoute(
-        builder: (_) => _WebsheetPage(websheet: websheet),
-      ),
+      MaterialPageRoute(builder: (_) => _WebsheetPage(websheet: websheet)),
     );
   }
 
   Future<bool> _deleteSourceProfile(String iccid) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showGeneralDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(_l10n.transferDeleteSourceTitle),
-        content: Text(_l10n.transferDeleteSourceBody(iccid)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(_l10n.transferClose),
+      barrierDismissible: true,
+      barrierLabel: _l10n.transferClose,
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (ctx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(ctx);
+        return SimpleDialogContainer(
+          title: _l10n.transferDeleteSourceTitle,
+          secondaryActionLabel: _l10n.transferClose,
+          onSecondaryAction: () => Navigator.pop(ctx, false),
+          primaryActionLabel: _l10n.transferDeleteSourceConfirm,
+          isPrimaryDestructive: true,
+          onPrimaryAction: () => Navigator.pop(ctx, true),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Text(
+              _l10n.transferDeleteSourceBody(iccid),
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.5,
+                color: tokens.textSecondary,
+              ),
+            ),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(_l10n.transferDeleteSourceConfirm),
-          ),
-        ],
-      ),
+        );
+      },
     );
     if (confirmed != true) return false;
 
-    // Free the source USIM channel before driving ISD-R operations.
     await _source?.dispose();
     if (!mounted) return false;
     _setStatus(_l10n.transferEnablingSource);
@@ -327,7 +371,8 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
             autoRemoveInstall: settings.notifAutoRemoveInstall,
             autoSendEnable: settings.notifAutoSendEnable,
             autoRemoveEnable: settings.notifAutoRemoveEnable,
-            deleteWithoutSendingEnable: settings.notifDeleteWithoutSendingEnable,
+            deleteWithoutSendingEnable:
+                settings.notifDeleteWithoutSendingEnable,
             autoSendDisable: settings.notifAutoSendDisable,
             autoRemoveDisable: settings.notifAutoRemoveDisable,
             deleteWithoutSendingDisable:
@@ -346,12 +391,10 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
   }
 
   Future<String?> _downloadProfile(DownloadConfig config) async {
-    _setStatus(_l10n.transferDownloadingProfile, progress: 0);
+    _setStatus(_l10n.transferDownloadingProfile, progress: 0, step: 3);
     final code = config.activationCode.isNotEmpty
         ? config.activationCode
         : 'LPA:1\$${config.smdpFqdn}\$${config.matchingId}';
-    // The downloader opens its own ISD-R session; the source USIM channel stays
-    // open (idle) so a later AcquireConfiguration EAP relay can reuse it.
     final downloader = TransferDownloader(
       manager: widget.manager,
       adapter: widget.adapter,
@@ -359,9 +402,11 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
     );
     final result = await downloader.downloadInstallEnable(
       activationCode: code,
-      onStatus: (m) => _setStatus(m, progress: _progress),
+      onStatus: (m) => _setStatus(m, progress: _progress, step: 3),
       onProgress: (p) {
-        if (mounted) _setStatus(_l10n.transferDownloadingProfile, progress: p);
+        if (mounted) {
+          _setStatus(_l10n.transferDownloadingProfile, progress: p, step: 3);
+        }
       },
     );
     return (result.iccid?.isNotEmpty ?? false)
@@ -371,36 +416,47 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
 
   Future<String?> _promptInstalledIccid() async {
     final controller = TextEditingController();
-    return showDialog<String>(
+    return showGeneralDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(_l10n.transferTitle),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(_l10n.transferDelayedDownload),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              decoration: InputDecoration(
-                labelText: _l10n.transferInstalledIccid,
-                border: const OutlineInputBorder(),
-              ),
+      barrierDismissible: true,
+      barrierLabel: _l10n.transferClose,
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (ctx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(ctx);
+        return SimpleDialogContainer(
+          title: _l10n.transferTitle,
+          secondaryActionLabel: _l10n.transferClose,
+          onSecondaryAction: () => Navigator.pop(ctx),
+          primaryActionLabel: _l10n.transferContinue,
+          onPrimaryAction: () => Navigator.pop(ctx, controller.text.trim()),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  _l10n.transferDelayedDownload,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.48,
+                    color: tokens.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                PilotLabeledField(
+                  label: _l10n.transferInstalledIccid,
+                  child: TextField(
+                    controller: controller,
+                    style: tokens.monoStyle(fontSize: 13),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(_l10n.transferClose),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: Text(_l10n.transferContinue),
-          ),
-        ],
-      ),
+        );
+      },
     ).whenComplete(
       () => Future<void>.delayed(
         const Duration(milliseconds: 350),
@@ -409,49 +465,109 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
     );
   }
 
-  /// Runs SM-DS (ES11) discovery, lets the user pick a pending profile, then
-  /// downloads it. Returns the installed ICCID, or null if there was nothing to
-  /// download or the user cancelled (terminal state is set as needed).
   Future<String?> _smdsDiscoverAndDownload() async {
-    _setStatus(_l10n.transferSmdsDiscovering);
+    _setStatus(_l10n.transferSmdsDiscovering, step: 3);
     final imei = await AppSettings().getImei();
     final service = SmdsDiscoveryService(
       manager: widget.manager,
       adapter: widget.adapter,
       reader: widget.reader,
     );
-    final events =
-        await service.discover(smdsAddress: kRootSmdsAddress, imei: imei);
+    final events = await service.discover(
+      smdsAddress: kRootSmdsAddress,
+      imei: imei,
+    );
     if (!mounted) return null;
     if (events.isEmpty) {
       _terminalInfo(_l10n.transferSmdsNoProfiles);
       return null;
     }
-    final chosen = events.length == 1 ? events.first : await _selectEvent(events);
+    final chosen = events.length == 1
+        ? events.first
+        : await _selectEvent(events);
     if (chosen == null || !mounted) return null;
-    return _downloadProfile(DownloadConfig(
-      smdpFqdn: chosen.address,
-      matchingId: chosen.eventId,
-    ));
-  }
-
-  Future<DiscoveredEvent?> _selectEvent(List<DiscoveredEvent> events) {
-    return showDialog<DiscoveredEvent>(
-      context: context,
-      builder: (ctx) => SimpleDialog(
-        title: Text(_l10n.transferSelectProfile),
-        children: [
-          for (final e in events)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(ctx, e),
-              child: Text(_l10n.transferProfileOnServer(e.eventId, e.address)),
-            ),
-        ],
-      ),
+    return _downloadProfile(
+      DownloadConfig(smdpFqdn: chosen.address, matchingId: chosen.eventId),
     );
   }
 
-  // ---- Terminal states ----
+  Future<DiscoveredEvent?> _selectEvent(List<DiscoveredEvent> events) {
+    return showGeneralDialog<DiscoveredEvent>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: _l10n.transferClose,
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (ctx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(ctx);
+        return SimpleDialogContainer(
+          title: _l10n.transferSelectProfile,
+          secondaryActionLabel: _l10n.transferClose,
+          onSecondaryAction: () => Navigator.pop(ctx),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final e in events)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Material(
+                      color: tokens.cockpitSurface,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          tokens.mediumRadius,
+                        ),
+                        side: BorderSide(color: tokens.borderSubtle),
+                      ),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(
+                          tokens.mediumRadius,
+                        ),
+                        onTap: () => Navigator.pop(ctx, e),
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Row(
+                            children: [
+                              PilotIconBox(
+                                icon: Icons.sim_card_download_rounded,
+                                tone: tokens.primary,
+                                size: 34,
+                                iconSize: 17,
+                              ),
+                              const SizedBox(width: 11),
+                              Expanded(
+                                child: Text(
+                                  _l10n.transferProfileOnServer(
+                                    e.eventId,
+                                    e.address,
+                                  ),
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: tokens.textPrimary,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: tokens.textTertiary,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   void _terminalSuccess() {
     if (!mounted) return;
@@ -479,56 +595,179 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(_l10n.transferTitle)),
-      body: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Center(child: _buildBody()),
+    return StyledHeaderScaffold(
+      title: _l10n.transferTitle,
+      subtitle: '${widget.profile.displayName} · GSMA TS.43 运营商托管换机',
+      body: Center(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            24,
+            20,
+            28 + MediaQuery.paddingOf(context).bottom,
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: _buildBody(),
+          ),
+        ),
       ),
     );
   }
 
   Widget _buildBody() {
+    final tokens = PilotThemeTokens.of(context);
+    const steps = ['源卡就绪', 'USIM 探测', '资格核验', '下发移机'];
+
     switch (_phase) {
       case _Phase.working:
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (_progress != null)
-              LinearProgressIndicator(value: _progress)
-            else
-              const CircularProgressIndicator(),
-            const SizedBox(height: 24),
-            Text(_status, textAlign: TextAlign.center),
-            if (_identity != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                _l10n.transferSourceCarrier(_identity!.mccMnc),
-                style: Theme.of(context).textTheme.bodySmall,
+        return Container(
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(tokens.cardRadius),
+            border: Border.all(color: tokens.border),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // 4-Step Titanium Wizard Stepper
+              Row(
+                children: [
+                  for (var i = 0; i < steps.length; i++) ...[
+                    Column(
+                      children: [
+                        Container(
+                          width: 24,
+                          height: 24,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: i < _activeStep
+                                ? tokens.success
+                                : (i == _activeStep
+                                      ? tokens.primarySolid
+                                      : tokens.cockpitSurface),
+                            border: Border.all(
+                              color: i < _activeStep
+                                  ? tokens.success
+                                  : (i == _activeStep
+                                        ? tokens.primary
+                                        : tokens.border),
+                            ),
+                          ),
+                          child: i < _activeStep
+                              ? const Icon(
+                                  Icons.check_rounded,
+                                  size: 14,
+                                  color: Colors.white,
+                                )
+                              : Text(
+                                  '${i + 1}',
+                                  style: tokens.tabularStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: i == _activeStep
+                                        ? Colors.white
+                                        : tokens.textTertiary,
+                                  ),
+                                ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          steps[i],
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: i <= _activeStep
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: i < _activeStep
+                                ? tokens.success
+                                : (i == _activeStep
+                                      ? tokens.primary
+                                      : tokens.textTertiary),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (i < steps.length - 1)
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 18),
+                          child: Container(
+                            height: 2,
+                            color: i < _activeStep
+                                ? tokens.success
+                                : tokens.border,
+                          ),
+                        ),
+                      ),
+                  ],
+                ],
               ),
+              const SizedBox(height: 22),
+              if (_progress != null)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    value: _progress,
+                    minHeight: 5,
+                    color: tokens.primary,
+                    backgroundColor: tokens.cockpitSurface,
+                  ),
+                )
+              else
+                LoadingSpinner(color: tokens.primary),
+              const SizedBox(height: 18),
+              Text(
+                _status,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
+              ),
+              if (_identity != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: tokens.neutralPillDecoration(radius: 999),
+                  child: Text(
+                    _l10n.transferSourceCarrier(_identity!.mccMnc),
+                    style: tokens.tabularStyle(
+                      fontSize: 11.5,
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         );
       case _Phase.terminalSuccess:
         return _Result(
-          icon: Icons.check_circle,
-          color: Colors.green,
+          icon: Icons.check_circle_rounded,
+          color: tokens.success,
           message: _message ?? '',
           onClose: () => Navigator.pop(context, true),
           closeLabel: _l10n.transferClose,
         );
       case _Phase.terminalInfo:
         return _Result(
-          icon: Icons.info_outline,
-          color: Theme.of(context).colorScheme.primary,
+          icon: Icons.info_outline_rounded,
+          color: tokens.primary,
           message: _message ?? '',
           onClose: () => Navigator.pop(context, false),
           closeLabel: _l10n.transferClose,
         );
       case _Phase.error:
         return _Result(
-          icon: Icons.error_outline,
-          color: Theme.of(context).colorScheme.error,
+          icon: Icons.error_outline_rounded,
+          color: tokens.danger,
           message: _error ?? '',
           onClose: () => Navigator.pop(context, false),
           closeLabel: _l10n.transferClose,
@@ -553,21 +792,48 @@ class _Result extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 64, color: color),
-        const SizedBox(height: 24),
-        Text(message, textAlign: TextAlign.center),
-        const SizedBox(height: 32),
-        FilledButton(onPressed: onClose, child: Text(closeLabel)),
-      ],
+    final tokens = PilotThemeTokens.of(context);
+    return Container(
+      padding: const EdgeInsets.all(26),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(color: tokens.border),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Icon(icon, size: 44, color: color),
+          ),
+          const SizedBox(height: 18),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 14.5,
+              height: 1.45,
+              color: tokens.textPrimary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 24),
+          SizedBox(
+            width: double.infinity,
+            height: 46,
+            child: FilledButton(onPressed: onClose, child: Text(closeLabel)),
+          ),
+        ],
+      ),
     );
   }
 }
 
-/// In-app WebView that hosts the carrier websheet and captures the ODSA
-/// callback via an injected JS bridge or a `/_callback` navigation.
 class _WebsheetPage extends StatefulWidget {
   final Websheet websheet;
   const _WebsheetPage({required this.websheet});
@@ -605,25 +871,28 @@ class _WebsheetPageState extends State<_WebsheetPage> {
     super.initState();
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..addJavaScriptChannel('TS43Channel',
-          onMessageReceived: (msg) => _onCallback(msg.message))
-      ..setNavigationDelegate(NavigationDelegate(
-        onPageFinished: (_) async {
-          // Inject the bundled ODSA bridge then our channel forwarder.
-          try {
-            await _controller.runJavaScript(_bridge);
-          } catch (e) {
-            _log.warning('Bridge injection failed: $e');
-          }
-        },
-        onNavigationRequest: (request) {
-          if (request.url.contains('/_callback')) {
-            _onCallback(request.url);
-            return NavigationDecision.prevent;
-          }
-          return NavigationDecision.navigate;
-        },
-      ));
+      ..addJavaScriptChannel(
+        'TS43Channel',
+        onMessageReceived: (msg) => _onCallback(msg.message),
+      )
+      ..setNavigationDelegate(
+        NavigationDelegate(
+          onPageFinished: (_) async {
+            try {
+              await _controller.runJavaScript(_bridge);
+            } catch (e) {
+              _log.warning('Bridge injection failed: $e');
+            }
+          },
+          onNavigationRequest: (request) {
+            if (request.url.contains('/_callback')) {
+              _onCallback(request.url);
+              return NavigationDecision.prevent;
+            }
+            return NavigationDecision.navigate;
+          },
+        ),
+      );
     final uri = Uri.tryParse(widget.websheet.url);
     if (uri != null) {
       _controller.loadRequest(uri);
@@ -643,14 +912,8 @@ class _WebsheetPageState extends State<_WebsheetPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(AppLocalizations.of(context)!.transferTitle),
-        leading: IconButton(
-          icon: const Icon(Icons.close),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
+    return StyledHeaderScaffold(
+      title: AppLocalizations.of(context)!.transferTitle,
       body: WebViewWidget(controller: _controller),
     );
   }

@@ -7,13 +7,24 @@ import (
 	"time"
 )
 
+func (e *Engine) signalAudioLocked() {
+	if e.audioNotify != nil {
+		close(e.audioNotify)
+	}
+	e.audioNotify = make(chan struct{})
+}
+
 func (e *Engine) closeAudioLocked() {
+	hadAudio := e.audio != nil
 	if e.audio != nil {
 		_ = e.audio.Close()
 	}
 	e.audio = nil
 	e.audioPort = 0
 	e.audioToken = ""
+	if hadAudio {
+		e.signalAudioLocked()
+	}
 }
 func (e *Engine) syncAudio(call imscore.CallState) {
 	e.mu.Lock()
@@ -31,6 +42,7 @@ func (e *Engine) syncAudio(call imscore.CallState) {
 		return
 	}
 	e.audio, e.audioPort, e.audioToken = conn, call.AudioPort, call.AudioToken
+	e.signalAudioLocked()
 	// Establish the return address even during receive-only early media.
 	frame := append([]byte(call.AudioToken+"\x00"), make([]byte, 320)...)
 	_, _ = conn.Write(frame)
@@ -58,9 +70,25 @@ func (e *Engine) ReadPCM() []byte {
 	defer e.audioReadMu.Unlock()
 	e.mu.Lock()
 	conn, token := e.audio, e.audioToken
+	waitCh := e.audioNotify
+	var runDone <-chan struct{}
+	if e.run != nil {
+		runDone = e.run.ctx.Done()
+	}
 	e.mu.Unlock()
 	if conn == nil {
-		time.Sleep(20 * time.Millisecond)
+		if runDone == nil || waitCh == nil {
+			time.Sleep(50 * time.Millisecond)
+			return nil
+		}
+		timer := time.NewTimer(500 * time.Millisecond)
+		select {
+		case <-waitCh:
+			timer.Stop()
+		case <-runDone:
+			timer.Stop()
+		case <-timer.C:
+		}
 		return nil
 	}
 	_ = conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))

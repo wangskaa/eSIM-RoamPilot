@@ -178,7 +178,70 @@ class RemoteGatewayService {
   static const String _estkAidSe0 = 'A06573746B6D65FFFF4953442D522030';
   static const String _estkAidSe1 = 'A06573746B6D65FFFF4953442D522031';
 
-  /// Emits whenever a remote (Telegram / REST) command changes the active
+  /// Emits whenever a temporary switch / keep-alive session starts or ends so
+  /// foreground UI banners only run countdown timers while a session is active.
+  final ValueNotifier<bool> hasActiveTemporarySession = ValueNotifier<bool>(
+    false,
+  );
+
+  /// Emits on every temporary session state/target/deadline transition (such as
+  /// `waiting_for_service` -> `ready`) so visible UI banners repaint at 0ms.
+  final ValueNotifier<int> temporarySessionRevision = ValueNotifier<int>(0);
+
+  /// Emits whenever the remote gateway server starts or stops so navigation
+  /// docks and hub status pills stay reactively synchronized.
+  final ValueNotifier<bool> runningState = ValueNotifier<bool>(false);
+
+  /// Emits whenever virtual location injection starts or stops so Linkage Hub
+  /// pills and segment indicators reflect live GNSS injection immediately.
+  final ValueNotifier<bool> mockLocationActive = ValueNotifier<bool>(false);
+
+  String? _lastTempSessionSignature;
+  int _activeSessionTotalSeconds = 300;
+
+  void _syncRunningFlag() {
+    if (runningState.value != _running) {
+      runningState.value = _running;
+    }
+  }
+
+  void _syncMockLocationFlag(bool active) {
+    if (mockLocationActive.value != active) {
+      mockLocationActive.value = active;
+    }
+  }
+
+  void _syncTemporarySessionFlag() {
+    final s = _session;
+    final active = s != null && s.deadlineEpochMillis > 0;
+    if (hasActiveTemporarySession.value != active) {
+      hasActiveTemporarySession.value = active;
+    }
+    final sig = active
+        ? '${s.state}|${s.targetAlias}|${s.defaultAlias}|${s.deadlineEpochMillis}'
+        : '';
+    if (_lastTempSessionSignature != sig) {
+      _lastTempSessionSignature = sig;
+      temporarySessionRevision.value++;
+    }
+  }
+
+  static const List<Duration> _telegramRetryBackoffs = <Duration>[
+    Duration(seconds: 3),
+    Duration(seconds: 6),
+    Duration(seconds: 12),
+    Duration(seconds: 25),
+    Duration(seconds: 45),
+  ];
+
+  @visibleForTesting
+  static Duration telegramRetryDelayForAttempt(int consecutiveFailures) {
+    final idx = (consecutiveFailures <= 1 ? 0 : consecutiveFailures - 1).clamp(
+      0,
+      _telegramRetryBackoffs.length - 1,
+    );
+    return _telegramRetryBackoffs[idx];
+  }
   /// reader, ESTK chip, or eSIM profile state so foreground UI stays in sync.
   final ValueNotifier<RemoteCardStateChange> cardStateChange =
       ValueNotifier<RemoteCardStateChange>(
@@ -265,13 +328,15 @@ class RemoteGatewayService {
 
   static HttpClient _createTelegramHttpClient() => HttpClient()
     ..connectionTimeout = const Duration(seconds: 10)
-    ..idleTimeout = const Duration(seconds: 15);
+    ..idleTimeout = const Duration(seconds: 65);
   Future<void> _operationTail = Future<void>.value();
   HttpServer? _server;
   HttpServer? _loopbackServer;
   String? _serverAddress;
   bool _refreshingServer = false;
   Timer? _serverRefreshTimer;
+  Timer? _webhookBoostTimer;
+  DateTime? _webhookBoostUntil;
   Timer? _revertTimer;
   Timer? _basebandPollTimer;
   StreamSubscription<NetworkStatusUpdate>? _networkSubscription;
@@ -289,7 +354,6 @@ class RemoteGatewayService {
   String? _lastTelegramError;
   bool? _wasCharging;
   int _lastHealthAlertMillis = 0;
-  int _maintenanceTickCount = 0;
   final ProxyLinkageService _proxyLinkage = ProxyLinkageService();
   final ProxyMappingResolver _proxyResolver = const ProxyMappingResolver();
   final CellularDataGuardian _dataGuard = CellularDataGuardian();
@@ -375,20 +439,19 @@ class RemoteGatewayService {
           unawaited(_pollTelegram(_telegramPollGeneration));
         }
       }
-      unawaited(_profiles.refreshNetworkStatus().catchError((Object _) {}));
+      unawaited(_refreshCachedNetworkSnapshot());
       return;
     }
     _running = true;
-    await _networkSubscription?.cancel();
-    _networkSubscription = _profiles.networkUpdates.listen(
-      _onNetworkStatus,
-      onError: (Object _) {},
-    );
-    unawaited(_profiles.refreshNetworkStatus().catchError((Object _) {}));
+    _syncRunningFlag();
+    await _stopNetworkWatch();
+    unawaited(_refreshCachedNetworkSnapshot());
     await _restoreFallback();
     await _refreshHttpServer();
     _serverRefreshTimer?.cancel();
-    _serverRefreshTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+    // 60s standby cadence reduces idle radio/CPU wakeups by 67% and lets cellular
+    // RRC return to Idle between heartbeats; active esim-hub commands boost to 10s.
+    _serverRefreshTimer = Timer.periodic(const Duration(seconds: 60), (_) {
       unawaited(_refreshHttpServer());
       unawaited(_runPeriodicMaintenance());
     });
@@ -434,6 +497,7 @@ class RemoteGatewayService {
       }
     }
     _running = false;
+    _syncRunningFlag();
     _telegramPollGeneration++;
     _revertTimer?.cancel();
     _revertTimer = null;
@@ -441,8 +505,10 @@ class RemoteGatewayService {
     _basebandPollTimer = null;
     _serverRefreshTimer?.cancel();
     _serverRefreshTimer = null;
-    await _networkSubscription?.cancel();
-    _networkSubscription = null;
+    _webhookBoostTimer?.cancel();
+    _webhookBoostTimer = null;
+    _webhookBoostUntil = null;
+    await _stopNetworkWatch();
     await _server?.close(force: true);
     _server = null;
     await _loopbackServer?.close(force: true);
@@ -472,14 +538,13 @@ class RemoteGatewayService {
       'returnTo': s.defaultAlias,
       'deadlineEpochMillis': s.deadlineEpochMillis,
       'remainingSeconds': remain,
+      'totalSeconds': max(_activeSessionTotalSeconds, remain),
     };
   }
 
   Future<Map<String, Object?>> status() async {
     if (_running) {
-      try {
-        await _profiles.refreshNetworkStatus();
-      } catch (_) {}
+      await _refreshCachedNetworkSnapshot();
     }
     final prefs = await SharedPreferences.getInstance();
     final session = _session ?? await _loadSession();
@@ -586,9 +651,11 @@ class RemoteGatewayService {
           _session!.state != 'waiting_for_service') {
         _basebandPollTimer?.cancel();
         _basebandPollTimer = null;
+        unawaited(_stopNetworkWatch());
         _revertTimer?.cancel();
         _revertTimer = null;
         _session = null;
+        _syncTemporarySessionFlag();
         _readyNotificationSent = false;
         await _saveSession(null);
       } else {
@@ -1410,6 +1477,7 @@ class RemoteGatewayService {
       throw const RemoteGatewayException('switch_in_progress');
     }
     await _checkCooldown();
+    await _refreshCachedNetworkSnapshot();
     final currentSub = _selectMatchingSubscription(
       _networkStatus?.subscriptions ?? const <NetworkStatusSubscription>[],
     );
@@ -1419,6 +1487,9 @@ class RemoteGatewayService {
     final previousReady = _readyNotificationSent;
     final deadline = duration == null ? null : DateTime.now().add(duration);
     final deadlineMillis = deadline?.millisecondsSinceEpoch ?? 0;
+    if (duration != null && duration.inSeconds > 0) {
+      _activeSessionTotalSeconds = duration.inSeconds;
+    }
     _session = _RemoteSession(
       state: 'switching',
       targetIccid: target.iccid,
@@ -1645,10 +1716,12 @@ class RemoteGatewayService {
     _lastGuardResult = null;
     _basebandPollTimer?.cancel();
     _basebandPollTimer = null;
+    await _stopNetworkWatch();
     _revertTimer?.cancel();
     _revertTimer = null;
     unawaited(_smsRelay.cancelGatewayRevert().catchError((Object _) {}));
     _session = null;
+    _syncTemporarySessionFlag();
     _readyNotificationSent = false;
     await _saveSession(null);
     await _savePendingKeepAliveRestore(null);
@@ -1661,6 +1734,7 @@ class RemoteGatewayService {
       await stopMockLocation().catchError((Object _) => false);
     }
     if (auto) {
+      final defaultFlag = _flagForProfile(targetDefaultAlias, targetDefaultIccid);
       final safeDefaultAlias = _escapeHtml(targetDefaultAlias);
       final proxyText = restoredProxy != null
           ? '\n🌐 <b>代理节点：</b>已恢复为 <code>${_escapeHtml(restoredProxy)}</code>'
@@ -1676,12 +1750,12 @@ class RemoteGatewayService {
       unawaited(
         _sendTelegramReplyWithRetry(
           _TelegramReply(
-            '🏠 <b>SimPilot · 临时会话自动回滚</b>  <code>AUTO REVERT</code>\n'
-            '<blockquote>🟢 <b>已切回默认主卡：</b>【<b>$safeDefaultAlias</b>】$guardText$proxyText$locText</blockquote>',
+            '🏠 <b>SimPilot · 临时会话自动回滚</b>  <code>🟢 AUTO REVERT</code>\n'
+            '<blockquote>🟢 <b>已切回默认主卡：</b>$defaultFlag <b>【$safeDefaultAlias】</b>$guardText$proxyText$locText</blockquote>',
             keyboard: const [
               [
                 _TelegramButton('💠 卡片矩阵', 'cmd:list', style: 'primary'),
-                _TelegramButton('📡 基带态势', 'cmd:status'),
+                _TelegramButton('🛰️ 基带态势', 'cmd:status'),
               ],
             ],
           ),
@@ -1836,6 +1910,7 @@ class RemoteGatewayService {
       );
       if (success) {
         _lastMockLocation = coord;
+        _syncMockLocationFlag(true);
         _log.info(
           'Mock location: injected [${coord.cityName}] (${coord.latitude}, ${coord.longitude}) '
           'for *${_suffix(iccid)} (mode=${settings.mockLocationMode}, confidence=${match.confidence})',
@@ -1876,6 +1951,7 @@ class RemoteGatewayService {
           cityName: label,
           countryCode: 'CUSTOM',
         );
+        _syncMockLocationFlag(true);
         _log.info(
           'Mock location: manual injection [$label] '
           '($latitude, $longitude) mode=$effectiveMode',
@@ -1892,6 +1968,7 @@ class RemoteGatewayService {
     try {
       final res = await _mockLocationService.stopMockLocation();
       _lastMockLocation = null;
+      _syncMockLocationFlag(false);
       _log.info('Mock location stopped');
       return res;
     } catch (e) {
@@ -1922,6 +1999,7 @@ class RemoteGatewayService {
       );
     }
     final last = _lastMockLocation;
+    _syncMockLocationFlag(status.isMocking);
     return {
       'injecting': status.isMocking,
       'mode': status.mode,
@@ -2066,12 +2144,42 @@ class RemoteGatewayService {
     );
   }
 
+  Future<void> _refreshCachedNetworkSnapshot() async {
+    try {
+      final profiles = _profiles;
+      if (profiles is LpaRemoteProfileControl) {
+        final snap = await profiles.snapshotNetworkStatus();
+        if (snap != null) {
+          _networkStatus = snap;
+          return;
+        }
+      }
+      await profiles.refreshNetworkStatus();
+    } catch (_) {}
+  }
+
+  void _ensureNetworkWatch() {
+    if (!_running || _networkSubscription != null) return;
+    _networkSubscription = _profiles.networkUpdates.listen(
+      _onNetworkStatus,
+      onError: (Object _) {},
+    );
+  }
+
+  Future<void> _stopNetworkWatch() async {
+    final sub = _networkSubscription;
+    _networkSubscription = null;
+    await sub?.cancel();
+  }
+
   void _startBasebandPolling() {
+    _ensureNetworkWatch();
     _basebandPollTimer?.cancel();
     _basebandPollTimer = Timer.periodic(const Duration(seconds: 2), (_) {
       if (!_running || _session == null || _session!.state != 'waiting_for_service') {
         _basebandPollTimer?.cancel();
         _basebandPollTimer = null;
+        unawaited(_stopNetworkWatch());
         return;
       }
       final elapsedSeconds =
@@ -2087,8 +2195,23 @@ class RemoteGatewayService {
           _log.warning('Baseband search kick error: $e');
         }));
       }
-      unawaited(_profiles.refreshNetworkStatus().catchError((Object _) {}));
+      unawaited(_pollBasebandStatusOnce());
     });
+  }
+
+  Future<void> _pollBasebandStatusOnce() async {
+    try {
+      await _profiles.refreshNetworkStatus();
+      final profiles = _profiles;
+      if (profiles is LpaRemoteProfileControl &&
+          _running &&
+          _session?.state == 'waiting_for_service') {
+        final snap = await profiles.snapshotNetworkStatus();
+        if (snap != null) {
+          _onNetworkStatus(snap);
+        }
+      }
+    } catch (_) {}
   }
 
   NetworkStatusSubscription? _selectMatchingSubscription(
@@ -2138,6 +2261,7 @@ class RemoteGatewayService {
     _readyNotificationSent = true;
     _basebandPollTimer?.cancel();
     _basebandPollTimer = null;
+    unawaited(_stopNetworkWatch());
     _session = session.copyWith(state: 'ready');
     unawaited(_saveSession(_session));
     if (AppSettings().dataGuardEnabled) {
@@ -2151,7 +2275,7 @@ class RemoteGatewayService {
     final roaming = subscription.roaming == true ? '  <code>漫游中</code>' : '';
     final signal = subscription.signalDbm == null
         ? ''
-        : '\n📶 <b>信号强度：</b>${_formatSignalBadge(subscription.signalDbm)}';
+        : '\n📊 <b>信号强度：</b>${_formatSignalBadge(subscription.signalDbm)}';
     final carrier = subscription.carrierName == null
         ? '未知基站'
         : '<b>${_escapeHtml(subscription.carrierName!)}</b>';
@@ -2173,22 +2297,22 @@ class RemoteGatewayService {
       final remLeft = remSec % 60;
       final countdown = remMin > 0 ? '$remMin 分 $remLeft 秒' : '$remLeft 秒';
       readyFooter =
-          '⏱️ <i>临时接码已就绪，约</i> <code>$countdown</code> <i>后自动切回主卡</i>【<b>${_escapeHtml(session.defaultAlias)}</b>】';
+          '⏱️ <i>临时接码已就绪，约</i> <code>$countdown</code> <i>后自动切回主卡</i> <b>${_escapeHtml(session.defaultAlias)}</b>';
     } else {
-      readyFooter = '✅ <i>卡片切换成功并已长驻生效。</i>';
+      readyFooter = '🟢 <i>卡片切换完成并已长驻生效。</i>';
     }
     unawaited(
       _sendTelegramReplyWithRetry(
         _TelegramReply(
-          '📡 <b>SimPilot · 基带驻网就绪</b>  <code>IN SERVICE</code>\n'
+          '📶 <b>SimPilot · 基带驻网就绪</b>  <code>IN SERVICE</code>\n'
           '<blockquote>🟢 <b>驻留网络：</b>$carrier$roaming$signal$guardText$proxyStatusText</blockquote>\n'
           '$readyFooter',
           keyboard: const [
             [
-              _TelegramButton('🏠 接码完成 · 切回主卡', 'cmd:back', style: 'primary'),
+              _TelegramButton('🏠 接码完成 · 立即切回主卡', 'cmd:back', style: 'success'),
             ],
             [
-              _TelegramButton('📡 基带态势', 'cmd:status'),
+              _TelegramButton('🛰️ 基带态势', 'cmd:status', style: 'primary'),
               _TelegramButton('💠 卡片矩阵', 'cmd:list'),
             ],
           ],
@@ -2242,6 +2366,7 @@ class RemoteGatewayService {
       }
     }
     final session = _session;
+    _syncTemporarySessionFlag();
     _readyNotificationSent = session?.state == 'ready';
     if (session != null && session.state == 'waiting_for_service') {
       _startBasebandPolling();
@@ -2292,15 +2417,15 @@ class RemoteGatewayService {
             _sendTelegramReplyWithRetry(
               _TelegramReply(
                 '🚨 <b>SimPilot · 自动切回主卡异常</b>  <code>ALERT</code>\n'
-                '<blockquote>🔴 已连续尝试 <code>${_autoRevertRetryBackoffs.length + 1}</code> 次仍无法从【<b>$targetAlias</b>】'
-                '切回【<b>$defaultAlias</b>】（错误：<code>$safeCode</code>）。</blockquote>\n'
+                '<blockquote>⚠️ 已连续尝试 <code>${_autoRevertRetryBackoffs.length + 1}</code> 次仍无法从 <b>$targetAlias</b> '
+                '切回 <b>$defaultAlias</b>（错误：<code>$safeCode</code>）。</blockquote>\n'
                 '<i>设备当前仍停留在临时卡上，请点击下方按钮重试切回或检查读卡器连接。</i>',
                 keyboard: const [
                   [
                     _TelegramButton('🏠 立即重试切回主卡', 'cmd:back', style: 'primary'),
                   ],
                   [
-                    _TelegramButton('📡 基带态势', 'cmd:status'),
+                    _TelegramButton('🛰️ 基带态势', 'cmd:status'),
                     _TelegramButton('💠 卡片矩阵', 'cmd:list'),
                   ],
                 ],
@@ -2349,6 +2474,7 @@ class RemoteGatewayService {
   }
 
   Future<void> _saveSession(_RemoteSession? value) async {
+    _syncTemporarySessionFlag();
     final prefs = await SharedPreferences.getInstance();
     if (value == null) {
       await prefs.remove(_sessionKey);
@@ -2451,16 +2577,15 @@ class RemoteGatewayService {
     if (_maintenanceInFlight) return;
     _maintenanceInFlight = true;
     try {
-      _maintenanceTickCount++;
       await _checkDeviceHealthAlerts();
-      if (_maintenanceTickCount % 3 == 0) {
-        // The retry is deliberately not awaited: one batch can take minutes
-        // when the endpoint is unreachable, and keep-alive checks must not
-        // wait for it.
-        unawaited(_retryFailedSms(automatic: true));
-        await _checkScheduledKeepAlive();
+      // The retry is deliberately not awaited: one batch can take minutes
+      // when the endpoint is unreachable, and keep-alive checks must not
+      // wait for it.
+      unawaited(_retryFailedSms(automatic: true));
+      await _checkScheduledKeepAlive();
+      if (_webhookBoostTimer == null) {
+        unawaited(_sendWebhookHeartbeat().catchError((Object _) {}));
       }
-      unawaited(_sendWebhookHeartbeat().catchError((Object _) {}));
       // The gateway runs headless, so an update the operator never hears
       // about is an update that never gets installed. The notifier keeps this
       // to one feed read per day.
@@ -2538,13 +2663,13 @@ class RemoteGatewayService {
         final safeNet = _escapeHtml(health.networkType ?? '未知');
         await _sendTelegramReply(
           _TelegramReply(
-            '⚡ <b>SimPilot · 宿主机断电告警</b>  <code>POWER LOST</code>\n'
-            '<blockquote>🟡 <b>供电状态：</b>外部充电电源已断开\n'
+            '🔌 <b>SimPilot · 宿主机断电告警</b>  <code>POWER LOST</code>\n'
+            '<blockquote>⚠️ <b>供电状态：</b>外部充电电源已断开\n'
             '🔋 <b>当前电量：</b><code>${health.batteryPercent}%</code>\n'
             '🌐 <b>网络连接：</b><code>$safeNet</code></blockquote>\n'
             '<i>请及时检查供电线路，防止备用机电量耗尽失联。</i>',
             keyboard: const [
-              [_TelegramButton('📡 查看基带与设备态势', 'cmd:status', style: 'primary')],
+              [_TelegramButton('🛰️ 查看基带与设备态势', 'cmd:status', style: 'primary')],
             ],
           ),
         );
@@ -2558,9 +2683,9 @@ class RemoteGatewayService {
         await _sendTelegramReply(
           _TelegramReply(
             '🪫 <b>SimPilot · 低电量告警</b>  <code>LOW BATTERY</code>\n'
-            '<blockquote>🔴 当前电量仅剩 <code>${health.batteryPercent}%</code> 且未接入充电电源，存在关机失联风险！</blockquote>',
+            '<blockquote>🚨 当前电量仅剩 <code>${health.batteryPercent}%</code> 且未接入充电电源，存在关机失联风险！</blockquote>',
             keyboard: const [
-              [_TelegramButton('📡 查看基带与设备态势', 'cmd:status', style: 'danger')],
+              [_TelegramButton('🚨 查看基带与设备态势', 'cmd:status', style: 'danger')],
             ],
           ),
         );
@@ -2570,9 +2695,9 @@ class RemoteGatewayService {
         await _sendTelegramReply(
           _TelegramReply(
             '🌡️ <b>SimPilot · 设备高温告警</b>  <code>HIGH TEMP</code>\n'
-            '<blockquote>🔴 当前电池温度达 <code>${health.temperatureCelsius!.toStringAsFixed(1)}°C</code>，请检查散热环境！</blockquote>',
+            '<blockquote>🚨 当前电池温度达 <code>${health.temperatureCelsius!.toStringAsFixed(1)}°C</code>，请检查散热环境！</blockquote>',
             keyboard: const [
-              [_TelegramButton('📡 查看基带与设备态势', 'cmd:status', style: 'danger')],
+              [_TelegramButton('🚨 查看基带与设备态势', 'cmd:status', style: 'danger')],
             ],
           ),
         );
@@ -2607,21 +2732,21 @@ class RemoteGatewayService {
             _TelegramReply(
               isAlreadyActive
                   ? '🛡️ <b>SimPilot · 定时保号巡检</b>  <code>KEEP-ALIVE</code>\n'
-                        '<blockquote>🟢 目标卡片【<b>$safeTarget</b>】已处于激活状态，无需重复切卡，已恢复原通道状态。</blockquote>'
-                  : '🛡️ <b>SimPilot · 定时保号自动触发</b>  <code>KEEP-ALIVE</code>\n'
-                        '<blockquote>🔄 <b>自动切卡：</b>已按计划（每 <code>${rule.intervalDays}</code> 天）切换至【<b>$safeTarget</b>】\n'
+                        '<blockquote>🟢 目标卡片 <b>$safeTarget</b> 已处于激活状态，无需重复切卡，已恢复原通道状态。</blockquote>'
+                  : '🛡️ <b>SimPilot · 定时保号触发</b>  <code>KEEP-ALIVE</code>\n'
+                        '<blockquote>🟢 <b>自动切卡：</b>已按计划（每 <code>${rule.intervalDays}</code> 天）切换至 <b>$safeTarget</b>\n'
                         '⏱️ <b>驻网策略：</b>将在漫游基站驻留 <code>${rule.dwellSeconds ~/ 60}</code> 分钟后自动切回默认主卡</blockquote>',
               keyboard: isAlreadyActive
                   ? const [
                       [
-                        _TelegramButton('📡 基带态势', 'cmd:status'),
+                        _TelegramButton('🛰️ 基带态势', 'cmd:status', style: 'primary'),
                         _TelegramButton('💠 卡片矩阵', 'cmd:list'),
                       ],
                     ]
                   : const [
                       [
-                        _TelegramButton('🏠 立即切回主卡', 'cmd:back', style: 'primary'),
-                        _TelegramButton('📡 基带态势', 'cmd:status'),
+                        _TelegramButton('🏠 立即切回主卡', 'cmd:back', style: 'success'),
+                        _TelegramButton('🛰️ 基带态势', 'cmd:status', style: 'primary'),
                       ],
                     ],
             ),
@@ -2975,6 +3100,13 @@ class RemoteGatewayService {
             await confirmDeleteProfile(token, expectedProfile: expectedProfile),
           ),
         );
+      } else if (request.method == 'POST' && path == '/api/v1/delete/cancel') {
+        _pendingDeletion = null;
+        await _writeJson(
+          request.response,
+          HttpStatus.ok,
+          {'status': 'cancelled'},
+        );
       } else if (request.method == 'POST' && path == '/api/v1/back') {
         await _writeJson(request.response, HttpStatus.ok, await revertProfile());
       } else if (request.method == 'GET' && path == '/api/v1/proxy') {
@@ -3299,6 +3431,9 @@ class RemoteGatewayService {
           throw const RemoteGatewayException('invalid_subscription_id');
         }
         final requested = rawSub is num ? rawSub.toInt() : null;
+        if (requested == null && _session?.guardSubscriptionId == null) {
+          await _refreshCachedNetworkSnapshot();
+        }
         final subId = requested ?? _session?.guardSubscriptionId ??
             (_networkStatus?.subscriptions ?? const <NetworkStatusSubscription>[])
                 .map((s) => s.subscriptionId)
@@ -3785,10 +3920,12 @@ class RemoteGatewayService {
     unawaited(_registerTelegramBotCommands(token).catchError((Object _) {}));
     final prefs = await SharedPreferences.getInstance();
     var offset = prefs.getInt(_telegramOffsetKey) ?? 0;
+    var consecutiveFailures = 0;
     while (_running && _telegramPollGeneration == generation) {
       try {
         final updates = await _telegramGetUpdates(token, offset);
         if (!_running || _telegramPollGeneration != generation) return;
+        consecutiveFailures = 0;
         _lastTelegramError = null;
         for (final update in updates) {
           if (!_running || _telegramPollGeneration != generation) return;
@@ -3805,8 +3942,8 @@ class RemoteGatewayService {
               'Error handling telegram update ($safeCode): ${_redactSensitiveText(e.toString())}',
             );
             reply = _TelegramReply(
-              '<b>◈ SimPilot · 指令异常</b>\n'
-              '<blockquote>错误代码：<code>${_escapeHtml(safeCode)}</code></blockquote>',
+              '🚨 <b>SimPilot · 指令异常</b>  <code>ERROR</code>\n'
+              '<blockquote>⚠️ 错误代码：<code>${_escapeHtml(safeCode)}</code></blockquote>',
               keyboard: _mainMenuKeyboard(),
             );
           }
@@ -3821,6 +3958,7 @@ class RemoteGatewayService {
         }
       } catch (error) {
         if (!_running || _telegramPollGeneration != generation) return;
+        consecutiveFailures++;
         _lastTelegramError = _errorCode(error);
         if (error is SocketException ||
             error is TimeoutException ||
@@ -3829,7 +3967,9 @@ class RemoteGatewayService {
           _telegramHttpClient.close(force: true);
           _telegramHttpClient = _createTelegramHttpClient();
         }
-        await Future<void>.delayed(const Duration(seconds: 3));
+        await Future<void>.delayed(
+          telegramRetryDelayForAttempt(consecutiveFailures),
+        );
       }
     }
   }
@@ -3900,12 +4040,12 @@ class RemoteGatewayService {
     final uri = Uri.https('api.telegram.org', '/bot$token/getUpdates', {
       'offset': '$offset',
       'limit': '$limit',
-      'timeout': '25',
+      'timeout': '50',
       'allowed_updates': '["message","callback_query"]',
     });
     final request = await _telegramHttpClient.getUrl(uri).timeout(const Duration(seconds: 10));
     request.followRedirects = false;
-    final response = await _closeRequestWithTimeout(request, const Duration(seconds: 35));
+    final response = await _closeRequestWithTimeout(request, const Duration(seconds: 62));
     if (response.statusCode < 200 || response.statusCode >= 300) {
       await response
           .drain<void>()
@@ -3915,7 +4055,7 @@ class RemoteGatewayService {
     }
     final builder = BytesBuilder(copy: false);
     var overflowed = false;
-    await for (final chunk in response.timeout(const Duration(seconds: 35))) {
+    await for (final chunk in response.timeout(const Duration(seconds: 62))) {
       final remaining = _maxTelegramUpdatesBytes - builder.length;
       if (chunk.length > remaining) {
         if (remaining > 0) {
@@ -4132,13 +4272,17 @@ class RemoteGatewayService {
 
     final rawMessageId = message is Map ? message['message_id'] : null;
     final msgText = message is Map ? '${message['text'] ?? ''}' : '';
+    final upperMsgText = msgText.toUpperCase();
     final isSmsOrCallBubble =
         msgText.contains('发件方：') ||
+        msgText.contains('发件号码：') ||
+        msgText.contains('主叫号码：') ||
+        msgText.contains('来源通道：') ||
         msgText.contains('来自：') ||
-        msgText.contains('SimPilot · 收到短信') ||
-        msgText.contains('SimPilot · 收到新短信') ||
-        msgText.contains('SimPilot · 来电提醒') ||
-        msgText.contains('SimPilot · 呼入来电提醒') ||
+        upperMsgText.contains('SIMPILOT · 收到') ||
+        upperMsgText.contains('SIMPILOT · 来电') ||
+        upperMsgText.contains('SIMPILOT · 呼入') ||
+        upperMsgText.contains('SIMPILOT · 接码通道连通性测试') ||
         msgText.contains('收到呼入来电提醒');
     final emitsProgressFirst =
         data.startsWith('use:') ||
@@ -4318,10 +4462,13 @@ class RemoteGatewayService {
     String? token,
   }) async {
     if (token == null || token.isEmpty) {
-      return const _TelegramReply('⚠️ <b>SimPilot · 二维码解析失败</b>\n<blockquote>未配置 Telegram Bot Token，无法拉取图片文件。</blockquote>');
+      return const _TelegramReply(
+        '🚨 <b>SimPilot · 二维码解析失败</b>\n'
+        '<blockquote>⚠️ 未配置 Telegram Bot Token，无法拉取图片文件。</blockquote>',
+      );
     }
     unawaited(
-      _sendTelegramText('🔍 SimPilot · 已收到图片，正在离线识别 eSIM 二维码...')
+      _sendTelegramText('📥 SimPilot · 已收到图片，正在离线识别 eSIM 二维码...')
           .catchError((Object _) {}),
     );
     try {
@@ -4329,8 +4476,8 @@ class RemoteGatewayService {
       final decoded = await decodeQrBytesWithZxing(bytes);
       if (decoded == null || decoded.trim().isEmpty) {
         return const _TelegramReply(
-          '⚠️ <b>SimPilot · 未识别到二维码</b>\n'
-          '<blockquote>请裁剪放大二维码区域后重发，或直接粘贴发送 <code>LPA:1\$...</code> 文本激活码。</blockquote>',
+          '🔍 <b>SimPilot · 未识别到二维码</b>\n'
+          '<blockquote>💡 请裁剪放大二维码区域后重发，或直接粘贴发送 <code>LPA:1\$...</code> 文本激活码。</blockquote>',
           keyboard: [
             [_TelegramButton('💠 卡片矩阵', 'cmd:list', style: 'primary')],
           ],
@@ -4349,7 +4496,7 @@ class RemoteGatewayService {
             : '${preview.substring(0, 48)}…';
         return _TelegramReply(
           '⚠️ <b>SimPilot · 无效的激活码</b>\n'
-          '<blockquote>二维码内容不是标准 eSIM 激活码（<code>${_escapeHtml(clipped)}</code>）。</blockquote>',
+          '<blockquote>💡 二维码内容不是标准 eSIM 激活码（<code>${_escapeHtml(clipped)}</code>）。</blockquote>',
           keyboard: const [
             [_TelegramButton('💠 卡片矩阵', 'cmd:list', style: 'primary')],
           ],
@@ -4357,7 +4504,7 @@ class RemoteGatewayService {
       }
       unawaited(
         _sendTelegramText(
-          '🎯 SimPilot · 二维码识别成功（${_maskActivationCode(ac)}），正在连接 SM-DP+ 写入芯片...',
+          '📥 SimPilot · 二维码识别成功（${_maskActivationCode(ac)}），正在连接 SM-DP+ 写入芯片...',
         ).catchError((Object _) {}),
       );
       return await _runTelegramDownload(ac, isSpeedtest: ac == speedtestActivationCode);
@@ -4367,8 +4514,8 @@ class RemoteGatewayService {
         'Telegram QR image error ($safeCode): ${_redactSensitiveText(e.toString())}',
       );
       return _TelegramReply(
-        '❌ <b>SimPilot · 解析二维码失败</b>\n'
-        '<blockquote>错误代码：<code>${_escapeHtml(safeCode)}</code></blockquote>',
+        '🚨 <b>SimPilot · 解析二维码失败</b>\n'
+        '<blockquote>⚠️ 错误代码：<code>${_escapeHtml(safeCode)}</code></blockquote>',
         keyboard: const [
           [_TelegramButton('💠 卡片矩阵', 'cmd:list', style: 'primary')],
         ],
@@ -4448,22 +4595,22 @@ class RemoteGatewayService {
 
   static List<_TelegramButton> _primaryNavRow(String activeDomain) => [
     _TelegramButton(
-      activeDomain == 'cards' ? '✅ [卡片矩阵]' : '卡片矩阵',
+      activeDomain == 'cards' ? '✅ [卡片矩阵]' : '💠 卡片矩阵',
       'cmd:list',
       style: activeDomain == 'cards' ? 'primary' : null,
     ),
     _TelegramButton(
-      activeDomain == 'linkage' ? '✅ [3D 联动]' : '3D 联动',
+      activeDomain == 'linkage' ? '✅ [3D联动]' : '🛰️ 3D联动',
       'cmd:status',
       style: activeDomain == 'linkage' ? 'primary' : null,
     ),
     _TelegramButton(
-      activeDomain == 'comms' ? '✅ [通信接码]' : '通信接码',
+      activeDomain == 'comms' ? '✅ [通信接码]' : '💬 通信接码',
       'cmd:tunnel',
       style: activeDomain == 'comms' ? 'primary' : null,
     ),
     _TelegramButton(
-      activeDomain == 'vault' ? '✅ [金库保号]' : '金库保号',
+      activeDomain == 'vault' ? '✅ [金库保号]' : '🛡️ 金库保号',
       'cmd:keepalive',
       style: activeDomain == 'vault' ? 'primary' : null,
     ),
@@ -4471,22 +4618,22 @@ class RemoteGatewayService {
 
   static List<_TelegramButton> _linkageSubTabRow(String activeSub) => [
     _TelegramButton(
-      activeSub == 'status' ? '✅ [基带态势]' : '基带态势',
+      activeSub == 'status' ? '✅ [基带态势]' : '📡 基带态势',
       'cmd:status',
       style: activeSub == 'status' ? 'primary' : null,
     ),
     _TelegramButton(
-      activeSub == 'guard' ? '✅ [流量卫士]' : '流量卫士',
+      activeSub == 'guard' ? '✅ [流量卫士]' : '🛡️ 流量卫士',
       'cmd:guard',
       style: activeSub == 'guard' ? 'primary' : null,
     ),
     _TelegramButton(
-      activeSub == 'proxy' ? '✅ [代理联动]' : '代理联动',
+      activeSub == 'proxy' ? '✅ [代理联动]' : '🌐 代理联动',
       'cmd:proxy',
       style: activeSub == 'proxy' ? 'primary' : null,
     ),
     _TelegramButton(
-      activeSub == 'location' ? '✅ [虚拟定位]' : '虚拟定位',
+      activeSub == 'location' ? '✅ [虚拟定位]' : '📍 虚拟定位',
       'cmd:location',
       style: activeSub == 'location' ? 'primary' : null,
     ),
@@ -4494,17 +4641,17 @@ class RemoteGatewayService {
 
   static List<_TelegramButton> _commsSubTabRow(String activeSub) => [
     _TelegramButton(
-      activeSub == 'tunnel' ? '✅ 【接码通道】' : '接码通道',
+      activeSub == 'tunnel' ? '✅ 【接码通道】' : '🔐 接码通道',
       'cmd:tunnel',
       style: activeSub == 'tunnel' ? 'primary' : null,
     ),
     _TelegramButton(
-      activeSub == 'sms_recent' ? '✅ 【最近收码】' : '最近收码',
+      activeSub == 'sms_recent' ? '✅ 【最近收码】' : '📩 最近收码',
       'cmd:sms_recent',
       style: activeSub == 'sms_recent' ? 'primary' : null,
     ),
     _TelegramButton(
-      activeSub == 'vowifi' ? '✅ 【VoWiFi】' : 'VoWiFi',
+      activeSub == 'vowifi' ? '✅ 【VoWiFi】' : '📶 VoWiFi',
       'cmd:vowifi',
       style: activeSub == 'vowifi' ? 'primary' : null,
     ),
@@ -4512,22 +4659,22 @@ class RemoteGatewayService {
 
   static List<_TelegramButton> _vaultSubTabRow(String activeSub) => [
     _TelegramButton(
-      activeSub == 'keepalive' ? '✅ [自动保号]' : '自动保号',
+      activeSub == 'keepalive' ? '✅ [自动保号]' : '⏱️ 自动保号',
       'cmd:keepalive',
       style: activeSub == 'keepalive' ? 'primary' : null,
     ),
     _TelegramButton(
-      activeSub == 'ledger' ? '✅ [保号账本]' : '保号账本',
+      activeSub == 'ledger' ? '✅ [保号账本]' : '📒 保号账本',
       'cmd:ledger',
       style: activeSub == 'ledger' ? 'primary' : null,
     ),
     _TelegramButton(
-      activeSub == 'vault' ? '✅ [囤卡库]' : '囤卡库',
+      activeSub == 'vault' ? '✅ [囤卡库]' : '🗄️ 囤卡库',
       'cmd:vault',
       style: activeSub == 'vault' ? 'primary' : null,
     ),
     _TelegramButton(
-      activeSub == 'bindings' ? '✅ [绑定台账]' : '绑定台账',
+      activeSub == 'bindings' ? '✅ [绑定台账]' : '🔗 绑定台账',
       'cmd:bindings',
       style: activeSub == 'bindings' ? 'primary' : null,
     ),
@@ -4535,12 +4682,12 @@ class RemoteGatewayService {
 
   static List<List<_TelegramButton>> _mainMenuKeyboard({String? cfWebAppUrl}) => [
     const [
-      _TelegramButton('💠 卡片矩阵 · 选卡切卡', 'cmd:list', style: 'primary'),
-      _TelegramButton('📡 3D 联动 · 基带态势', 'cmd:status'),
+      _TelegramButton('💠 卡片矩阵 · 选卡切卡', 'cmd:list', style: 'success'),
+      _TelegramButton('🛰️ 3D 联动 · 基带态势', 'cmd:status', style: 'primary'),
     ],
     const [
-      _TelegramButton('📩 通信接码 · 通道状态', 'cmd:tunnel'),
-      _TelegramButton('🛡️ 金库保号 · 自动保号', 'cmd:keepalive'),
+      _TelegramButton('💬 通信接码 · 通道收码', 'cmd:tunnel', style: 'primary'),
+      _TelegramButton('🛡️ 金库保号 · 自动保号', 'cmd:keepalive', style: 'primary'),
     ],
     const [
       _TelegramButton('🛡️ 流量卫士', 'cmd:guard'),
@@ -4554,87 +4701,238 @@ class RemoteGatewayService {
     ],
     const [
       _TelegramButton('📒 保号账本', 'cmd:ledger'),
-      _TelegramButton('🗄️ 囤卡库', 'cmd:vault'),
+      _TelegramButton('🗄️ 囤卡保险箱', 'cmd:vault'),
       _TelegramButton('🔗 绑定台账', 'cmd:bindings'),
     ],
     [
       const _TelegramButton('🏠 切回主卡', 'cmd:back'),
-      const _TelegramButton('📌 设为主卡', 'cmd:default'),
+      const _TelegramButton('⭐ 设为主卡', 'cmd:default'),
       if (cfWebAppUrl != null)
-        _TelegramButton.webApp('🔐 Web 接码舱', cfWebAppUrl, style: 'primary')
+        _TelegramButton.webApp('🔐 Web 接码舱', cfWebAppUrl, style: 'success')
       else
         const _TelegramButton('📥 远程下卡说明', 'cmd:download'),
     ],
   ];
 
-  static String _flagForProfile(String alias, String iccid) {
-    final a = alias.trim().toLowerCase();
+  /// Authoritative ISO-3166 resolver: prioritizes ITU `89...` ICCID prefix
+  /// before carrier/alias keywords (so Estonia `89372...` "乌龟" resolves
+  /// accurately to `EE` -> `🇪🇪`).
+  static String _isoForProfile(String alias, String iccid) {
     final id = iccid.trim();
-    if (RegExp(r'voxi|giffgaff|vodafone|英国|英卡|\+44\b|(?<![a-z])(uk|gb)(?![a-z])').hasMatch(a)) {
-      return '🇬🇧';
+    if (id.startsWith('89852')) return 'HK';
+    if (id.startsWith('89853')) return 'MO';
+    if (id.startsWith('89886')) return 'TW';
+    if (id.startsWith('89372')) return 'EE';
+    if (id.startsWith('89995')) return 'GE';
+    if (id.startsWith('89351')) return 'PT';
+    if (id.startsWith('89353')) return 'IE';
+    if (id.startsWith('89358')) return 'FI';
+    if (id.startsWith('89971')) return 'AE';
+    if (id.startsWith('8944')) return 'GB';
+    if (id.startsWith('8965')) return 'SG';
+    if (id.startsWith('8948')) return 'PL';
+    if (id.startsWith('8949')) return 'DE';
+    if (id.startsWith('8981')) return 'JP';
+    if (id.startsWith('8982')) return 'KR';
+    if (id.startsWith('8963')) return 'PH';
+    if (id.startsWith('8986')) return 'CN';
+    if (id.startsWith('8966')) return 'TH';
+    if (id.startsWith('8960')) return 'MY';
+    if (id.startsWith('8984')) return 'VN';
+    if (id.startsWith('8962')) return 'ID';
+    if (id.startsWith('8961')) return 'AU';
+    if (id.startsWith('8964')) return 'NZ';
+    if (id.startsWith('8933')) return 'FR';
+    if (id.startsWith('8931')) return 'NL';
+    if (id.startsWith('8934')) return 'ES';
+    if (id.startsWith('8939')) return 'IT';
+    if (id.startsWith('8941')) return 'CH';
+    if (id.startsWith('8943')) return 'AT';
+    if (id.startsWith('8901')) return 'US';
+    if (id.startsWith('89882') || id.startsWith('89883')) return 'GL';
+
+    final a = alias.trim().toLowerCase();
+    if (RegExp(r'elisa|爱沙尼亚|\+372\b|(?<![a-z])ee(?![a-z])').hasMatch(a)) {
+      return 'EE';
     }
-    if (RegExp(r'club\s*sim|csl|乌龟|哈哈|香港|港卡|\+852\b|(?<![a-z])hk(?![a-z])').hasMatch(a)) {
-      return '🇭🇰';
+    if (RegExp(r'voxi|giffgaff|vodafone|three|英国|英卡|\+44\b|(?<![a-z])(uk|gb)(?![a-z])').hasMatch(a)) {
+      return 'GB';
+    }
+    if (RegExp(r'club\s*sim|csl|哈哈|香港|港卡|\+852\b|(?<![a-z])hk(?![a-z])').hasMatch(a)) {
+      return 'HK';
     }
     if (RegExp(r'dito|globe|smart|菲律宾|\+63\b|(?<![a-z])ph(?![a-z])').hasMatch(a)) {
-      return '🇵🇭';
+      return 'PH';
     }
     if (RegExp(r'^geo|magti|silknet|格鲁吉亚|\+995\b').hasMatch(a)) {
-      return '🇬🇪';
+      return 'GE';
     }
     if (RegExp(r'^de\d|telekom|congstar|德国|德卡|\+49\b|(?<![a-z])de(?![a-z])').hasMatch(a)) {
-      return '🇩🇪';
+      return 'DE';
     }
     if (RegExp(r'singtel|eskimo|新加坡|\+65\b|(?<![a-z])sg(?![a-z])').hasMatch(a)) {
-      return '🇸🇬';
+      return 'SG';
     }
     if (RegExp(r'docomo|softbank|povo|rakuten|日本|日卡|\+81\b|(?<![a-z])jp(?![a-z])').hasMatch(a)) {
-      return '🇯🇵';
+      return 'JP';
     }
     if (RegExp(r't-mobile|verizon|at&t|saily|tello|ultra|美国|美卡|\+1(?![0-9])|(?<![a-z])(us|usa)(?![a-z])').hasMatch(a)) {
-      return '🇺🇸';
-    }
-    if (RegExp(r'elisa|爱沙尼亚|\+372\b').hasMatch(a)) {
-      return '🇪🇪';
+      return 'US';
     }
     if (RegExp(r'中华|中華|台湾|台卡|\+886\b|(?<![a-z])tw(?![a-z])').hasMatch(a)) {
-      return '🇹🇼';
+      return 'TW';
     }
     if (RegExp(r'联通|移动|电信|中国|\+86\b|(?<![a-z])cn(?![a-z])').hasMatch(a)) {
-      return '🇨🇳';
+      return 'CN';
     }
-    if (id.startsWith('89852')) return '🇭🇰';
-    if (id.startsWith('89853')) return '🇲🇴';
-    if (id.startsWith('89886')) return '🇹🇼';
-    if (id.startsWith('89372')) return '🇪🇪';
-    if (id.startsWith('89995')) return '🇬🇪';
-    if (id.startsWith('89351')) return '🇵🇹';
-    if (id.startsWith('89353')) return '🇮🇪';
-    if (id.startsWith('89358')) return '🇫🇮';
-    if (id.startsWith('89971')) return '🇦🇪';
-    if (id.startsWith('8944')) return '🇬🇧';
-    if (id.startsWith('8965')) return '🇸🇬';
-    if (id.startsWith('8948')) return '🇵🇱';
-    if (id.startsWith('8949')) return '🇩🇪';
-    if (id.startsWith('8981')) return '🇯🇵';
-    if (id.startsWith('8982')) return '🇰🇷';
-    if (id.startsWith('8963')) return '🇵🇭';
-    if (id.startsWith('8986')) return '🇨🇳';
-    if (id.startsWith('8966')) return '🇹🇭';
-    if (id.startsWith('8960')) return '🇲🇾';
-    if (id.startsWith('8984')) return '🇻🇳';
-    if (id.startsWith('8962')) return '🇮🇩';
-    if (id.startsWith('8961')) return '🇦🇺';
-    if (id.startsWith('8964')) return '🇳🇿';
-    if (id.startsWith('8933')) return '🇫🇷';
-    if (id.startsWith('8931')) return '🇳🇱';
-    if (id.startsWith('8934')) return '🇪🇸';
-    if (id.startsWith('8939')) return '🇮🇹';
-    if (id.startsWith('8941')) return '🇨🇭';
-    if (id.startsWith('8943')) return '🇦🇹';
-    if (id.startsWith('8901')) return '🇺🇸';
-    if (a.contains('estk')) return '🇵🇱';
-    return '🌐';
+    if (a.contains('estk') || a.contains('orange') || a.contains('play')) {
+      return 'PL';
+    }
+    return 'GL';
+  }
+
+  /// Full-color Telegram vector flag resolver mapped from ISO-3166 code.
+  static String _flagForIso(String iso) {
+    switch (iso.toUpperCase()) {
+      case 'HK':
+        return '🇭🇰';
+      case 'MO':
+        return '🇲🇴';
+      case 'TW':
+        return '🇹🇼';
+      case 'EE':
+        return '🇪🇪';
+      case 'GE':
+        return '🇬🇪';
+      case 'PT':
+        return '🇵🇹';
+      case 'IE':
+        return '🇮🇪';
+      case 'FI':
+        return '🇫🇮';
+      case 'AE':
+        return '🇦🇪';
+      case 'GB':
+        return '🇬🇧';
+      case 'SG':
+        return '🇸🇬';
+      case 'PL':
+        return '🇵🇱';
+      case 'DE':
+        return '🇩🇪';
+      case 'JP':
+        return '🇯🇵';
+      case 'KR':
+        return '🇰🇷';
+      case 'PH':
+        return '🇵🇭';
+      case 'CN':
+        return '🇨🇳';
+      case 'TH':
+        return '🇹🇭';
+      case 'MY':
+        return '🇲🇾';
+      case 'VN':
+        return '🇻🇳';
+      case 'ID':
+        return '🇮🇩';
+      case 'AU':
+        return '🇦🇺';
+      case 'NZ':
+        return '🇳🇿';
+      case 'FR':
+        return '🇫🇷';
+      case 'NL':
+        return '🇳🇱';
+      case 'ES':
+        return '🇪🇸';
+      case 'IT':
+        return '🇮🇹';
+      case 'CH':
+        return '🇨🇭';
+      case 'AT':
+        return '🇦🇹';
+      case 'US':
+        return '🇺🇸';
+      default:
+        return '🌐';
+    }
+  }
+
+  static String _flagForProfile(String alias, String iccid) =>
+      _flagForIso(_isoForProfile(alias, iccid));
+
+  static String _flagForProxyNode(String nodeName) {
+    final lower = nodeName.trim().toLowerCase();
+    if (RegExp(r'direct|直连|本地').hasMatch(lower)) return '⚡';
+    if (RegExp(r'reject|block|拦截|拒绝').hasMatch(lower)) return '🛑';
+    if (RegExp(r'auto|url-?test|fallback|自动|智选|均衡|最优').hasMatch(lower)) {
+      return '🤖';
+    }
+    if (RegExp(r'香港|港|hong\s*kong|(?<![a-z])hk(?![a-z])').hasMatch(lower)) {
+      return '🇭🇰';
+    }
+    if (RegExp(r'台湾|台|台北|新北|taiwan|(?<![a-z])tw(?![a-z])').hasMatch(lower)) {
+      return '🇹🇼';
+    }
+    if (RegExp(r'新加坡|狮城|singapore|(?<![a-z])sg(?![a-z])').hasMatch(lower)) {
+      return '🇸🇬';
+    }
+    if (RegExp(r'日本|东京|大阪|japan|tokyo|osaka|(?<![a-z])jp(?![a-z])').hasMatch(lower)) {
+      return '🇯🇵';
+    }
+    if (RegExp(r'韩国|首尔|korea|seoul|(?<![a-z])kr(?![a-z])').hasMatch(lower)) {
+      return '🇰🇷';
+    }
+    if (RegExp(r'美国|纽约|洛杉矶|圣何塞|西雅图|硅谷|芝加哥|达拉斯|united\s*states|america|(?<![a-z])(us|usa|lax|sjc|nyc)(?![a-z])').hasMatch(lower)) {
+      return '🇺🇸';
+    }
+    if (RegExp(r'英国|伦敦|united\s*kingdom|london|(?<![a-z])(uk|gb)(?![a-z])').hasMatch(lower)) {
+      return '🇬🇧';
+    }
+    if (RegExp(r'德国|法兰克福|germany|frankfurt|(?<![a-z])(de|fra)(?![a-z])').hasMatch(lower)) {
+      return '🇩🇪';
+    }
+    if (RegExp(r'法国|巴黎|france|paris|(?<![a-z])fr(?![a-z])').hasMatch(lower)) {
+      return '🇫🇷';
+    }
+    if (RegExp(r'荷兰|阿姆斯特丹|netherlands|amsterdam|(?<![a-z])nl(?![a-z])').hasMatch(lower)) {
+      return '🇳🇱';
+    }
+    if (RegExp(r'爱沙尼亚|塔林|estonia|(?<![a-z])ee(?![a-z])').hasMatch(lower)) {
+      return '🇪🇪';
+    }
+    if (RegExp(r'波兰|华沙|poland|(?<![a-z])pl(?![a-z])').hasMatch(lower)) {
+      return '🇵🇱';
+    }
+    if (RegExp(r'澳洲|澳大利亚|悉尼|墨尔本|australia|sydney|(?<![a-z])au(?![a-z])').hasMatch(lower)) {
+      return '🇦🇺';
+    }
+    return _flagForProfile(nodeName, '');
+  }
+
+  static String _iconForBoundService(String serviceName) {
+    final lower = serviceName.trim().toLowerCase();
+    if (RegExp(r'bank|wise|revolut|hsbc|ocbc|za|paypal|stripe|pay|银行|汇丰|招商|中银|支付宝|微信支付|券商').hasMatch(lower)) {
+      return '🏦';
+    }
+    if (RegExp(r'openai|chatgpt|claude|gemini|anthropic|cursor|grok|perplexity|ai').hasMatch(lower)) {
+      return '🤖';
+    }
+    if (RegExp(r'telegram|tg|whatsapp|wechat|微信|line|signal|discord|twitter|(?<![a-z])x(?![a-z])|tiktok|instagram').hasMatch(lower)) {
+      return '💬';
+    }
+    if (RegExp(r'google|gmail|apple|icloud|microsoft|github|cloudflare|aws|azure|oracle').hasMatch(lower)) {
+      return '☁️';
+    }
+    return '🔐';
+  }
+
+  static String _shortChipCode(RemoteReaderEntry chip) {
+    final parts = chip.id.split(':');
+    final tail = parts.isNotEmpty ? parts.last.trim().toUpperCase() : '';
+    if (tail == 'SE0' || tail == 'SE1') return tail;
+    return _shortAlias(chip.name, maxLen: 6);
   }
 
   static String _formatSignalBadge(int? dbm) {
@@ -4642,13 +4940,34 @@ class RemoteGatewayService {
     if (dbm >= -75) return '🟢 <code>▂▄▆█ $dbm dBm</code> <i>(极佳)</i>';
     if (dbm >= -90) return '🟢 <code>▂▄▆_ $dbm dBm</code> <i>(良好)</i>';
     if (dbm >= -102) return '🟡 <code>▂▄__ $dbm dBm</code> <i>(一般)</i>';
-    return '🔴 <code>▂___ $dbm dBm</code> <i>(较弱)</i>';
+    return '🔴 <code>▂___ $dbm dBm</code> <i>(偏弱)</i>';
   }
 
   static String _shortAlias(String raw, {int maxLen = 24}) {
-    final clean = raw.trim();
-    if (clean.length <= maxLen) return clean;
-    return '${clean.substring(0, maxLen - 1)}…';
+    final runes = raw.trim().runes.toList(growable: false);
+    if (runes.length <= maxLen) return String.fromCharCodes(runes);
+    return '${String.fromCharCodes(runes.take(max(1, maxLen - 1)))}…';
+  }
+
+  static String _clipDisplay(String raw, {required int maxUnits}) {
+    final runes = raw.trim().runes.toList(growable: false);
+    int unitsOf(int cp) =>
+        (cp > 0x2E7F || (cp >= 0x1100 && cp <= 0x11FF)) ? 2 : 1;
+    var total = 0;
+    for (final cp in runes) {
+      total += unitsOf(cp);
+    }
+    if (total <= maxUnits) return String.fromCharCodes(runes);
+    final out = <int>[];
+    var used = 0;
+    final budget = max(2, maxUnits - 1);
+    for (final cp in runes) {
+      final w = unitsOf(cp);
+      if (used + w > budget && out.isNotEmpty) break;
+      out.add(cp);
+      used += w;
+    }
+    return '${String.fromCharCodes(out)}…';
   }
 
   static String _formatNvramUnicodeBar(int freeBytes, {int segments = 10}) {
@@ -4657,7 +4976,15 @@ class RemoteGatewayService {
     final filled = freeBytes <= 0
         ? 0
         : ((freeBytes / denom) * segments).round().clamp(1, segments);
-    return '${'▰' * filled}${'▱' * (segments - filled)}';
+    return '${'█' * filled}${'░' * (segments - filled)}';
+  }
+
+  static String _formatPercentUnicodeBar(int percent, {int segments = 10}) {
+    final clamped = percent.clamp(0, 100);
+    final filled = clamped <= 0
+        ? 0
+        : ((clamped / 100.0) * segments).round().clamp(1, segments);
+    return '${'█' * filled}${'░' * (segments - filled)}';
   }
 
   String _format3dLinkageTriad({required bool hasActiveCard}) {
@@ -4672,7 +4999,25 @@ class RemoteGatewayService {
     final proxyOk = AppSettings().proxyLinkageEnabled;
     final locOk =
         _lastMockLocation != null || AppSettings().mockLocationLinkageEnabled;
-    return '基带 ${basebandOk ? '🟢' : '⚪'} │ 代理 ${proxyOk ? '🟢' : '⚪'} │ 定位 ${locOk ? '🟢' : '⚪'}';
+    return '<code>${basebandOk ? '🟢' : '⚪'} 基带</code>  '
+        '<code>${proxyOk ? '🟢' : '⚪'} 代理</code>  '
+        '<code>${locOk ? '🟢' : '⚪'} 定位</code>';
+  }
+
+  static String _formatSplitOtpPreview(String rawOtp) {
+    final clean = rawOtp.trim();
+    if (clean.length < 4) return clean;
+    final dashIdx = clean.indexOf('-');
+    if (dashIdx > 0 && dashIdx < clean.length - 1) {
+      final prefix = clean.substring(0, dashIdx + 1);
+      final digits = clean.substring(dashIdx + 1);
+      if (digits.length >= 4) {
+        final mid = (digits.length + 1) ~/ 2;
+        return '$prefix${digits.substring(0, mid)} • ${digits.substring(mid)}';
+      }
+    }
+    final mid = (clean.length + 1) ~/ 2;
+    return '${clean.substring(0, mid)} • ${clean.substring(mid)}';
   }
 
   static String? _extractOtpFromSmsBody(String body) {
@@ -4751,19 +5096,22 @@ class RemoteGatewayService {
     final boundProxy = settings.proxyNodeForIccid(target.iccid);
     final boundLoc = settings.mockLocationCustomRules[target.iccid]?.trim();
 
-    final flag = _flagForProfile(target.alias, target.iccid);
+    final iso = _isoForProfile(target.alias, target.iccid);
+    final flag = _flagForIso(iso);
     final safeName = _escapeHtml(target.alias);
     final safeMaskedIccid = _escapeHtml(_maskIccid(target.iccid));
     final kaSummary = kaRule != null
-        ? '🟢 每 <code>${kaRule.intervalDays}</code> 天 <i>(下次</i> <code>${DateTime.fromMillisecondsSinceEpoch(kaRule.nextRunEpochMillis).toIso8601String().substring(0, 10)}</code><i>)</i>'
+        ? '<code>🟢 每 ${kaRule.intervalDays} 天</code> · 下次 <code>${DateTime.fromMillisecondsSinceEpoch(kaRule.nextRunEpochMillis).toIso8601String().substring(0, 10)}</code>'
         : '⚪ <i>未开启自动切卡保号</i>';
     final text = StringBuffer()
-      ..writeln('💳 <b>SimPilot · 单卡精细管理面板</b>  <code>#$slot</code>')
+      ..writeln('💠 <b>SimPilot · 单卡精细管理面板</b>  <code>#$slot</code> <code>$flag $iso</code>')
       ..writeln('<blockquote>')
-      ..writeln('$flag <b>卡片名称：</b><b>$safeName</b>')
+      ..writeln('💳 <b>卡片名称：</b>$flag <b>【$safeName】</b>')
       ..writeln('🔢 <b>ICCID：</b><code>$safeMaskedIccid</code>')
-      ..writeln('📡 <b>当前状态：</b>${target.enabled ? '🟢 <code>激活驻网中</code>' : '⚪ <i>待机未激活</i>'}')
-      ..writeln('🏠 <b>默认主卡：</b>${isDefault ? '🟢 <code>已设为回滚主卡</code>' : '⚪ <i>否</i>'}')
+      ..writeln('📡 <b>驻网状态：</b>${target.enabled ? '<code>🟢 当前驻网激活中</code>' : '<code>⚪ 待机未激活</code>'}')
+      ..writeln('🏠 <b>主卡属性：</b>${isDefault ? '<code>★ 已设为默认回滚主卡</code>' : '⚪ <i>普通从卡</i>'}')
+      ..writeln('</blockquote>')
+      ..writeln('<blockquote>')
       ..writeln('⏱️ <b>自动保号：</b>$kaSummary');
     if (ledger != null) {
       final phoneLine = (ledger.phoneNumber?.trim().isNotEmpty ?? false)
@@ -4775,23 +5123,23 @@ class RemoteGatewayService {
       final days = ledger.daysUntilExpiry();
       final expLine = days == null
           ? '<i>未设到期日</i>'
-          : (days < 0 ? '🔴 已逾期 <code>${-days}</code> 天' : '剩 <code>$days</code> 天');
+          : (days < 0 ? '<code>🔴 逾期 ${-days}d</code>' : (days <= 7 ? '<code>🟡 余 ${days}d</code>' : '<code>🟢 余 ${days}d</code>'));
       text.writeln('📒 <b>保号账本：</b>$phoneLine$balLine$expLine');
     }
     if (boundServices.isNotEmpty) {
       final names = boundServices
           .take(5)
-          .map((b) => '<code>${_escapeHtml(b.serviceName)}</code>')
+          .map((b) => '<code>${_iconForBoundService(b.serviceName)} ${_escapeHtml(b.serviceName)}</code>')
           .join(' ');
       final more = boundServices.length > 5 ? ' <i>等 ${boundServices.length} 项</i>' : '';
       text.writeln('🔗 <b>绑定服务：</b>$names$more');
     }
     if (boundProxy != null || (boundLoc != null && boundLoc.isNotEmpty)) {
       final parts = <String>[
-        if (boundProxy != null) '🌐 <code>${_escapeHtml(boundProxy)}</code>',
+        if (boundProxy != null) '🌐 <code>${_flagForProxyNode(boundProxy)} ${_escapeHtml(boundProxy)}</code>',
         if (boundLoc != null && boundLoc.isNotEmpty) '📍 <code>${_escapeHtml(boundLoc)}</code>',
       ];
-      text.writeln('⚡ <b>专属联动：</b>${parts.join(' · ')}');
+      text.writeln('🛰️ <b>专属联动：</b>${parts.join(' · ')}');
     }
     text.write('</blockquote>');
 
@@ -4799,7 +5147,7 @@ class RemoteGatewayService {
       if (target.iccid.isNotEmpty)
         [
           _TelegramButton.copy(
-            '📋 复制完整 ICCID (尾号 ${_suffix(target.iccid)})',
+            '📋 复制完整 ICCID (··${_suffix(target.iccid)})',
             target.iccid,
             style: 'primary',
           ),
@@ -4807,37 +5155,37 @@ class RemoteGatewayService {
       if (target.enabled) ...[
         [
           _TelegramButton(
-            isDefault ? '✅ 【已是默认主卡】' : '📌 设为默认主卡',
+            isDefault ? '✅ 【已设为默认主卡】' : '⭐ 设为默认主卡',
             'cmd:default',
-            style: 'primary',
+            style: isDefault ? 'success' : 'primary',
           ),
-          const _TelegramButton('⚡ 重搜基站', 'cmd:kick'),
+          const _TelegramButton('📡 重搜基站', 'cmd:kick'),
         ],
         [
           _TelegramButton(
-            kaRule != null ? '✅ 【保号 ${kaRule.intervalDays}天】' : '🛡️ 保号周期设置',
+            kaRule != null ? '✅ 【自动保号 · ${kaRule.intervalDays}天】' : '⏱️ 配置保号周期',
             'ka_panel:$slot',
-            style: kaRule != null ? 'primary' : null,
+            style: kaRule != null ? 'success' : null,
           ),
           _TelegramButton('✏️ 修改备注名', 'ren_hint:$slot'),
         ],
       ] else ...[
         [
-          _TelegramButton('⏱️ 5分临时接码', 'use_temp:$slot', style: 'primary'),
-          _TelegramButton('🔄 持久切至此卡', 'use:$slot'),
+          _TelegramButton('⚡ 5分临时接码', 'use_temp:$slot', style: 'success'),
+          _TelegramButton('📌 持久切至此卡', 'use:$slot', style: 'primary'),
         ],
         [
           _TelegramButton(
-            kaRule != null ? '✅ 【保号 ${kaRule.intervalDays}天】' : '🛡️ 保号周期设置',
+            kaRule != null ? '✅ 【自动保号 · ${kaRule.intervalDays}天】' : '⏱️ 配置保号周期',
             'ka_panel:$slot',
-            style: kaRule != null ? 'primary' : null,
+            style: kaRule != null ? 'success' : null,
           ),
           _TelegramButton('✏️ 修改备注名', 'ren_hint:$slot'),
         ],
       ],
       const [
         _TelegramButton('⬅️ 返回卡片矩阵', 'cmd:list'),
-        _TelegramButton('📡 基带态势', 'cmd:status'),
+        _TelegramButton('🛰️ 基带态势', 'cmd:status'),
       ],
     ];
     return _TelegramReply(text.toString(), keyboard: rows);
@@ -4869,13 +5217,13 @@ class RemoteGatewayService {
         if (otherEstkChip != null)
           [
             _TelegramButton(
-              '🔀 切至 ${otherEstkChip.name}',
+              '🔀 切至 ${_shortChipCode(otherEstkChip)}',
               'reader:${otherEstkChip.id}',
               style: 'primary',
             ),
           ],
         const [
-          _TelegramButton('💳 切换读卡器 / 卡槽', 'cmd:readers', style: 'primary'),
+          _TelegramButton('💳 切换卡槽与芯片', 'cmd:readers', style: 'primary'),
           _TelegramButton('📥 远程下卡说明', 'cmd:download'),
         ],
         _primaryNavRow('cards'),
@@ -4891,37 +5239,25 @@ class RemoteGatewayService {
     final activeEntry = rawProfiles.where((p) => p.enabled).firstOrNull;
     final triad = _format3dLinkageTriad(hasActiveCard: activeEntry != null);
     final cfWebAppUrl = await _resolveCfMiniAppUrl();
-    final headerBadge = activeEstkChip != null
-        ? '${profiles.length} 张 · ${activeEstkChip.id.split(':').last.toUpperCase()}'
-        : '共 ${profiles.length} 张';
+    final headerPills = activeEstkChip != null
+        ? '<code>${profiles.length} 张</code> <code>${_escapeHtml(activeEstkChip.id.split(':').last.toUpperCase())}</code>'
+        : '<code>${profiles.length} 张</code>';
 
-    final buffer = StringBuffer();
-    if (prefixHeader != null && prefixHeader.isNotEmpty) {
-      buffer.writeln(prefixHeader);
-      buffer.writeln();
-    }
-    buffer.writeln('💠 <b>SimPilot · 卡片矩阵</b>  <code>${_escapeHtml(headerBadge)}</code>');
-    buffer.writeln('<blockquote>');
-    if (activeEntry != null) {
-      final activeFlag = _flagForProfile(activeEntry.alias, activeEntry.iccid);
-      buffer.writeln(
-        '🟢 <b>驻网卡片：</b>$activeFlag <b>${_escapeHtml(activeEntry.alias)}</b>  <code>尾号 ${_escapeHtml(_suffix(activeEntry.iccid))}</code>',
-      );
-    } else {
-      buffer.writeln('⚪ <b>驻网卡片：</b><i>当前芯片暂无启用卡片</i>');
-    }
-    buffer.writeln('🔗 <b>环境链路：</b>$triad');
-    if (_profiles.selectedReaderId != null) {
-      final chipSuffix =
-          activeEstkChip != null ? ' · ${activeEstkChip.name}' : '';
-      buffer.writeln(
-        '💳 <b>当前通道：</b><code>${_escapeHtml('${_profiles.selectedReaderId}$chipSuffix')}</code>',
-      );
-    }
+    String defaultDisplayAlias = savedDefault?.alias ?? '';
+    String defaultFlag = '🏠';
+    String defaultChipHint = '';
+    final bool activeIsDefault =
+        activeEntry != null &&
+        savedDefault != null &&
+        activeEntry.iccid == savedDefault.iccid;
     if (savedDefault != null) {
       final matchedDefault =
           rawProfiles.where((p) => p.iccid == savedDefault.iccid).firstOrNull;
-      final defaultDisplayAlias = matchedDefault?.alias ?? savedDefault.alias;
+      defaultDisplayAlias = matchedDefault?.alias ?? savedDefault.alias;
+      defaultFlag = _flagForProfile(
+        defaultDisplayAlias,
+        matchedDefault?.iccid ?? savedDefault.iccid,
+      );
       final resolvedChipSelector =
           savedDefault.chipSelector ?? (matchedDefault != null ? activeEstkChip?.id : null);
       if (matchedDefault != null &&
@@ -4936,26 +5272,72 @@ class RemoteGatewayService {
           ),
         );
       }
-      final chipHint = matchedDefault != null
+      defaultChipHint = matchedDefault != null
           ? ''
-          : ' <i>(位于 ${_escapeHtml(_chipDisplayLabel(savedDefault.chipSelector))})</i>';
-      buffer.writeln('🏠 <b>默认主卡：</b><b>${_escapeHtml(defaultDisplayAlias)}</b>$chipHint');
+          : ' <i>(${_escapeHtml(_chipDisplayLabel(savedDefault.chipSelector))})</i>';
+    }
+
+    final buffer = StringBuffer();
+    if (prefixHeader != null && prefixHeader.isNotEmpty) {
+      buffer.writeln(prefixHeader);
+      buffer.writeln();
+    }
+    buffer.writeln('💠 <b>SimPilot · 卡片矩阵</b>  $headerPills');
+    buffer.writeln('<blockquote>');
+    if (activeEntry != null) {
+      final activeFlag = _flagForProfile(activeEntry.alias, activeEntry.iccid);
+      final defaultInlinePill = activeIsDefault ? ' <code>★默认主卡</code>' : '';
+      buffer.writeln(
+        '🟢 <b>当前驻网：</b>$activeFlag <b>【${_escapeHtml(activeEntry.alias)}】</b> <code>··${_escapeHtml(_suffix(activeEntry.iccid))}</code>$defaultInlinePill',
+      );
+    } else {
+      buffer.writeln('⚪ <b>当前驻网：</b><i>当前芯片暂无启用卡片</i>');
+    }
+    if (savedDefault != null && !activeIsDefault) {
+      String countdownSuffix = '';
+      if (_session != null && _session!.deadlineEpochMillis > 0) {
+        final remSec = max(
+          0,
+          (_session!.deadlineEpochMillis - DateTime.now().millisecondsSinceEpoch) ~/ 1000,
+        );
+        if (remSec > 0) {
+          final remMin = remSec ~/ 60;
+          final remLeft = remSec % 60;
+          final remText = remMin > 0
+              ? '${remMin}m${remLeft.toString().padLeft(2, '0')}s'
+              : '${remLeft}s';
+          countdownSuffix = '  <code>⏱️ 余 $remText 回主卡</code>';
+        }
+      }
+      buffer.writeln(
+        '🏠 <b>回滚主卡：</b>$defaultFlag <b>${_escapeHtml(defaultDisplayAlias)}</b>$defaultChipHint$countdownSuffix',
+      );
+    }
+    buffer.writeln('🛰️ <b>三维链路：</b>$triad');
+    if (_profiles.selectedReaderId != null) {
+      final chipSuffix =
+          activeEstkChip != null ? ' · ${activeEstkChip.name}' : '';
+      buffer.writeln(
+        '💳 <b>当前通道：</b><code>${_escapeHtml('${_profiles.selectedReaderId}$chipSuffix')}</code>',
+      );
     }
     if (cardInfo.freeNonVolatileMemoryBytes != null) {
       final freeBytes = cardInfo.freeNonVolatileMemoryBytes!;
       final kb = (freeBytes / 1024.0).toStringAsFixed(1);
       final bar = _formatNvramUnicodeBar(freeBytes);
-      buffer.writeln('💾 <b>芯片闪存：</b><code>$bar</code> <b>$kb KB</b>');
+      final memIcon = freeBytes < 90 * 1024 ? '⚠️' : '💾';
+      buffer.writeln('$memIcon <b>芯片闪存：</b><code>$bar</code> <b>$kb KB</b>');
     }
     buffer.writeln(
       _telegramListTempMode
-          ? '🎛️ <b>点卡模式：</b>✅ <b>【5分临时接码】</b> <i>(到期自动回主卡)</i>'
-          : '🎛️ <b>点卡模式：</b>✅ <b>【持久切卡】</b> <i>(长驻不自动回滚)</i>',
+          ? '⚡ <b>点卡模式：</b><code>✅</code> <b>【5分临时接码】</b> <i>(到期自动回主卡)</i>'
+          : '📌 <b>点卡模式：</b><code>✅</code> <b>【持久切卡】</b> <i>(长驻不自动回滚)</i>',
     );
     buffer.writeln('</blockquote>');
 
     const maxButtonProfiles = 40;
-    final gridButtons = <_TelegramButton>[];
+    _TelegramButton? activeHeroButton;
+    final standbyButtons = <_TelegramButton>[];
     for (var i = 0; i < profiles.length; i++) {
       final p = profiles[i];
       final raw = rawProfiles[i];
@@ -4968,36 +5350,38 @@ class RemoteGatewayService {
       final kaRule = rules
           .where((r) => _normalizeKeepAliveIccid(r.iccid) == _normalizeKeepAliveIccid(raw.iccid))
           .firstOrNull;
-      final defBadge = isDefault ? ' <code>[主卡]</code>' : '';
-      final kaBadge = kaRule != null ? ' <code>[保号${kaRule.intervalDays}d]</code>' : '';
+      final defBadge = isDefault ? ' <code>★主卡</code>' : '';
+      final kaBadge = kaRule != null ? ' <code>${kaRule.intervalDays}d</code>' : '';
+      final idxLabel = (i + 1).toString().padLeft(2, '0');
       if (active) {
         buffer.writeln(
-          '<code>${(i + 1).toString().padLeft(2, '0')}</code> 🟢 $flag <b>【${_escapeHtml(alias)}】</b> <code>● 当前激活</code> · <i>尾号</i> <code>${_escapeHtml(suffix)}</code>$defBadge$kaBadge',
+          '<code>$idxLabel</code> 🟢 $flag <code>··${_escapeHtml(suffix)}</code>  <b>【${_escapeHtml(alias)}】</b> <code>🟢驻网</code>$defBadge$kaBadge',
         );
       } else {
         buffer.writeln(
-          '<code>${(i + 1).toString().padLeft(2, '0')}</code> ⚪ $flag ${_escapeHtml(alias)} · <i>尾号</i> <code>${_escapeHtml(suffix)}</code>$defBadge$kaBadge',
+          '<code>$idxLabel</code> ⚪ $flag <code>··${_escapeHtml(suffix)}</code>  <b>${_escapeHtml(alias)}</b>$defBadge$kaBadge',
         );
       }
 
       if (i < maxButtonProfiles) {
-        final gridName = _shortAlias(alias, maxLen: 8);
         if (active) {
-          gridButtons.add(
-            _TelegramButton(
-              '🟢 【#${i + 1} ${_shortAlias(alias, maxLen: 6)}】',
-              'card_panel:${i + 1}',
-              style: 'primary',
-            ),
-          );
-        } else if (_telegramListTempMode) {
-          gridButtons.add(
-            _TelegramButton('$flag #${i + 1} $gridName', 'use_temp:${i + 1}'),
+          activeHeroButton = _TelegramButton(
+            '🟢 【#${i + 1} $flag ${_clipDisplay(alias, maxUnits: 14)} · 驻网中 ▸ 管理】',
+            'card_panel:${i + 1}',
+            style: 'success',
           );
         } else {
-          gridButtons.add(
-            _TelegramButton('$flag ⇄ #${i + 1} $gridName', 'use:${i + 1}'),
-          );
+          if (_telegramListTempMode) {
+            final gridName = _clipDisplay(alias, maxUnits: 10);
+            standbyButtons.add(
+              _TelegramButton('$flag #${i + 1} $gridName', 'use_temp:${i + 1}'),
+            );
+          } else {
+            final gridName = _clipDisplay(alias, maxUnits: 8);
+            standbyButtons.add(
+              _TelegramButton('$flag 📌 #${i + 1} $gridName', 'use:${i + 1}'),
+            );
+          }
         }
       }
     }
@@ -5009,35 +5393,37 @@ class RemoteGatewayService {
 
     buffer.writeln('\n<blockquote expandable>');
     if (cardInfo.eid != null && cardInfo.eid!.isNotEmpty) {
-      buffer.writeln('🆔 <b>EID：</b><code>${_escapeHtml(cardInfo.eid!)}</code>');
+      buffer.writeln('🆔 <b>EID</b>  <code>${_escapeHtml(cardInfo.eid!)}</code>');
     }
-    buffer.writeln(
-      '💡 <i>蓝色高亮【...】按钮代表当前选中模式与当前驻网卡片（点击驻网卡可展开单卡精细面板）；直接发送二维码图片或</i> <code>LPA:1\$...</code> <i>即可远程下卡。</i>',
-    );
-    buffer.write('</blockquote>');
+    buffer
+      ..writeln('💡 <i>点绿键管理驻网卡 · 展开看远程写卡指引</i>')
+      ..writeln('📷 <b>扫码写卡：</b>直发 eSIM 二维码图片，离线解码写入')
+      ..writeln('🔑 <b>激活码写卡：</b>直接粘贴发送 <code>LPA:1\$smdp\$匹配码</code>')
+      ..write('🛡️ <b>防误删保护：</b>需手动发 <code>/delete 序号</code> 二步确认</blockquote>');
 
     final rows = <List<_TelegramButton>>[
       [
         _TelegramButton(
-          _telegramListTempMode ? '✅ 【5分临时接码】' : '○ 5分临时接码',
+          _telegramListTempMode ? '✅ 【⚡ 5分临时接码】' : '⚡ 5分临时接码',
           'list_mode:temp',
           style: _telegramListTempMode ? 'primary' : null,
         ),
         _TelegramButton(
-          !_telegramListTempMode ? '✅ 【持久切卡】' : '○ 持久切卡',
+          !_telegramListTempMode ? '✅ 【📌 持久切卡】' : '📌 持久切卡',
           'list_mode:perm',
           style: !_telegramListTempMode ? 'primary' : null,
         ),
       ],
+      if (activeHeroButton != null) [activeHeroButton],
     ];
-    for (var k = 0; k < gridButtons.length; k += 3) {
-      rows.add(gridButtons.sublist(k, min(k + 3, gridButtons.length)));
+    for (var k = 0; k < standbyButtons.length; k += 3) {
+      rows.add(standbyButtons.sublist(k, min(k + 3, standbyButtons.length)));
     }
 
     rows.add([
       if (otherEstkChip != null)
         _TelegramButton(
-          '🔀 切至 ${otherEstkChip.name}',
+          '🔀 切至 ${_shortChipCode(otherEstkChip)}',
           'reader:${otherEstkChip.id}',
         ),
       const _TelegramButton('💳 卡槽与芯片', 'cmd:readers'),
@@ -5047,7 +5433,7 @@ class RemoteGatewayService {
 
     rows.add([
       const _TelegramButton('🏠 切回主卡', 'cmd:back'),
-      const _TelegramButton('📌 设为主卡', 'cmd:default'),
+      const _TelegramButton('⭐ 设为主卡', 'cmd:default'),
       if (cfWebAppUrl != null)
         _TelegramButton.webApp('🔐 Web 接码舱', cfWebAppUrl)
       else
@@ -5072,8 +5458,12 @@ class RemoteGatewayService {
     final buf = StringBuffer()
       ..writeln('📒 <b>SimPilot · 金库保号 · 保号账本</b>  <code>$total 张在管</code>')
       ..writeln('<blockquote>')
-      ..writeln('💳 <b>在管卡片：</b><code>$total</code> 张  <i>(已逾期</i> <code>$expired</code> <i>· 7天内临期</i> <code>$due7</code><i>)</i>')
-      ..writeln('🗄️ <b>未启用囤卡：</b><code>$dormant</code> 张 · 🔗 <b>绑定服务：</b><code>$bindings</code> 项');
+      ..writeln(
+        '💳 <b>在管卡片：</b><code>$total 张</code>  '
+        '<code>${(expired is num && expired > 0) ? '🔴' : '⚪'} 逾期 $expired</code>  '
+        '<code>${(due7 is num && due7 > 0) ? '🟡' : '🟢'} 7天临期 $due7</code>',
+      )
+      ..writeln('🗄️ <b>备用囤卡：</b><code>$dormant 张</code> · 🔗 <b>服务绑定：</b><code>$bindings 项</code>');
     final balances = summary['balanceByCurrency'];
     if (balances is Map && balances.isNotEmpty) {
       final balStr = balances.entries
@@ -5081,14 +5471,16 @@ class RemoteGatewayService {
             (e) =>
                 '<code>${_escapeHtml('${e.key}')} ${(e.value as num).toStringAsFixed(2)}</code>',
           )
-          .join(' / ');
+          .join('  ');
       buf.writeln('💰 <b>账面总余额：</b>$balStr');
     }
     buf.writeln('</blockquote>');
     if (ledgers.isNotEmpty) {
       buf.writeln('<blockquote>');
-      buf.writeln('📅 <b>近期到期排期</b>');
-      for (final raw in ledgers.take(8)) {
+      buf.writeln('📅 <b>近期保号到期排期</b>');
+      final list = ledgers.take(8).toList(growable: false);
+      for (var i = 0; i < list.length; i++) {
+        final raw = list[i];
         if (raw is! Map) continue;
         final rawIccid = '${raw['iccid'] ?? ''}';
         final labelRaw = (raw['label'] as String?)?.isNotEmpty == true
@@ -5098,11 +5490,12 @@ class RemoteGatewayService {
         final safeLabel = _escapeHtml(labelRaw);
         final days = raw['daysUntilExpiry'] as int?;
         final dTag = days == null
-            ? '⚪ <i>未设截止日</i>'
+            ? '<code>⚪ 未设截止日</code>'
             : (days < 0
-                  ? '🔴 已逾期 <code>${-days}</code> 天'
-                  : (days <= 7 ? '🟡 剩 <code>$days</code> 天' : '🟢 剩 <code>$days</code> 天'));
-        buf.writeln('$flag <b>$safeLabel</b> — $dTag');
+                  ? '<code>🔴 已逾期 ${-days}d</code>'
+                  : (days <= 7 ? '<code>🟡 临期余 ${days}d</code>' : '<code>🟢 余 ${days}d</code>'));
+        final idxLabel = (i + 1).toString().padLeft(2, '0');
+        buf.writeln('<code>$idxLabel</code> $flag <b>$safeLabel</b>  $dTag');
       }
       buf.writeln('</blockquote>');
     }
@@ -5117,7 +5510,7 @@ class RemoteGatewayService {
       keyboard: [
         _vaultSubTabRow('ledger'),
         const [
-          _TelegramButton('🔄 刷新账本', 'cmd:ledger'),
+          _TelegramButton('🔄 刷新账本', 'cmd:ledger', style: 'primary'),
           _TelegramButton('📥 远程下卡说明', 'cmd:download'),
         ],
         _primaryNavRow('vault'),
@@ -5135,11 +5528,11 @@ class RemoteGatewayService {
     final buf = StringBuffer()
       ..writeln('🗄️ <b>SimPilot · 金库保号 · 囤卡保险箱</b>  <code>${entries.length} 张待激活</code>')
       ..writeln('<blockquote>')
-      ..writeln('📦 <b>待安装激活码：</b><code>${entries.length}</code> 张')
-      ..writeln('🔐 <b>硬件密钥保护：</b><i>已自动隐藏完整匹配码，防止聊天记录泄露凭证</i>')
+      ..writeln('📦 <b>待装激活码：</b><code>${entries.length} 张</code>  <code>🔐 AES 硬件托管</code>')
+      ..writeln('🛡️ <b>凭证防泄露：</b><i>已自动脱敏完整匹配码，防止聊天记录暴露激活凭证</i>')
       ..writeln('</blockquote>');
     if (entries.isEmpty) {
-      buf.write('<i>当前囤卡库暂无未安装的 eSIM 激活码；可在 App「金库诊断 → 囤卡库」中加密托管备用激活码。</i>');
+      buf.write('💡 <i>当前囤卡库暂无未安装的 eSIM 激活码；可在 App「金库诊断 → LPA 囤卡保险箱」中加密托管备用激活码。</i>');
     } else {
       buf.writeln('<blockquote>');
       for (var i = 0; i < min(8, entries.length); i++) {
@@ -5155,14 +5548,14 @@ class RemoteGatewayService {
         final smdp = _escapeHtml(item.smdpAddress);
         final days = item.daysUntilDeadline();
         final deadlineText = days == null
-            ? '<i>长期有效</i>'
-            : (days < 0 ? '🔴 超期 <code>${-days}</code> 天' : '🟢 剩 <code>$days</code> 天');
+            ? '<code>🟢 长期有效</code>'
+            : (days < 0 ? '<code>🔴 超期 ${-days}d</code>' : (days <= 14 ? '<code>🟡 余 ${days}d</code>' : '<code>🟢 余 ${days}d</code>'));
         final sizeText = item.predictedSizeBytes != null && item.predictedSizeBytes! > 0
-            ? ' · <code>~${(item.predictedSizeBytes! / 1024.0).toStringAsFixed(0)} KB</code>'
+            ? ' <code>~${(item.predictedSizeBytes! / 1024.0).toStringAsFixed(0)} KB</code>'
             : '';
         buf.writeln(
-          '<code>${(i + 1).toString().padLeft(2, '0')}</code> $flag <b>$safeName</b>$carrier\n'
-          '   🌐 <code>$smdp</code>$sizeText · $deadlineText',
+          '<code>${(i + 1).toString().padLeft(2, '0')}</code> $flag <b>$safeName</b>$carrier  $deadlineText\n'
+          '    🌐 <code>$smdp</code>$sizeText',
         );
       }
       if (entries.length > 8) {
@@ -5175,7 +5568,7 @@ class RemoteGatewayService {
       keyboard: [
         _vaultSubTabRow('vault'),
         const [
-          _TelegramButton('📥 远程下卡说明', 'cmd:download'),
+          _TelegramButton('📥 远程下卡说明', 'cmd:download', style: 'primary'),
           _TelegramButton('🔄 刷新囤卡库', 'cmd:vault'),
         ],
         _primaryNavRow('vault'),
@@ -5205,11 +5598,11 @@ class RemoteGatewayService {
     final buf = StringBuffer()
       ..writeln('🔗 <b>SimPilot · 金库保号 · 服务绑定台账</b>  <code>${bindings.length} 项绑定</code>')
       ..writeln('<blockquote>')
-      ..writeln('🛡️ <b>已登记绑定关系：</b><code>${bindings.length}</code> 项')
-      ..writeln('🔒 <b>删卡防误删保护：</b><i>执行</i> <code>/delete</code> <i>前自动核验此台账并告警</i>')
+      ..writeln('🛡️ <b>已登记关系：</b><code>${bindings.length} 项</code>  <code>🚨 删卡联动核验</code>')
+      ..writeln('🔒 <b>防误删拦截：</b><i>执行</i> <code>/delete</code> <i>前自动校验此台账并高亮告警</i>')
       ..writeln('</blockquote>');
     if (bindings.isEmpty) {
-      buf.write('<i>当前暂无已登记的服务绑定记录；可在 App「金库诊断 → 服务绑定台账」中登记银行、社交及 AI 账号。</i>');
+      buf.write('💡 <i>当前暂无已登记的服务绑定记录；可在 App「金库诊断 → 服务绑定台账」中登记银行、社交及 AI 账号。</i>');
     } else {
       buf.writeln('<blockquote>');
       for (var i = 0; i < min(12, bindings.length); i++) {
@@ -5217,14 +5610,16 @@ class RemoteGatewayService {
         final cardLabel =
             labelByIccid[_normalizeKeepAliveIccid(b.iccid)] ?? _maskIccid(b.iccid);
         final flag = _flagForProfile(cardLabel, b.iccid);
+        final svcIcon = _iconForBoundService(b.serviceName);
         final hint = (b.accountHint?.trim().isNotEmpty ?? false)
             ? ' <code>${_escapeHtml(b.accountHint!.trim())}</code>'
             : '';
         final phone = (b.phoneNumber?.trim().isNotEmpty ?? false)
-            ? ' · <code>${_escapeHtml(b.phoneNumber!.trim())}</code>'
+            ? ' <code>${_escapeHtml(b.phoneNumber!.trim())}</code>'
             : '';
+        final idxLabel = (i + 1).toString().padLeft(2, '0');
         buf.writeln(
-          '🔹 <b>${_escapeHtml(b.serviceName)}</b>$hint → $flag <b>${_escapeHtml(cardLabel)}</b>$phone',
+          '<code>$idxLabel</code> $svcIcon <b>${_escapeHtml(b.serviceName)}</b>$hint ➔ $flag <b>${_escapeHtml(cardLabel)}</b>$phone',
         );
       }
       if (bindings.length > 12) {
@@ -5237,7 +5632,7 @@ class RemoteGatewayService {
       keyboard: [
         _vaultSubTabRow('bindings'),
         const [
-          _TelegramButton('🔄 刷新绑定台账', 'cmd:bindings'),
+          _TelegramButton('🔄 刷新绑定台账', 'cmd:bindings', style: 'primary'),
           _TelegramButton('📒 保号账本', 'cmd:ledger'),
         ],
         _primaryNavRow('vault'),
@@ -5299,7 +5694,7 @@ class RemoteGatewayService {
       return _handleTelegramVoWifiCommand(
         'vowifi',
         '',
-        prefixHeader: '🛑 已断开 VoWiFi 会话。',
+        prefixHeader: '⚪ 已断开 VoWiFi 会话。',
       );
     }
     if (command == 'vowifi_on' || lower == 'on' || lower == 'connect' || lower.startsWith('socks5://')) {
@@ -5313,13 +5708,13 @@ class RemoteGatewayService {
           '📶 <b>SimPilot · VoWiFi 会话已拉起</b>  <code>$safeProxy</code>\n'
           '<blockquote>'
           '💳 <b>读卡通道：</b><code>$safeReader</code>\n'
-          '🔄 <b>当前阶段：</b><code>$safePhase</code> · 已注册：${snap['registered'] == true ? '🟢 是' : '🟡 握手中'}'
+          '📡 <b>当前阶段：</b><code>$safePhase</code> · 已注册：${snap['registered'] == true ? '🟢 是' : '🟡 握手中'}'
           '</blockquote>',
           keyboard: [
             _commsSubTabRow('vowifi'),
             const [
               _TelegramButton('🔄 刷新状态', 'cmd:vowifi', style: 'primary'),
-              _TelegramButton('🩺 校验连接', 'cmd:vowifi_check'),
+              _TelegramButton('🔍 校验连接', 'cmd:vowifi_check'),
               _TelegramButton('🛑 断开 VoWiFi', 'cmd:vowifi_off', style: 'danger'),
             ],
             _primaryNavRow('comms'),
@@ -5328,12 +5723,12 @@ class RemoteGatewayService {
       } catch (e) {
         final safeErr = _escapeHtml(_redactSensitiveText(e.toString()));
         return _TelegramReply(
-          '❌ <b>SimPilot · VoWiFi 拉起失败</b>\n'
-          '<blockquote>🔴 错误详情：<code>$safeErr</code></blockquote>',
+          '🚨 <b>SimPilot · VoWiFi 拉起失败</b>\n'
+          '<blockquote>⚠️ 错误详情：<code>$safeErr</code></blockquote>',
           keyboard: [
             _commsSubTabRow('vowifi'),
             const [
-              _TelegramButton('🔌 重试拉起直连', 'cmd:vowifi_on', style: 'primary'),
+              _TelegramButton('🔄 重试拉起直连', 'cmd:vowifi_on', style: 'primary'),
               _TelegramButton('📜 查看连接日志', 'cmd:vowifi_logs'),
             ],
             _primaryNavRow('comms'),
@@ -5349,7 +5744,9 @@ class RemoteGatewayService {
     final safeEpdg = _escapeHtml('${snap['epdg'] ?? '—'}');
     final msisdnRaw = '${snap['msisdn'] ?? ''}'.trim();
     final safeMsisdn = msisdnRaw.isEmpty ? '—' : _escapeHtml(msisdnRaw);
-    final badge = registered ? 'IMS 已就绪' : (active ? safePhase : '未连接');
+    final badge = registered
+        ? '🟢 IMS就绪'
+        : (active ? '🟡 $safePhase' : '⚪ 待机');
     final msg = StringBuffer();
     if (prefixHeader != null && prefixHeader.isNotEmpty) {
       msg.writeln(prefixHeader);
@@ -5358,12 +5755,15 @@ class RemoteGatewayService {
     msg
       ..writeln('📶 <b>SimPilot · 通信接码 · VoWiFi</b>  <code>$badge</code>')
       ..writeln('<blockquote>')
-      ..writeln('📡 <b>会话状态：</b>${registered ? '🟢 <b>已注册就绪</b>' : (active ? '🟡 握手中 (<code>$safePhase</code>)' : '⚪ <i>未连接</i>')}')
-      ..writeln('🏢 <b>运营商：</b><b>$safeCarrier</b> · 🌐 <b>ePDG：</b><code>$safeEpdg</code>')
+      ..writeln('📡 <b>会话状态：</b>${registered ? '<code>🟢 已注册就绪</code>' : (active ? '<code>🟡 握手中 ($safePhase)</code>' : '<code>⚪ 未连接</code>')}')
+      ..writeln('🌐 <b>驻留载体：</b><b>$safeCarrier</b> · <b>ePDG：</b><code>$safeEpdg</code>')
       ..writeln('📱 <b>本机号码：</b><code>$safeMsisdn</code>')
-      ..writeln('⚡ <b>业务通道：</b>短信 ${snap['smsReady'] == true ? '🟢' : '⚪'} │ 语音 ${snap['callReady'] == true ? '🟢' : '⚪'}');
+      ..writeln(
+        '💬 <b>业务通道：</b><code>${snap['smsReady'] == true ? '🟢' : '⚪'} 短信收发</code>  '
+        '<code>${snap['callReady'] == true ? '🟢' : '⚪'} 语音通话</code>',
+      );
     if (snap['error'] != null && '${snap['error']}'.isNotEmpty) {
-      msg.writeln('⚠️ <b>最近错误：</b><code>${_escapeHtml('${snap['error']}')}</code>');
+      msg.writeln('🚨 <b>最近错误：</b><code>${_escapeHtml('${snap['error']}')}</code>');
     }
     msg.writeln('</blockquote>');
     msg.write('💡 <i>入站 VoWiFi 短信与呼入来电将自动经接码网关实时推送至此会话。</i>');
@@ -5376,18 +5776,24 @@ class RemoteGatewayService {
             _TelegramButton.copy(
               '📋 复制本机号码 · $msisdnRaw',
               msisdnRaw,
-              style: 'primary',
+              style: 'success',
             ),
           ],
-        [
-          if (!active)
-            const _TelegramButton('🔌 拉起直连 VoWiFi', 'cmd:vowifi_on', style: 'primary')
-          else ...[
-            const _TelegramButton('🩺 校验连接', 'cmd:vowifi_check', style: 'primary'),
-            const _TelegramButton('🛑 断开 VoWiFi', 'cmd:vowifi_off', style: 'danger'),
+        if (!active)
+          const [
+            _TelegramButton('📶 拉起直连 VoWiFi', 'cmd:vowifi_on', style: 'success'),
+            _TelegramButton('📜 连接日志', 'cmd:vowifi_logs'),
+            _TelegramButton('🔄 刷新', 'cmd:vowifi'),
+          ]
+        else ...const [
+          [
+            _TelegramButton('🔍 校验连接', 'cmd:vowifi_check', style: 'primary'),
+            _TelegramButton('🛑 断开 VoWiFi', 'cmd:vowifi_off', style: 'danger'),
           ],
-          const _TelegramButton('📜 连接日志', 'cmd:vowifi_logs'),
-          const _TelegramButton('🔄 刷新', 'cmd:vowifi'),
+          [
+            _TelegramButton('📜 连接日志', 'cmd:vowifi_logs'),
+            _TelegramButton('🔄 刷新状态', 'cmd:vowifi'),
+          ],
         ],
         _primaryNavRow('comms'),
       ],
@@ -5399,9 +5805,10 @@ class RemoteGatewayService {
     final svc = VoWifiSessionOwner.instance.activeService;
     if (svc == null || !svc.registered) {
       return const _TelegramReply(
-        '⚠️ VoWiFi 尚未注册，请先发送 <code>/vowifi on</code> 拉起连接后再执行该命令。',
+        '⚠️ <b>SimPilot · VoWiFi 尚未注册</b>\n'
+        '<blockquote>💡 请先发送 <code>/vowifi on</code> 拉起 IMS 连接后再下发 USSD 指令。</blockquote>',
         keyboard: [
-          [_TelegramButton('🔌 拉起直连 VoWiFi', 'cmd:vowifi_on', style: 'primary')],
+          [_TelegramButton('📶 拉起直连 VoWiFi', 'cmd:vowifi_on', style: 'success')],
         ],
       );
     }
@@ -5415,14 +5822,14 @@ class RemoteGatewayService {
               ? '运营商返回错误码：${_escapeHtml(errCode)}'
               : '已发送（SIP ${_escapeHtml('${res['sip_code'] ?? '-'}')}）');
       return _TelegramReply(
-        '📞 <b>SimPilot · USSD (<code>${_escapeHtml(code)}</code>) 响应</b>\n<pre>$reply</pre>',
+        '📶 <b>SimPilot · USSD 响应</b>  <code>${_escapeHtml(code)}</code>\n<pre>$reply</pre>',
         keyboard: const [
-          [_TelegramButton('📶 返回 VoWiFi 面板', 'cmd:vowifi', style: 'primary')],
+          [_TelegramButton('⬅️ 返回 VoWiFi 面板', 'cmd:vowifi', style: 'primary')],
         ],
       );
     } catch (e) {
       return _TelegramReply(
-        '❌ USSD 执行失败：<code>${_escapeHtml(_redactSensitiveText(e.toString()))}</code>',
+        '🚨 USSD 执行失败：<code>${_escapeHtml(_redactSensitiveText(e.toString()))}</code>',
       );
     }
   }
@@ -5432,29 +5839,29 @@ class RemoteGatewayService {
     final firstSpace = trimmed.indexOf(RegExp(r'\s+'));
     if (firstSpace <= 0) {
       return const _TelegramReply(
-        '✉️ <b>SimPilot · VoWiFi 命令行发信用法</b>\n'
-        '<code>/vowifisms +447700900000 Hello</code>',
+        '💬 <b>SimPilot · VoWiFi 命令行发信用法</b>\n'
+        '<blockquote>💡 示例：<code>/vowifisms +447700900000 Hello</code></blockquote>',
       );
     }
     final peer = trimmed.substring(0, firstSpace).trim();
     final text = trimmed.substring(firstSpace).trim();
     if (peer.isEmpty || text.isEmpty) {
-      return const _TelegramReply('请提供目标号码与短信内容。');
+      return const _TelegramReply('💡 请提供目标号码与短信内容。');
     }
     final svc = VoWifiSessionOwner.instance.activeService;
     if (svc == null || !svc.messagingReady) {
       return const _TelegramReply(
         '⚠️ VoWiFi 尚未注册或短信通道未就绪，请先发送 <code>/vowifi on</code> 拉起连接。',
         keyboard: [
-          [_TelegramButton('🔌 拉起直连 VoWiFi', 'cmd:vowifi_on', style: 'primary')],
+          [_TelegramButton('📶 拉起直连 VoWiFi', 'cmd:vowifi_on', style: 'success')],
         ],
       );
     }
     await svc.sendSms(peer, text);
     return _TelegramReply(
-      '✅ 已通过 VoWiFi 提交短信至 <code>${_escapeHtml(peer)}</code>。',
+      '🟢 已通过 VoWiFi 提交短信至 <code>${_escapeHtml(peer)}</code>。',
       keyboard: const [
-        [_TelegramButton('📶 查看 VoWiFi 状态', 'cmd:vowifi', style: 'primary')],
+        [_TelegramButton('⬅️ 查看 VoWiFi 状态', 'cmd:vowifi', style: 'primary')],
       ],
     );
   }
@@ -5582,7 +5989,7 @@ class RemoteGatewayService {
       return const _TelegramReply(
         '⚠️ VoWiFi 未就绪，请先发送 <code>/vowifi on</code> 连接后再执行该命令。',
         keyboard: [
-          [_TelegramButton('🔌 拉起直连 VoWiFi', 'cmd:vowifi_on', style: 'primary')],
+          [_TelegramButton('📶 拉起直连 VoWiFi', 'cmd:vowifi_on', style: 'success')],
         ],
       );
     }
@@ -5630,31 +6037,32 @@ class RemoteGatewayService {
       ledger = await CardLedgerService().getLedger(target.iccid);
     } catch (_) {}
 
-    final flag = _flagForProfile(target.alias, target.iccid);
+    final iso = _isoForProfile(target.alias, target.iccid);
+    final flag = _flagForIso(iso);
     final safeName = _escapeHtml(target.alias);
     final safeSuffix = _escapeHtml(_suffix(target.iccid));
     final buf = StringBuffer()
-      ..writeln('🛡️ <b>SimPilot · 单卡保号周期面板</b>  <code>#$slot</code>')
+      ..writeln('⏱️ <b>SimPilot · 单卡保号周期面板</b>  <code>#$slot</code> <code>$flag $iso</code>')
       ..writeln('<blockquote>')
-      ..writeln('$flag <b>目标卡片：</b><b>$safeName</b>  <code>尾号 $safeSuffix</code>');
+      ..writeln('💳 <b>目标卡片：</b>$flag <b>【$safeName】</b> <code>··$safeSuffix</code>');
     if (rule != null) {
       final nextDate = DateTime.fromMillisecondsSinceEpoch(rule.nextRunEpochMillis)
           .toIso8601String()
           .substring(0, 10);
-      buf.writeln('🟢 <b>自动切卡：</b>每 <code>${rule.intervalDays}</code> 天驻网 <code>${rule.dwellSeconds ~/ 60}m</code> · 下次 <code>$nextDate</code>');
+      buf.writeln('🟢 <b>自动切卡：</b><code>✅ 每 ${rule.intervalDays} 天</code> 驻网 <code>${rule.dwellSeconds ~/ 60}m</code> · 下次 <code>$nextDate</code>');
     } else {
-      buf.writeln('⚪ <b>自动切卡：</b><i>未开启</i>');
+      buf.writeln('⚪ <b>自动切卡：</b><code>⚪ 未开启</code>');
     }
     if (ledger != null) {
       final exp = ledger.nextExpiry?.toIso8601String().substring(0, 10) ?? '未设';
       final bal = ledger.balance != null
           ? ' · 余额 <code>${_escapeHtml(ledger.currency)} ${ledger.balance!.toStringAsFixed(2)}</code>'
           : '';
-      buf.writeln('📒 <b>保号账本：</b>周期 <code>${ledger.cycleDays ?? '—'}</code> 天 · 到期 <code>$exp</code>$bal');
+      buf.writeln('📒 <b>保号账本：</b>周期 <code>${ledger.cycleDays ?? '—'}d</code> · 到期 <code>$exp</code>$bal');
     }
     buf
       ..writeln('</blockquote>')
-      ..write('💡 <i>蓝色实心按钮为当前已选周期，点击可一键切换或立即驻网顺延：</i>');
+      ..write('💡 <i>带</i> <code>✅ 【…】</code> <i>的翡翠绿按钮为当前已生效周期，点击一键切换或立即驻网顺延：</i>');
 
     final customLedgerDays = ledger?.cycleDays;
     final hasCustomDays =
@@ -5667,40 +6075,40 @@ class RemoteGatewayService {
     final rows = <List<_TelegramButton>>[
       [
         _TelegramButton(
-          rule?.intervalDays == 90 ? '✅ 【90天】' : '○ 90天',
+          rule?.intervalDays == 90 ? '✅ 【90天】' : '⏱️ 90天',
           'ka_set:$slot:90',
-          style: rule?.intervalDays == 90 ? 'primary' : null,
+          style: rule?.intervalDays == 90 ? 'success' : null,
         ),
         _TelegramButton(
-          rule?.intervalDays == 180 ? '✅ 【180天】' : '○ 180天',
+          rule?.intervalDays == 180 ? '✅ 【180天】' : '⏱️ 180天',
           'ka_set:$slot:180',
-          style: rule?.intervalDays == 180 ? 'primary' : null,
+          style: rule?.intervalDays == 180 ? 'success' : null,
         ),
         _TelegramButton(
-          rule?.intervalDays == 360 ? '✅ 【360天】' : '○ 360天',
+          rule?.intervalDays == 360 ? '✅ 【360天】' : '⏱️ 360天',
           'ka_set:$slot:360',
-          style: rule?.intervalDays == 360 ? 'primary' : null,
+          style: rule?.intervalDays == 360 ? 'success' : null,
         ),
       ],
       if (hasCustomDays)
         [
           _TelegramButton(
             rule?.intervalDays == customLedgerDays
-                ? '✅ 【账本$customLedgerDays天】'
-                : '○ 按账本 $customLedgerDays天',
+                ? '✅ 【账本 $customLedgerDays天】'
+                : '📒 按账本 $customLedgerDays天',
             'ka_set:$slot:$customLedgerDays',
-            style: rule?.intervalDays == customLedgerDays ? 'primary' : null,
+            style: rule?.intervalDays == customLedgerDays ? 'success' : null,
           ),
         ],
       [
-        _TelegramButton('⚡ 立即驻网 3m', 'ka_now:$slot'),
-        _TelegramButton('📅 今日已保号顺延', 'ka_done:$slot', style: 'primary'),
+        _TelegramButton('⚡ 立即驻网 3m', 'ka_now:$slot', style: 'primary'),
+        _TelegramButton('📅 今日已保号顺延', 'ka_done:$slot', style: 'success'),
       ],
       [
         if (rule != null)
           _TelegramButton('🛑 关闭自动保号', 'ka_off:$slot', style: 'danger')
         else
-          _TelegramButton('⚪ 自动保号 · 未开', 'ka_off:$slot'),
+          _TelegramButton('⚪ 自动保号：未开', 'ka_off:$slot'),
         const _TelegramButton('⬅️ 返回保号列表', 'cmd:keepalive'),
       ],
     ];
@@ -5736,7 +6144,10 @@ class RemoteGatewayService {
       buffer.writeln(prefixHeader);
       buffer.writeln();
     }
-    buffer.writeln('⏱️ <b>SimPilot · 金库保号 · 自动保号</b>  <code>${rules.length} 条生效</code>');
+    final activePill = rules.isNotEmpty
+        ? '<code>🟢 ${rules.length} 条生效</code>'
+        : '<code>⚪ 0 条生效</code>';
+    buffer.writeln('⏱️ <b>SimPilot · 金库保号 · 自动保号</b>  $activePill');
     buffer.writeln('<blockquote>');
     if (_profiles.selectedReaderId != null) {
       final chipSuffix =
@@ -5745,7 +6156,7 @@ class RemoteGatewayService {
         '💳 <b>当前通道：</b><code>${_escapeHtml('${_profiles.selectedReaderId}$chipSuffix')}</code>',
       );
     }
-    buffer.writeln('🛡️ <b>守护策略：</b><i>到期自动切至目标卡（支持跨 SE0/SE1）漫游驻网 3 分钟后切回主卡</i>');
+    buffer.writeln('🛡️ <b>巡航策略：</b><i>到期自动跨芯片切至目标卡漫游驻网 3m 后切回主卡</i>');
     buffer.writeln('</blockquote>');
 
     const maxButtonProfiles = 40;
@@ -5764,39 +6175,41 @@ class RemoteGatewayService {
           : '';
       final flag = _flagForProfile(p.alias, p.iccid);
       final safeAlias = _escapeHtml(p.alias);
-      final gridName = _shortAlias(p.alias, maxLen: 8);
+      final safeSuffix = _escapeHtml(_suffix(p.iccid));
+      final idxLabel = (i + 1).toString().padLeft(2, '0');
+      final gridName = _clipDisplay(p.alias, maxUnits: 9);
       if (rule != null) {
         final nextDate = DateTime.fromMillisecondsSinceEpoch(rule.nextRunEpochMillis)
             .toIso8601String()
             .substring(0, 10);
         buffer.writeln(
-          '<code>${(i + 1).toString().padLeft(2, '0')}</code> 🟢 $flag <b>【$safeAlias】</b> — <b>每 ${rule.intervalDays} 天</b> · 下次 <code>$nextDate</code>$balanceSuffix',
+          '<code>$idxLabel</code> 🟢 $flag <code>··$safeSuffix</code>  <b>【$safeAlias】</b> <code>✅${rule.intervalDays}d</code> · <code>$nextDate</code>$balanceSuffix',
         );
         if (i < maxButtonProfiles) {
           gridButtons.add(
             _TelegramButton(
-              '✅ 【#${i + 1} ${_shortAlias(p.alias, maxLen: 6)}】',
+              '✅ #${i + 1} $flag ${_clipDisplay(p.alias, maxUnits: 6)}',
               'ka_panel:${i + 1}',
-              style: 'primary',
+              style: 'success',
             ),
           );
         }
       } else if (ledger != null && ledger.cycleDays != null) {
         final ledgerDays = ledger.cycleDays!.clamp(1, 365);
         final nextStr = ledger.nextExpiry != null
-            ? '下次 <code>${ledger.nextExpiry!.toIso8601String().substring(0, 10)}</code> · '
+            ? ' · <code>${ledger.nextExpiry!.toIso8601String().substring(0, 10)}</code>'
             : '';
         buffer.writeln(
-          '<code>${(i + 1).toString().padLeft(2, '0')}</code> 🟡 $flag $safeAlias — 账本 <code>${ledgerDays}d</code> <i>($nextStr未开自动切卡)</i>$balanceSuffix',
+          '<code>$idxLabel</code> 🟡 $flag <code>··$safeSuffix</code>  <b>$safeAlias</b> <code>📒${ledgerDays}d</code>$nextStr$balanceSuffix',
         );
         if (i < maxButtonProfiles) {
           gridButtons.add(
-            _TelegramButton('🟡 #${i + 1} $gridName', 'ka_panel:${i + 1}'),
+            _TelegramButton('📒 #${i + 1} $flag ${_clipDisplay(p.alias, maxUnits: 7)}', 'ka_panel:${i + 1}'),
           );
         }
       } else {
         buffer.writeln(
-          '<code>${(i + 1).toString().padLeft(2, '0')}</code> ⚪ $flag $safeAlias — <i>未开启自动保号</i>$balanceSuffix',
+          '<code>$idxLabel</code> ⚪ $flag <code>··$safeSuffix</code>  <b>$safeAlias</b> <i>(未开启)</i>$balanceSuffix',
         );
         if (i < maxButtonProfiles) {
           gridButtons.add(
@@ -5814,7 +6227,7 @@ class RemoteGatewayService {
         .where((r) => !currentIccids.contains(_normalizeKeepAliveIccid(r.iccid)))
         .toList();
     if (otherRules.isNotEmpty) {
-      buffer.writeln('\n<blockquote><b>📌 其他芯片 / 卡槽已启用保号规则</b>');
+      buffer.writeln('\n<blockquote><b>🔀 其他芯片 / 卡槽已生效保号规则</b>');
       for (final r in otherRules) {
         final nextDate = DateTime.fromMillisecondsSinceEpoch(r.nextRunEpochMillis)
             .toIso8601String()
@@ -5824,14 +6237,15 @@ class RemoteGatewayService {
             : (r.readerId ?? '其他芯片/卡槽');
         final flag = _flagForProfile(r.alias, r.iccid);
         buffer.writeln(
-          '🟢 $flag <b>${_escapeHtml(r.alias)}</b> <i>(${_escapeHtml(where)})</i> — 每 ${r.intervalDays} 天 · 下次 <code>$nextDate</code>',
+          '🟢 $flag <b>${_escapeHtml(r.alias)}</b> <i>(${_escapeHtml(where)})</i>  <code>✅${r.intervalDays}d</code> · <code>$nextDate</code>',
         );
       }
       buffer.writeln('</blockquote>');
     }
-    buffer.writeln(
-      '\n<blockquote expandable>💡 <i>绿色实心卡片已开启自动切卡保号；点击任意卡片可原位展开 90/180/360 天周期、立即驻网与提前完成顺延设置。</i></blockquote>',
-    );
+    buffer
+      ..writeln('\n<blockquote expandable>💡 <i>绿键已开自动保号 · 点任意卡片配置周期</i>')
+      ..writeln('⏱️ <b>预设周期：</b>支持一键切换 <code>90天</code> / <code>180天</code> / <code>360天</code> 驻网')
+      ..write('📅 <b>手动同步：</b>支持「立即驻网 3m」与「今日已保号顺延」</blockquote>');
 
     final rows = <List<_TelegramButton>>[
       _vaultSubTabRow('keepalive'),
@@ -5842,7 +6256,7 @@ class RemoteGatewayService {
     if (otherEstkChip != null) {
       rows.add([
         _TelegramButton(
-          '🔀 切至 ${otherEstkChip.name} 保号列表',
+          '🔀 切至 ${_shortChipCode(otherEstkChip)} 保号列表',
           'ka_chip:${otherEstkChip.id}',
         ),
       ]);
@@ -5866,26 +6280,27 @@ class RemoteGatewayService {
       buffer.writeln('<blockquote>');
       for (var i = 0; i < readers.length; i++) {
         final r = readers[i];
+        final idxLabel = (i + 1).toString().padLeft(2, '0');
         if (r.selected) {
           buffer.writeln(
-            '<code>[${i + 1}]</code> 🟢 <b>【当前选中】${_escapeHtml(r.name)}</b>  <code>${_escapeHtml(r.id)}</code>',
+            '<code>$idxLabel</code> 🟢 <b>【当前选中】${_escapeHtml(r.name)}</b>  <code>${_escapeHtml(r.id)}</code>',
           );
           rows.add([
             _TelegramButton(
               '✅ 【当前已选 · ${r.name}】',
               'cmd:list',
-              style: 'primary',
+              style: 'success',
             ),
           ]);
         } else {
           buffer.writeln(
-            '<code>[${i + 1}]</code> ⚪ ${_escapeHtml(r.name)}  <code>${_escapeHtml(r.id)}</code>',
+            '<code>$idxLabel</code> ⚪ <b>${_escapeHtml(r.name)}</b>  <code>${_escapeHtml(r.id)}</code>',
           );
           final selector = r.id.toLowerCase().startsWith('estk:')
               ? r.id
               : '${i + 1}';
           rows.add([
-            _TelegramButton('○ 切至 [${i + 1}] ${r.name}', 'reader:$selector'),
+            _TelegramButton('🔀 切至 [${i + 1}] ${r.name}', 'reader:$selector'),
           ]);
         }
       }
@@ -5904,24 +6319,26 @@ class RemoteGatewayService {
     final session = _session ?? await _loadSession();
     final caps = await _dataGuard.capabilities();
     final capabilityText = caps.canEnforce
-        ? '🟢 可用${[
+        ? '<code>🟢 可用</code>${[
             if (caps.telephonyApis) '特权 API',
             if (caps.root) 'Root',
-          ].map((e) => ' ($e)').join()}'
-        : '🟡 不可用 <i>(需特权 API 或 Root，否则请手动关闭系统数据漫游)</i>';
+          ].map((e) => ' <code>$e</code>').join()}'
+        : '<code>🟡 不可用</code> <i>(需特权 API 或 Root，否则请手动关闭系统数据漫游)</i>';
     final lastError = _lastGuardResult?.error == null
         ? ''
         : ' (${_escapeHtml(_lastGuardResult!.error!)})';
-    final badge = settings.dataGuardEnabled ? '已启用' : '已关闭';
+    final badge = settings.dataGuardEnabled ? '🟢 已布防' : '⚪ 已关闭';
     final lines = <String>[
       if (header != null && header.isNotEmpty) ...[header, ''],
       '🛡️ <b>SimPilot · 3D 联动 · 流量卫士</b>  <code>$badge</code>',
       '<blockquote>'
-          '🔒 <b>自动锁定：</b>${settings.dataGuardEnabled ? '🟢 <b>已启用</b>' : '⚪ <i>已关闭</i>'}\n'
-          '🔄 <b>回主卡还原：</b>${settings.dataGuardRestoreOnRevert ? '🟢 <code>开启 (按切卡前状态还原)</code>' : '⚪ <i>关闭</i>'}\n'
-          '⏱️ <b>当前会话：</b>${session == null ? '<i>无临时会话</i>' : (session.guardEnforced ? '🟢 已锁定订阅 <code>${session.guardSubscriptionId}</code>' : '⚪ <i>未锁定</i>')}\n'
-          '⚡ <b>强制能力：</b>$capabilityText'
-          '${_lastGuardResult != null ? '\n📋 <b>最近执行：</b>${_lastGuardResult!.enforced ? '🟢 已锁定移动数据 (${_lastGuardResult!.viaApi ? '特权 API' : 'Root'})' : '🟡 未强制$lastError'}' : ''}'
+          '🔒 <b>自动断流：</b>${settings.dataGuardEnabled ? '<code>🟢 已启用</code>' : '<code>⚪ 已关闭</code>'}\n'
+          '🔄 <b>回主卡还原：</b>${settings.dataGuardRestoreOnRevert ? '<code>🟢 开启</code> <i>(按切卡前状态还原)</i>' : '<code>⚪ 关闭</code>'}\n'
+          '⚡ <b>当前会话：</b>${session == null ? '<i>无临时会话</i>' : (session.guardEnforced ? '<code>🟢 已锁定订阅 ${session.guardSubscriptionId}</code>' : '<code>⚪ 未锁定</code>')}'
+          '</blockquote>',
+      '<blockquote>'
+          '⚙️ <b>强制能力：</b>$capabilityText'
+          '${_lastGuardResult != null ? '\n📊 <b>最近执行：</b>${_lastGuardResult!.enforced ? '🟢 已锁定移动数据 (${_lastGuardResult!.viaApi ? '特权 API' : 'Root'})' : '🟡 未强制$lastError'}' : ''}'
           '</blockquote>',
     ];
     return _TelegramReply(
@@ -5930,19 +6347,19 @@ class RemoteGatewayService {
         _linkageSubTabRow('guard'),
         [
           _TelegramButton(
-            settings.dataGuardEnabled ? '✅ 【流量卫士：已开】' : '○ 流量卫士：已关',
+            settings.dataGuardEnabled ? '✅ 【流量卫士：已开】' : '⚪ 流量卫士：已关',
             'cmd:guard_toggle',
-            style: settings.dataGuardEnabled ? 'primary' : null,
+            style: settings.dataGuardEnabled ? 'success' : null,
           ),
-          const _TelegramButton('⚡ 立即锁定当前卡', 'cmd:guard_now'),
+          const _TelegramButton('🔒 立即锁定当前卡', 'cmd:guard_now', style: 'primary'),
         ],
         [
           _TelegramButton(
             settings.dataGuardRestoreOnRevert
-                ? '✅ 【回主卡还原数据：开】'
-                : '○ 回主卡还原数据：关',
+                ? '✅ 【回主卡自动还原数据：开】'
+                : '⚪ 回主卡自动还原数据：关',
             'cmd:guard_restore_toggle',
-            style: settings.dataGuardRestoreOnRevert ? 'primary' : null,
+            style: settings.dataGuardRestoreOnRevert ? 'success' : null,
           ),
         ],
         _primaryNavRow('linkage'),
@@ -5956,6 +6373,7 @@ class RemoteGatewayService {
     final session = _session ?? await _loadSession();
     var subId = session?.guardSubscriptionId ?? -1;
     if (subId < 0) {
+      await _refreshCachedNetworkSnapshot();
       subId = (_networkStatus?.subscriptions ?? const <NetworkStatusSubscription>[])
           .map((s) => s.subscriptionId)
           .firstWhere((id) => id >= 0, orElse: () => -1);
@@ -5996,18 +6414,18 @@ class RemoteGatewayService {
           : '';
       final modeCode = '${st['mode'] ?? settings.mockLocationMode}';
       final modeDisplay = modeCode == 'shizuku' ? 'Shizuku' : '系统模拟';
-      final badge = injecting ? '注入中' : '未注入';
+      final badge = injecting ? '🟢 注入中' : '⚪ 真实GPS';
       final lines = <String>[
         if (header != null && header.isNotEmpty) ...[header, ''],
         '📍 <b>SimPilot · 3D 联动 · 虚拟定位</b>  <code>$badge</code>',
         '<blockquote>'
-            '🛰️ <b>注入状态：</b>${injecting ? '🟢 <b>正在注入</b>$safeLabel' : '⚪ <i>未注入</i>'}\n'
+            '🛰️ <b>注入状态：</b>${injecting ? '<code>🟢 正在注入</code>$safeLabel' : '<code>⚪ 未注入</code>'}\n'
             '${injecting && lat is num && lng is num ? '🧭 <b>当前坐标：</b><code>${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}</code>\n' : ''}'
-            '📡 <b>生效通道：</b>$safeProviders · 模式 <code>$modeDisplay</code>\n'
-            '🔑 <b>权限状态：</b>系统模拟 ${st['isMockApp'] == true ? '🟢' : '⚪'} │ Shizuku ${st['isShizukuAvailable'] == true ? '🟢' : '⚪'}\n'
-            '🔗 <b>切卡联动：</b>${settings.mockLocationLinkageEnabled ? '🟢 自动注入' : '⚪ 关闭'} · 回主卡恢复 ${settings.mockLocationAutoRestore ? '🟢 开' : '⚪ 关'}'
+            '⚙️ <b>生效通道：</b>$safeProviders · <code>$modeDisplay</code>\n'
+            '🛡️ <b>权限检测：</b><code>${st['isMockApp'] == true ? '🟢' : '⚪'} 模拟应用</code>  <code>${st['isShizukuAvailable'] == true ? '🟢' : '⚪'} Shizuku</code>\n'
+            '🔀 <b>切卡策略：</b><code>${settings.mockLocationLinkageEnabled ? '🟢 自动注入' : '⚪ 关闭'}</code>  <code>${settings.mockLocationAutoRestore ? '🟢 回主卡恢复' : '⚪ 不恢复'}</code>'
             '</blockquote>',
-        '💡 <i>发送</i> <code>/location 22.3193 114.1694 香港尖沙咀</code> <i>或点击下方全球预设城市一键生效：</i>',
+        '💡 <i>发送</i> <code>/location 22.3193 114.1694 香港尖沙咀</code> <i>或点击下方城市一键注入：</i>',
       ];
       bool isCity(String keyword) => injecting && '$label'.contains(keyword);
       return _TelegramReply(
@@ -6016,52 +6434,58 @@ class RemoteGatewayService {
           _linkageSubTabRow('location'),
           [
             _TelegramButton(
-              settings.mockLocationLinkageEnabled ? '✅ 【切卡自动定位：开】' : '○ 切卡自动定位：关',
+              settings.mockLocationLinkageEnabled ? '✅ 【切卡定位：开】' : '⚪ 切卡定位：关',
               'cmd:location_link_toggle',
-              style: settings.mockLocationLinkageEnabled ? 'primary' : null,
+              style: settings.mockLocationLinkageEnabled ? 'success' : null,
             ),
             _TelegramButton(
-              settings.mockLocationAutoRestore ? '✅ 【回主卡恢复：开】' : '○ 回主卡恢复：关',
+              settings.mockLocationAutoRestore ? '✅ 【回主卡恢复：开】' : '⚪ 回主卡恢复：关',
               'cmd:location_restore_toggle',
-              style: settings.mockLocationAutoRestore ? 'primary' : null,
+              style: settings.mockLocationAutoRestore ? 'success' : null,
             ),
           ],
           [
             _TelegramButton(
-              isCity('香港') ? '✅ 【香港】' : '🇭🇰 香港',
+              isCity('香港') ? '✅ 【🇭🇰 香港尖沙咀】' : '🇭🇰 香港尖沙咀',
               'loc_preset:hk',
-              style: isCity('香港') ? 'primary' : null,
+              style: isCity('香港') ? 'success' : null,
             ),
             _TelegramButton(
-              isCity('伦敦') ? '✅ 【伦敦】' : '🇬🇧 伦敦',
+              isCity('伦敦') ? '✅ 【🇬🇧 英国伦敦】' : '🇬🇧 英国伦敦',
               'loc_preset:uk',
-              style: isCity('伦敦') ? 'primary' : null,
+              style: isCity('伦敦') ? 'success' : null,
             ),
+          ],
+          [
             _TelegramButton(
-              isCity('新加坡') ? '✅ 【新加坡】' : '🇸🇬 新加坡',
+              isCity('新加坡') ? '✅ 【🇸🇬 新加坡】' : '🇸🇬 新加坡滨海湾',
               'loc_preset:sg',
-              style: isCity('新加坡') ? 'primary' : null,
+              style: isCity('新加坡') ? 'success' : null,
             ),
-          ],
-          [
             _TelegramButton(
-              isCity('纽约') ? '✅ 【纽约】' : '🇺🇸 纽约',
+              isCity('纽约') ? '✅ 【🇺🇸 美国纽约】' : '🇺🇸 美国纽约',
               'loc_preset:us',
-              style: isCity('纽约') ? 'primary' : null,
-            ),
-            _TelegramButton(
-              isCity('东京') ? '✅ 【东京】' : '🇯🇵 东京',
-              'loc_preset:jp',
-              style: isCity('东京') ? 'primary' : null,
-            ),
-            _TelegramButton(
-              isCity('法兰克福') ? '✅ 【法兰克福】' : '🇩🇪 法兰克福',
-              'loc_preset:de',
-              style: isCity('法兰克福') ? 'primary' : null,
+              style: isCity('纽约') ? 'success' : null,
             ),
           ],
           [
-            _TelegramButton('⚙️ 模式 · $modeDisplay', 'cmd:location_mode_toggle'),
+            _TelegramButton(
+              isCity('东京') ? '✅ 【🇯🇵 日本东京】' : '🇯🇵 日本东京',
+              'loc_preset:jp',
+              style: isCity('东京') ? 'success' : null,
+            ),
+            _TelegramButton(
+              isCity('法兰克福') ? '✅ 【🇩🇪 法兰克福】' : '🇩🇪 德国法兰克福',
+              'loc_preset:de',
+              style: isCity('法兰克福') ? 'success' : null,
+            ),
+          ],
+          [
+            _TelegramButton(
+              '⚙️ 通道 · 【$modeDisplay】',
+              'cmd:location_mode_toggle',
+              style: 'primary',
+            ),
             if (injecting)
               const _TelegramButton('🛑 停止虚拟定位', 'cmd:location_stop', style: 'danger')
             else
@@ -6105,13 +6529,13 @@ class RemoteGatewayService {
     );
     if (!ok) {
       return _TelegramReply(
-        '❌ <b>SimPilot · 虚拟定位注入失败</b>\n'
-        '<blockquote>系统尚未授予模拟位置权限，且未检测到可用 Shizuku。\n'
+        '🚨 <b>SimPilot · 虚拟定位注入失败</b>\n'
+        '<blockquote>⚠️ 系统尚未授予模拟位置权限，且未检测到可用 Shizuku。\n'
         '<i>请前往「开发者选项 → 选择模拟位置信息应用」选择 SimPilot，或启动授权 Shizuku。</i></blockquote>',
         keyboard: [
           _linkageSubTabRow('location'),
           const [
-            _TelegramButton('📍 返回虚拟定位面板', 'cmd:location', style: 'primary'),
+            _TelegramButton('⬅️ 返回虚拟定位面板', 'cmd:location', style: 'primary'),
           ],
           _primaryNavRow('linkage'),
         ],
@@ -6142,7 +6566,7 @@ class RemoteGatewayService {
     await settings.setProxyTargetGroup(chosen);
     return await _buildProxyReply(
       page: 0,
-      header: '🟢 目标策略组已切换为：<code>${_escapeHtml(chosen)}</code>',
+      header: '✅ 目标策略组已切换为：<code>${_escapeHtml(chosen)}</code>',
     );
   }
 
@@ -6167,20 +6591,26 @@ class RemoteGatewayService {
             ? await _proxyLinkage.getCurrentNode(settings.proxyTargetGroup)
             : null);
     final connectionText = conn.alive
-        ? '🟢 ${_escapeHtml(conn.version ?? '已连接')}'
+        ? '<code>🟢 ${_escapeHtml(conn.version ?? '已连接')}</code>'
         : (conn.error?.contains('unauthorized') == true
-            ? '🔴 未连接 (Secret 校验失败)'
-            : '⚪ 未连接 <i>(请确认 FlClash / Mihomo 外部控制已开启)</i>');
+            ? '<code>🔴 未连接 (Secret 校验失败)</code>'
+            : '<code>⚪ 未连接</code> <i>(请确认 FlClash / Mihomo 外部控制已开启)</i>');
+    final curFlag = current != null && current.isNotEmpty
+        ? '${_flagForProxyNode(current)} '
+        : '';
+    final linkedFlag = _lastLinkedProxyNode != null
+        ? '${_flagForProxyNode(_lastLinkedProxyNode!)} '
+        : '';
     final lines = <String>[
       if (header != null && header.isNotEmpty) ...[header, ''],
-      '🌐 <b>SimPilot · 3D 联动 · 代理联动</b>  <code>${_escapeHtml(settings.proxyTargetGroup)}</code>',
+      '🌐 <b>SimPilot · 3D 联动 · 代理联动</b>  <code>${conn.alive ? '🟢' : '⚪'} ${_escapeHtml(settings.proxyTargetGroup)}</code>',
       '<blockquote>'
-          '🔗 <b>自动联动：</b>${settings.proxyLinkageEnabled ? '🟢 <b>已启用</b>' : '⚪ <i>已关闭</i>'} · 回主卡还原 ${settings.proxyAutoRestore ? '🟢 开' : '⚪ 关'}\n'
-          '🎛️ <b>控制器：</b><code>${_escapeHtml(settings.proxyControllerUrl)}</code> ($connectionText)\n'
-          '📂 <b>目标策略组：</b><code>${_escapeHtml(settings.proxyTargetGroup)}</code>'
+          '🔀 <b>切卡策略：</b><code>${settings.proxyLinkageEnabled ? '🟢 自动联动' : '⚪ 已关闭'}</code>  <code>${settings.proxyAutoRestore ? '🟢 回主卡还原' : '⚪ 不还原'}</code>\n'
+          '🔌 <b>控制器：</b><code>${_escapeHtml(settings.proxyControllerUrl)}</code> $connectionText\n'
+          '🗂️ <b>目标策略组：</b><code>${_escapeHtml(settings.proxyTargetGroup)}</code>'
           '${conn.alive && group == null ? ' <i>(未找到该组)</i>' : ''}'
-          '${current != null && current.isNotEmpty ? '\n🚀 <b>当前出口节点：</b><b>${_escapeHtml(current)}</b>' : ''}'
-          '${_lastLinkedProxyNode != null ? '\n⚡ <b>会话联动节点：</b><b>${_escapeHtml(_lastLinkedProxyNode!)}</b>' : ''}'
+          '${current != null && current.isNotEmpty ? '\n🚀 <b>当前出口节点：</b>$curFlag<b>【${_escapeHtml(current)}】</b>' : ''}'
+          '${_lastLinkedProxyNode != null ? '\n⚡ <b>会话联动节点：</b>$linkedFlag<b>${_escapeHtml(_lastLinkedProxyNode!)}</b>' : ''}'
           '</blockquote>',
     ];
 
@@ -6190,17 +6620,17 @@ class RemoteGatewayService {
       for (var i = 0; i < min(6, groups.length); i++) {
         final g = groups[i];
         final isTarget = g.name == settings.proxyTargetGroup;
-        final shortGroup = _shortAlias(g.name, maxLen: 8);
+        final shortGroup = _clipDisplay(g.name, maxUnits: 11);
         grpBtns.add(
           _TelegramButton(
-            isTarget ? '✅ 【$shortGroup】' : '○ $shortGroup',
+            isTarget ? '✅ 【🗂️ $shortGroup】' : '🗂️ $shortGroup',
             'pgrp:${i + 1}',
             style: isTarget ? 'primary' : null,
           ),
         );
       }
-      for (var k = 0; k < grpBtns.length; k += 3) {
-        groupRows.add(grpBtns.sublist(k, min(k + 3, grpBtns.length)));
+      for (var k = 0; k < grpBtns.length; k += 2) {
+        groupRows.add(grpBtns.sublist(k, min(k + 2, grpBtns.length)));
       }
     }
 
@@ -6211,24 +6641,26 @@ class RemoteGatewayService {
       final safePage = page.clamp(0, max(0, totalPages - 1)).toInt();
       final start = safePage * pageSize;
       final end = min(start + pageSize, group.all.length);
-      lines.add('<blockquote><b>📡 策略组节点</b>  <code>第 ${safePage + 1}/$totalPages 页 · 共 ${group.all.length} 个</code>');
+      lines.add('<blockquote><b>🚀 策略组节点</b>  <code>第 ${safePage + 1}/$totalPages 页 · 共 ${group.all.length} 个</code>');
       final nodeBtns = <_TelegramButton>[];
       for (var idx = start; idx < end; idx++) {
         final nodeName = group.all[idx];
         final isCur = current == nodeName;
+        final nFlag = _flagForProxyNode(nodeName);
+        final idxLabel = (idx + 1).toString().padLeft(2, '0');
         lines.add(
           isCur
-              ? '<code>${(idx + 1).toString().padLeft(2, '0')}</code> 🟢 <b>【${_escapeHtml(nodeName)}】</b> <code>● 当前出口</code>'
-              : '<code>${(idx + 1).toString().padLeft(2, '0')}</code> ⚪ <code>${_escapeHtml(nodeName)}</code>',
+              ? '<code>$idxLabel</code> 🟢 $nFlag <b>【${_escapeHtml(nodeName)}】</b> <code>🟢当前出口</code>'
+              : '<code>$idxLabel</code> ⚪ $nFlag <code>${_escapeHtml(nodeName)}</code>',
         );
-        final shortNode = _shortAlias(nodeName, maxLen: 10);
+        final shortNode = _clipDisplay(nodeName, maxUnits: 11);
         nodeBtns.add(
           _TelegramButton(
             isCur
-                ? '🟢 【#${idx + 1} ${_shortAlias(nodeName, maxLen: 8)}】'
-                : '○ #${idx + 1} $shortNode',
+                ? '✅ 【#${idx + 1} $nFlag ${_clipDisplay(nodeName, maxUnits: 9)}】'
+                : '$nFlag #${idx + 1} $shortNode',
             'pnode:${idx + 1}',
-            style: isCur ? 'primary' : null,
+            style: isCur ? 'success' : null,
           ),
         );
       }
@@ -6239,21 +6671,22 @@ class RemoteGatewayService {
       if (totalPages > 1) {
         nodeRows.add([
           if (safePage > 0)
-            _TelegramButton('◀️ 上一页', 'ppage:${safePage - 1}'),
+            _TelegramButton('⬅️ 上一页', 'ppage:${safePage - 1}'),
           if (safePage < totalPages - 1)
-            _TelegramButton('下一页 ▶️', 'ppage:${safePage + 1}'),
+            _TelegramButton('下一页 ➡️', 'ppage:${safePage + 1}'),
         ]);
       }
     }
 
     final bindings = settings.proxyCustomRules;
     if (bindings.isNotEmpty) {
-      lines.add('<blockquote><b>📌 单卡专属节点绑定</b>');
+      lines.add('<blockquote><b>🔗 单卡专属节点绑定</b>');
       bindings.forEach((key, node) {
         final shown = key.length > 12
             ? '${key.substring(0, 6)}…${key.substring(key.length - 4)}'
             : key;
-        lines.add('🔹 <code>${_escapeHtml(shown)}</code> → <b>${_escapeHtml(node)}</b>');
+        final nFlag = _flagForProxyNode(node);
+        lines.add('🔗 <code>${_escapeHtml(shown)}</code> ➔ $nFlag <b>${_escapeHtml(node)}</b>');
       });
       lines.add('</blockquote>');
     }
@@ -6264,14 +6697,14 @@ class RemoteGatewayService {
         _linkageSubTabRow('proxy'),
         [
           _TelegramButton(
-            settings.proxyLinkageEnabled ? '✅ 【代理联动：已开】' : '○ 代理联动：已关',
+            settings.proxyLinkageEnabled ? '✅ 【代理联动：已开】' : '⚪ 代理联动：已关',
             'cmd:proxy_toggle',
-            style: settings.proxyLinkageEnabled ? 'primary' : null,
+            style: settings.proxyLinkageEnabled ? 'success' : null,
           ),
           _TelegramButton(
-            settings.proxyAutoRestore ? '✅ 【回主卡还原：开】' : '○ 回主卡还原：关',
+            settings.proxyAutoRestore ? '✅ 【回主卡还原：开】' : '⚪ 回主卡还原：关',
             'cmd:proxy_restore_toggle',
-            style: settings.proxyAutoRestore ? 'primary' : null,
+            style: settings.proxyAutoRestore ? 'success' : null,
           ),
         ],
         ...groupRows,
@@ -6313,7 +6746,7 @@ class RemoteGatewayService {
     final group = settings.proxyTargetGroup;
     if (!settings.proxyLinkageEnabled) {
       return _TelegramReply(
-        '⚪ <b>SimPilot · 代理联动未启用</b>\n<blockquote>请先在代理联动面板开启自动联动后再切换出口节点。</blockquote>',
+        '🌐 <b>SimPilot · 代理联动未启用</b>\n<blockquote>💡 请先在代理联动面板开启自动联动后再切换出口节点。</blockquote>',
         keyboard: [
           _linkageSubTabRow('proxy'),
           const [_TelegramButton('🌐 打开代理联动面板', 'cmd:proxy', style: 'primary')],
@@ -6349,7 +6782,7 @@ class RemoteGatewayService {
       final listed = info.all.take(8).toList();
       return _TelegramReply(
         '⚠️ 在【<code>${_escapeHtml(group)}</code>】中未找到匹配「${_escapeHtml(rawArgument)}」的节点：\n'
-        '${listed.map((n) => '🔹 <code>${_escapeHtml(n)}</code>').join('\n')}',
+        '${listed.map((n) => '• ${_flagForProxyNode(n)} <code>${_escapeHtml(n)}</code>').join('\n')}',
         keyboard: [
           _linkageSubTabRow('proxy'),
           const [_TelegramButton('⬅️ 返回代理联动面板', 'cmd:proxy', style: 'primary')],
@@ -6361,18 +6794,19 @@ class RemoteGatewayService {
     if (result.success) {
       _lastLinkedProxyNode = node;
     }
+    final nFlag = _flagForProxyNode(node);
     if (returnFullPanel) {
       return await _buildProxyReply(
         page: page,
         header: result.success
-            ? '🟢 已将【<code>${_escapeHtml(group)}</code>】切换至：<b>${_escapeHtml(node)}</b>'
-            : '⚠️ 切换失败：<code>${_escapeHtml(result.error ?? 'unknown')}</code>',
+            ? '✅ 已将【<code>${_escapeHtml(group)}</code>】出口切换至：$nFlag <b>【${_escapeHtml(node)}】</b>'
+            : '🚨 切换失败：<code>${_escapeHtml(result.error ?? 'unknown')}</code>',
       );
     }
     return _TelegramReply(
       result.success
-          ? '🟢 已将【<code>${_escapeHtml(group)}</code>】切换至节点：<b>${_escapeHtml(node)}</b>'
-          : '⚠️ 切换失败：<code>${_escapeHtml(result.error ?? 'unknown')}</code>',
+          ? '✅ 已将【<code>${_escapeHtml(group)}</code>】切换至节点：$nFlag <b>【${_escapeHtml(node)}】</b>'
+          : '🚨 切换失败：<code>${_escapeHtml(result.error ?? 'unknown')}</code>',
       keyboard: [
         _linkageSubTabRow('proxy'),
         const [
@@ -6404,7 +6838,7 @@ class RemoteGatewayService {
     }
 
     final cfWebAppUrl = await _resolveCfMiniAppUrl(config);
-    final badge = config.enabled ? '已启用' : '未启用';
+    final badge = config.enabled ? '🟢 ONLINE' : '⚪ OFF';
     final lines = <String>[
       if (prefixHeader != null && prefixHeader.isNotEmpty) ...[
         prefixHeader,
@@ -6412,25 +6846,30 @@ class RemoteGatewayService {
       ],
       '🔐 <b>SimPilot · 通信接码 · 接码通道</b>  <code>$badge</code>',
       '<blockquote>',
-      '📡 <b>转发模式：</b><b>$modeLabel</b> (${config.enabled ? '🟢 已启用' : '⚪ 未启用'})',
+      '📡 <b>转发模式：</b><b>$modeLabel</b>  <code>${config.enabled ? '🟢 已启用' : '⚪ 未启用'}</code>',
     ];
     if (config.mode == SmsRelayMode.cfWorker) {
       lines
-        ..add('🌐 <b>Worker 地址：</b><code>${_escapeHtml(config.endpoint ?? '未配置')}</code>')
+        ..add('☁️ <b>Worker 节点：</b><code>${_escapeHtml(config.endpoint ?? '未配置')}</code>')
         ..add('🆔 <b>通道 ID：</b><code>${_escapeHtml(mask(config.cfChannelId))}</code>')
-        ..add('🔑 <b>端到端密钥：</b>${config.cfTokenConfigured ? '🟢 已配置（加密存储）' : '⚪ 未配置'}');
+        ..add('🔑 <b>端到端密钥：</b>${config.cfTokenConfigured ? '<code>🟢 已配置</code> <i>(硬件加密存储)</i>' : '<code>⚪ 未配置</code>'}');
     } else if (config.mode == SmsRelayMode.telegram) {
       lines.add('💬 <b>目标会话：</b><code>${_escapeHtml(mask(config.telegramChatId))}</code>');
     } else {
       lines
         ..add('🌐 <b>回调地址：</b><code>${_escapeHtml(config.endpoint ?? '未配置')}</code>')
-        ..add('🔑 <b>签名密钥：</b>${config.webhookTokenConfigured ? '🟢 已配置' : '⚪ 未配置'}');
+        ..add('🔑 <b>签名密钥：</b>${config.webhookTokenConfigured ? '<code>🟢 已配置</code>' : '<code>⚪ 未配置</code>'}');
     }
+    lines.add('</blockquote>');
+
+    final telemetryLines = <String>[
+      '📊 <b>投递统计：</b><code>🟢 已送达 $delivered 条</code>  <code>${failed > 0 ? '🟡' : '⚪'} 待补发 $failed 条</code>',
+    ];
     if (config.lastDeliveryAtMillis != null) {
       final at = DateTime.fromMillisecondsSinceEpoch(
         config.lastDeliveryAtMillis!,
       );
-      lines.add(
+      telemetryLines.add(
         '🕒 <b>最近投递：</b><code>${at.month.toString().padLeft(2, '0')}-'
         '${at.day.toString().padLeft(2, '0')} '
         '${at.hour.toString().padLeft(2, '0')}:'
@@ -6438,12 +6877,11 @@ class RemoteGatewayService {
       );
     }
     if (config.lastDeliveryError != null) {
-      lines.add('⚠️ <b>最近错误：</b><code>${_escapeHtml(config.lastDeliveryError!)}</code>');
+      telemetryLines.add('🚨 <b>最近错误：</b><code>${_escapeHtml(config.lastDeliveryError!)}</code>');
     }
     lines
-      ..add('📊 <b>投递统计：</b>已送达 <code>$delivered</code> 条 · 待补发 <code>$failed</code> 条')
-      ..add('</blockquote>')
-      ..add('💡 <i>配置位置：App「通信接码 → 短信转发」页 → Cloudflare 加密隧道。</i>');
+      ..add('<blockquote>${telemetryLines.join('\n')}</blockquote>')
+      ..add('💡 <i>配置位置：App「通信接码 → 短信接码与远控」页。</i>');
     return _TelegramReply(
       lines.join('\n'),
       keyboard: [
@@ -6453,12 +6891,16 @@ class RemoteGatewayService {
             _TelegramButton.webApp(
               '🔐 打开 Cloudflare Web 接码舱',
               cfWebAppUrl,
-              style: 'primary',
+              style: 'success',
             ),
           ],
-        const [
-          _TelegramButton('🔄 补发未送达短信', 'cmd:retry_sms'),
-          _TelegramButton('🔃 刷新通道', 'cmd:tunnel'),
+        [
+          _TelegramButton(
+            '📨 补发未送达短信',
+            'cmd:retry_sms',
+            style: failed > 0 ? 'primary' : null,
+          ),
+          const _TelegramButton('🔄 刷新通道', 'cmd:tunnel'),
         ],
         _primaryNavRow('comms'),
       ],
@@ -6492,25 +6934,30 @@ class RemoteGatewayService {
             ? item.otp!.trim()
             : _extractOtpFromSmsBody(item.body);
         final carrierTag = (item.carrierName != null && item.carrierName!.trim().isNotEmpty)
-            ? ' · <code>${_escapeHtml(item.carrierName!.trim())}</code>'
-            : (item.slotIndex != null ? ' · <code>SIM ${item.slotIndex! + 1}</code>' : '');
+            ? ' <code>${_escapeHtml(item.carrierName!.trim())}</code>'
+            : (item.slotIndex != null ? ' <code>SIM ${item.slotIndex! + 1}</code>' : '');
         final statusOrb = item.delivered ? '🟢' : '🟡';
         final singleBody = item.body.replaceAll(RegExp(r'\s+'), ' ').trim();
         final preview = singleBody.length <= 78
             ? singleBody
             : '${singleBody.substring(0, 78)}…';
-        final otpBadge = otp != null ? '  🔑 <code>${_escapeHtml(otp)}</code>' : '';
         buf
           ..writeln('<blockquote>')
-          ..writeln('$statusOrb <b>${_escapeHtml(item.sender)}</b>$carrierTag  <i>$timeStr</i>$otpBadge')
-          ..writeln(_escapeHtml(preview))
+          ..writeln('$statusOrb <b>${_escapeHtml(item.sender)}</b>$carrierTag  <code>$timeStr</code>');
+        if (otp != null) {
+          buf.writeln(
+            '🔑 <b>验证码舱：</b><code>[ ${_escapeHtml(_formatSplitOtpPreview(otp))} ]</code>  <code>${_escapeHtml(otp)}</code>',
+          );
+        }
+        buf
+          ..writeln('<i>${_escapeHtml(preview)}</i>')
           ..writeln('</blockquote>');
         if (otp != null && otp.length <= 64 && otpButtons.length < 4) {
           otpButtons.add([
             _TelegramButton.copy(
-              '📋 复制验证码 · $otp (${_shortAlias(item.sender, maxLen: 12)})',
+              '🔑 一键复制验证码 · $otp (${_shortAlias(item.sender, maxLen: 12)})',
               otp,
-              style: 'primary',
+              style: 'success',
             ),
           ]);
         }
@@ -6522,8 +6969,8 @@ class RemoteGatewayService {
         _commsSubTabRow('sms_recent'),
         ...otpButtons,
         [
-          const _TelegramButton('🔄 补发未送达', 'cmd:retry_sms'),
-          const _TelegramButton('🔃 刷新收码', 'cmd:sms_recent'),
+          const _TelegramButton('📨 补发未送达', 'cmd:retry_sms'),
+          const _TelegramButton('🔄 刷新收码', 'cmd:sms_recent'),
           if (cfWebAppUrl != null)
             _TelegramButton.webApp('🔐 Web 接码舱', cfWebAppUrl),
         ],
@@ -6544,9 +6991,12 @@ class RemoteGatewayService {
           final st = await status();
           final cfWebAppUrl = await _resolveCfMiniAppUrl();
           return _TelegramReply(
-            '🧭 <b>SimPilot · 远控工作台</b>  <code>ONLINE</code>\n\n'
-            '${_formatStatus(st)}\n\n'
-            '💡 <i>四大主域与客户端完全同步；直接发送二维码图片或</i> <code>LPA:1\$...</code> <i>激活码可远程写入卡片：</i>',
+            '💠 <b>SimPilot · 钛金远控总控台</b>  <code>🟢 COCKPIT · ONLINE</code>\n'
+            '${_formatStatus(st)}\n'
+            '<blockquote expandable>💡 <i>四大主域实时同步 · 展开看远程写卡与指令速查</i>\n'
+            '📷 <b>扫码写卡：</b>直发二维码图片或粘贴 <code>LPA:1\$...</code>\n'
+            '⚡ <b>快捷切卡：</b><code>/use_temp 序号</code> (5分接码) · <code>/back</code> (回主卡)\n'
+            '🛡️ <b>安全删卡：</b><code>/delete 序号</code> (二步确认防误删)</blockquote>',
             keyboard: _mainMenuKeyboard(cfWebAppUrl: cfWebAppUrl),
           );
         case 'list':
@@ -6554,14 +7004,14 @@ class RemoteGatewayService {
         case 'status':
           final st = await status();
           final cfWebAppUrl = await _resolveCfMiniAppUrl();
-          final gwBadge = st['gateway'] == 'running' ? 'ONLINE' : 'STOPPED';
+          final gwBadge = st['gateway'] == 'running' ? '🟢 ONLINE' : '⚪ STOPPED';
           return _TelegramReply(
-            '📡 <b>SimPilot · 3D 联动 · 基带态势</b>  <code>$gwBadge</code>\n'
+            '🛰️ <b>SimPilot · 3D 联动 · 基带态势</b>  <code>$gwBadge</code>\n'
             '${_formatStatus(st)}',
             keyboard: [
               _linkageSubTabRow('status'),
               [
-                const _TelegramButton('⚡ 重搜基站', 'cmd:kick'),
+                const _TelegramButton('📡 重搜基站', 'cmd:kick', style: 'primary'),
                 const _TelegramButton('🏠 切回主卡', 'cmd:back'),
                 if (cfWebAppUrl != null)
                   _TelegramButton.webApp('🔐 Web 接码舱', cfWebAppUrl)
@@ -6576,13 +7026,13 @@ class RemoteGatewayService {
             final result = await setDefaultProfile();
             return await _buildListReply(
               prefixHeader:
-                  '🟢 默认回滚主卡已设定为：【<b>${_escapeHtml('${result['defaultProfile']}')}</b>】（尾号 <code>${_escapeHtml('${result['iccidSuffix']}')}</code>）。',
+                  '⭐ 默认回滚主卡已设定为：【<b>${_escapeHtml('${result['defaultProfile']}')}</b>】（尾号 <code>${_escapeHtml('${result['iccidSuffix']}')}</code>）。',
             );
           } on RemoteGatewayException catch (e) {
             if (e.code == 'exactly_one_profile_must_be_enabled') {
               return const _TelegramReply(
                 '⚠️ <b>SimPilot · 无法设定默认主卡</b>\n'
-                '<blockquote>当前芯片暂无已激活的 eSIM，无法设为默认主卡。\n<i>请先在卡片矩阵中启用一张卡片，再将其设为主卡。</i></blockquote>',
+                '<blockquote>💡 当前芯片暂无已激活的 eSIM，无法设为默认主卡。\n<i>请先在卡片矩阵中启用一张卡片，再将其设为主卡。</i></blockquote>',
                 keyboard: [
                   [
                     _TelegramButton('💠 卡片矩阵', 'cmd:list', style: 'primary'),
@@ -6619,8 +7069,8 @@ class RemoteGatewayService {
             unawaited(
               _sendTelegramText(
                 isTemp
-                    ? '⏱️ SimPilot · 已下发 5 分钟临时接码切卡指令（到期自动切回默认主卡）...'
-                    : '🔄 SimPilot · 已向 eUICC 芯片下发持久切卡指令...',
+                    ? '⚡ SimPilot · 已下发 5 分钟临时接码切卡指令（到期自动切回默认主卡）...'
+                    : '📌 SimPilot · 已向 eUICC 芯片下发持久切卡指令...',
               ).catchError((Object _) {}),
             );
             final result = await switchProfile(
@@ -6634,24 +7084,24 @@ class RemoteGatewayService {
                 keyboard: const [
                   [
                     _TelegramButton('💠 卡片矩阵', 'cmd:list', style: 'primary'),
-                    _TelegramButton('📡 基带态势', 'cmd:status'),
+                    _TelegramButton('🛰️ 基带态势', 'cmd:status'),
                   ],
                 ],
               );
             }
             return _TelegramReply(
               isTemp
-                  ? '⏱️ <b>SimPilot · 临时接码切卡执行中</b>  <code>5 MIN</code>\n'
-                        '<blockquote>🎯 <b>目标卡片：</b>正在临时切换至：【<b>$safeTarget</b>】\n'
-                        '🏠 <b>自动回滚：</b>5 分钟后将自动切回默认主卡\n'
+                  ? '⚡ <b>SimPilot · 临时接码切卡执行中</b>  <code>5 MIN</code>\n'
+                        '<blockquote>🟢 <b>目标卡片：</b>正在临时切换至：【<b>$safeTarget</b>】\n'
+                        '⏱️ <b>自动回滚：</b>5 分钟后将自动切回默认主卡\n'
                         '📡 <b>基带状态：</b><i>正在等待漫游搜网驻留，挂上基站后将自动推送通知</i></blockquote>'
-                  : '🔄 <b>SimPilot · 持久切卡执行中</b>  <code>PERSISTENT</code>\n'
-                        '<blockquote>🎯 <b>目标卡片：</b>正在切换至：【<b>$safeTarget</b>】\n'
+                  : '📌 <b>SimPilot · 持久切卡执行中</b>  <code>PERSISTENT</code>\n'
+                        '<blockquote>🟢 <b>目标卡片：</b>正在切换至：【<b>$safeTarget</b>】\n'
                         '📡 <b>基带状态：</b><i>正在等待漫游搜网驻留，挂上基站后将自动推送通知</i></blockquote>',
               keyboard: const [
                 [
-                  _TelegramButton('📡 查看基带态势', 'cmd:status', style: 'primary'),
-                  _TelegramButton('⚡ 重搜基站', 'cmd:kick'),
+                  _TelegramButton('🛰️ 查看基带态势', 'cmd:status', style: 'primary'),
+                  _TelegramButton('📡 重搜基站', 'cmd:kick'),
                 ],
                 [
                   _TelegramButton('🏠 立即切回主卡', 'cmd:back'),
@@ -6662,11 +7112,11 @@ class RemoteGatewayService {
           } on RemoteGatewayException catch (e) {
             if (e.code == 'waiting_for_baseband') {
               return const _TelegramReply(
-                '⏳ <b>SimPilot · 基带搜网握手中</b>\n'
-                '<blockquote>上一次切卡仍在等待漫游驻网（通常需 15~60 秒），请稍候或强制切回主卡。</blockquote>',
+                '📡 <b>SimPilot · 基带搜网握手中</b>\n'
+                '<blockquote>🟡 上一次切卡仍在等待漫游驻网（通常需 15~60 秒），请稍候或强制切回主卡。</blockquote>',
                 keyboard: [
                   [
-                    _TelegramButton('📡 查看基带态势', 'cmd:status', style: 'primary'),
+                    _TelegramButton('🛰️ 查看基带态势', 'cmd:status', style: 'primary'),
                     _TelegramButton('🏠 强制切回主卡', 'cmd:back'),
                   ],
                 ],
@@ -6675,12 +7125,12 @@ class RemoteGatewayService {
             if (e.code == 'no_active_profile_to_revert') {
               return _TelegramReply(
                 '⚠️ <b>SimPilot · 缺少回滚主卡</b>\n'
-                '<blockquote>当前芯片暂无已激活的卡，且尚未绑定默认回滚主卡，无法在 5 分钟后自动回滚。\n<i>可点击下方按钮直接以「持久切卡」启用该卡：</i></blockquote>',
+                '<blockquote>💡 当前芯片暂无已激活的卡，且尚未绑定默认回滚主卡，无法在 5 分钟后自动回滚。\n<i>可点击下方按钮直接以「持久切卡」启用该卡：</i></blockquote>',
                 keyboard: [
                   if (slotIndex != null)
                     [
                       _TelegramButton(
-                        '🔄 直接持久启用此卡 (#$slotIndex)',
+                        '📌 直接持久启用此卡 (#$slotIndex)',
                         'use:$slotIndex',
                         style: 'primary',
                       ),
@@ -6692,12 +7142,12 @@ class RemoteGatewayService {
               );
             }
             if (e.code == 'switch_in_progress') {
-              return const _TelegramReply('⏳ 当前已有切卡指令正在执行中，请稍候...');
+              return const _TelegramReply('🟡 当前已有切卡指令正在执行中，请稍候...');
             }
             if (e.code == 'default_profile_reader_mismatch') {
               return const _TelegramReply(
                 '⚠️ <b>SimPilot · 跨卡槽主卡校验拦截</b>\n'
-                '<blockquote>默认回滚主卡位于其他物理卡槽。\n<i>请先在当前卡槽设一张默认主卡，或切换回原物理卡槽后再操作。</i></blockquote>',
+                '<blockquote>🚨 默认回滚主卡位于其他物理卡槽。\n<i>请先在当前卡槽设一张默认主卡，或切换回原物理卡槽后再操作。</i></blockquote>',
                 keyboard: [
                   [
                     _TelegramButton('💠 卡片矩阵', 'cmd:list', style: 'primary'),
@@ -6714,7 +7164,7 @@ class RemoteGatewayService {
                   _TelegramReply.maxCallbackDataBytes;
               return _TelegramReply(
                 '⏳ <b>SimPilot · 芯片硬件复位冷却中</b>\n'
-                '<blockquote>eUICC 刚完成一次切卡复位，请等待约 5 秒后再试。</blockquote>',
+                '<blockquote>🟡 eUICC 刚完成一次切卡复位，请等待约 5 秒后再试。</blockquote>',
                 keyboard: [
                   [
                     if (canUseRetryCallback)
@@ -6736,7 +7186,7 @@ class RemoteGatewayService {
           if (parts.length < 2) {
             return const _TelegramReply(
               '✏️ <b>SimPilot · 修改卡片备注名用法</b>\n'
-              '<blockquote>发送 <code>/rename &lt;序号或原名称&gt; &lt;新名称&gt;</code>\n'
+              '<blockquote>💡 发送 <code>/rename &lt;序号或原名称&gt; &lt;新名称&gt;</code>\n'
               '<i>示例：</i><code>/rename 2 英国主力 +44</code></blockquote>',
               keyboard: [
                 [_TelegramButton('💠 返回卡片矩阵', 'cmd:list', style: 'primary')],
@@ -6803,7 +7253,7 @@ class RemoteGatewayService {
             return await _buildKeepAliveReply();
           }
           unawaited(
-            _sendTelegramText('🛡️ SimPilot · 正在启动立即保号：切至目标卡驻网 3 分钟后自动切回主卡...')
+            _sendTelegramText('⏱️ SimPilot · 正在启动立即保号：切至目标卡驻网 3 分钟后自动切回主卡...')
                 .catchError((Object _) {}),
           );
           final Map<String, Object?> kaNow;
@@ -6815,7 +7265,7 @@ class RemoteGatewayService {
                 '⚠️ 目标卡已处于启用状态，但恢复原读卡器/芯片失败，请手动检查当前卡槽与芯片状态。',
                 keyboard: [
                   [
-                    _TelegramButton('📡 基带态势', 'cmd:status', style: 'primary'),
+                    _TelegramButton('🛰️ 基带态势', 'cmd:status', style: 'primary'),
                     _TelegramButton('💳 卡槽与芯片', 'cmd:readers'),
                   ],
                 ],
@@ -6829,7 +7279,7 @@ class RemoteGatewayService {
               '🟢 目标卡【<b>$safeKaTarget</b>】已处于激活状态，无需切换，已恢复原读卡器/芯片状态。',
               keyboard: const [
                 [
-                  _TelegramButton('📡 基带态势', 'cmd:status', style: 'primary'),
+                  _TelegramButton('🛰️ 基带态势', 'cmd:status', style: 'primary'),
                   _TelegramButton('💠 卡片矩阵', 'cmd:list'),
                 ],
               ],
@@ -6837,11 +7287,11 @@ class RemoteGatewayService {
           }
           return _TelegramReply(
             '🛡️ <b>SimPilot · 保号驻网已启动</b>  <code>3 MIN DWELL</code>\n'
-            '<blockquote>🎯 <b>目标卡片：</b>【<b>$safeKaTarget</b>】\n'
+            '<blockquote>🟢 <b>目标卡片：</b>【<b>$safeKaTarget</b>】\n'
             '⏱️ <i>系统正在等待漫游基站注册，并将在 3 分钟后自动切回默认主卡。</i></blockquote>',
             keyboard: const [
               [
-                _TelegramButton('📡 查看基带态势', 'cmd:status', style: 'primary'),
+                _TelegramButton('🛰️ 查看基带态势', 'cmd:status', style: 'primary'),
                 _TelegramButton('🏠 立即切回主卡', 'cmd:back'),
               ],
             ],
@@ -6901,7 +7351,7 @@ class RemoteGatewayService {
           return await _buildTunnelReply(
             prefixHeader: count > 0
                 ? '🟢 已成功补发 <code>$count</code> 条之前未送达的短信。'
-                : 'ℹ️ 当前没有待补发的失败短信记录。',
+                : '⚪ 当前没有待补发的失败短信记录。',
           );
         case 'guard':
           return await _buildGuardReply();
@@ -7015,7 +7465,7 @@ class RemoteGatewayService {
               keyboard: [
                 const [
                   _TelegramButton('💠 卡片矩阵', 'cmd:list', style: 'primary'),
-                  _TelegramButton('📡 基带态势', 'cmd:status'),
+                  _TelegramButton('🛰️ 基带态势', 'cmd:status'),
                 ],
                 _primaryNavRow('cards'),
               ],
@@ -7037,11 +7487,11 @@ class RemoteGatewayService {
         case 'kick':
           unawaited(_profiles.accelerateNetworkSearch().catchError((Object _) => false));
           return const _TelegramReply(
-            '⚡ <b>SimPilot · 基带重搜已下发</b>  <code>RF KICK</code>\n'
-            '<blockquote>已向基带下发快速重搜与射频复位指令，正在加速漫游网络握手...</blockquote>',
+            '📡 <b>SimPilot · 基带重搜已下发</b>  <code>RF KICK</code>\n'
+            '<blockquote>⚡ 已向基带下发快速重搜与射频复位指令，正在加速漫游网络握手...</blockquote>',
             keyboard: [
               [
-                _TelegramButton('📡 查看基带态势', 'cmd:status', style: 'primary'),
+                _TelegramButton('🛰️ 查看基带态势', 'cmd:status', style: 'primary'),
                 _TelegramButton('🏠 切回主卡', 'cmd:back'),
               ],
             ],
@@ -7052,7 +7502,7 @@ class RemoteGatewayService {
               '📥 <b>SimPilot · 远程下卡说明</b>  <code>SAFE WRITE</code>\n'
               '<blockquote>'
               '📷 <b>二维码直写：</b>直接在聊天框发送 eSIM 二维码图片，自动离线解码并写入芯片\n'
-              '⌨️ <b>激活码直写：</b>直接粘贴发送 <code>LPA:1\$smdp地址\$匹配码</code> 文本激活码\n'
+              '🔑 <b>激活码直写：</b>直接粘贴发送 <code>LPA:1\$smdp地址\$匹配码</code> 文本激活码\n'
               '🛡️ <b>安全策略：</b><i>面板已隐藏一键写测试卡按钮，防止误触消耗芯片 NVRAM</i>'
               '</blockquote>',
               keyboard: [
@@ -7104,26 +7554,26 @@ class RemoteGatewayService {
             } catch (_) {}
             final boundWarning = boundServices.isEmpty
                 ? ''
-                : '\n🔗 <b>已绑服务告警：</b><b>${boundServices.map((b) => _escapeHtml(b.serviceName)).join(' / ')}</b> <i>(请确认已完成换绑！)</i>';
+                : '\n🚨 <b>已绑服务告警：</b><b>${boundServices.map((b) => _escapeHtml(b.serviceName)).join(' / ')}</b> <i>(请确认已完成换绑！)</i>';
             return _TelegramReply(
-              '⚠️ <b>SimPilot · 高危操作确认：永久抹除 eSIM</b>\n'
+              '🚨 <b>SimPilot · 高危操作确认：永久抹除 eSIM</b>  <code>DANGER</code>\n'
               '<blockquote>'
               '💳 <b>目标卡片：</b>【<b>$safeTargetName</b>】\n'
               '🔢 <b>ICCID：</b><code>$safeMaskedIccid</code>\n'
               '🔑 <b>二步确认码：</b><code>$safeToken</code> <i>(2 分钟内有效)</i>'
               '$boundWarning'
               '</blockquote>\n'
-              '🚨 <i>抹除后该 Profile 将从物理 eUICC 芯片永久擦除且不可恢复，请谨慎确认：</i>',
+              '⚠️ <i>抹除后该 Profile 将从物理 eUICC 芯片永久擦除且不可恢复，请谨慎确认：</i>',
               keyboard: [
                 [
                   _TelegramButton(
-                    '🗑️ 确认永久删除 · ${_shortAlias(targetName, maxLen: 10)}',
+                    '🚨 确认永久删除 · ${_clipDisplay(targetName, maxUnits: 14)}',
                     'del_ok:$token',
                     style: 'danger',
                   ),
                 ],
                 const [
-                  _TelegramButton('🛡️ 取消删除（保留卡片）', 'del_cancel', style: 'primary'),
+                  _TelegramButton('⬅️ 取消删除（保留卡片）', 'del_cancel', style: 'primary'),
                 ],
               ],
             );
@@ -7157,15 +7607,15 @@ class RemoteGatewayService {
           }
           try {
             unawaited(
-              _sendTelegramText('⏳ SimPilot · 正在从 eUICC 芯片抹除卡片并同步释放通知...')
+              _sendTelegramText('🗑️ SimPilot · 正在从 eUICC 芯片抹除卡片并同步释放通知...')
                   .catchError((Object _) {}),
             );
             final result = await confirmDeleteProfile(argument);
             final safeDeletedTarget = _escapeHtml('${result['target'] ?? ''}');
             final safeDeletedIccid = _escapeHtml(_maskIccid('${result['iccid'] ?? ''}'));
             return _TelegramReply(
-              '🗑️ <b>SimPilot · 卡片抹除完成</b>\n'
-              '<blockquote>卡片【<b>$safeDeletedTarget</b>】(ICCID: <code>$safeDeletedIccid</code>) 已成功从物理 eUICC 芯片中彻底删除。</blockquote>',
+              '✅ <b>SimPilot · 卡片抹除完成</b>  <code>DELETED</code>\n'
+              '<blockquote>🗑️ 卡片【<b>$safeDeletedTarget</b>】(ICCID: <code>$safeDeletedIccid</code>) 已成功从物理 eUICC 芯片中彻底删除。</blockquote>',
               keyboard: const [
                 [
                   _TelegramButton('💠 返回最新卡片矩阵', 'cmd:list', style: 'primary'),
@@ -7175,7 +7625,7 @@ class RemoteGatewayService {
           } on RemoteGatewayException catch (e) {
             if (e.code == 'delete_token_expired') {
               return const _TelegramReply(
-                '❌ 确认码已过期（有效期 2 分钟），删卡操作已自动取消。',
+                '⏳ 确认码已过期（有效期 2 分钟），删卡操作已自动取消。',
                 keyboard: [
                   [_TelegramButton('💠 返回卡片矩阵', 'cmd:list', style: 'primary')],
                 ],
@@ -7183,7 +7633,7 @@ class RemoteGatewayService {
             }
             if (e.code == 'invalid_delete_token') {
               return const _TelegramReply(
-                '❌ 确认码校验不通过，删卡操作未执行。',
+                '⚠️ 确认码校验不通过，删卡操作未执行。',
                 keyboard: [
                   [_TelegramButton('💠 返回卡片矩阵', 'cmd:list', style: 'primary')],
                 ],
@@ -7206,13 +7656,13 @@ class RemoteGatewayService {
         'Telegram command error ($safeCode): ${_redactSensitiveText(error.toString())}',
       );
       return _TelegramReply(
-        '❌ <b>SimPilot · 指令异常</b>\n'
-        '<blockquote>错误代码：<code>${_escapeHtml(safeCode)}</code></blockquote>',
+        '🚨 <b>SimPilot · 指令异常</b>  <code>ERROR</code>\n'
+        '<blockquote>⚠️ 错误代码：<code>${_escapeHtml(safeCode)}</code></blockquote>',
         keyboard: _mainMenuKeyboard(),
       );
     }
     return _TelegramReply(
-      '❓ 未识别的指令，请通过下方工作台操作：',
+      '💡 未识别的指令，请通过下方工作台操作：',
       keyboard: _mainMenuKeyboard(),
     );
   }
@@ -7225,8 +7675,8 @@ class RemoteGatewayService {
       unawaited(
         _sendTelegramText(
           isSpeedtest
-              ? '⏳ SimPilot · 正在连接 Truphone SM-DP+ 下载并写入 Speedtest 公开测试 eSIM（约 15~45 秒）...'
-              : '⏳ SimPilot · 已收到远程下卡指令，正在连接 SM-DP+ 下载并写入 eUICC 芯片（约 15~45 秒）...',
+              ? '📥 SimPilot · 正在连接 Truphone SM-DP+ 下载并写入 Speedtest 公开测试 eSIM（约 15~45 秒）...'
+              : '📥 SimPilot · 已收到远程下卡指令，正在连接 SM-DP+ 下载并写入 eUICC 芯片（约 15~45 秒）...',
         ).catchError((Object _) {}),
       );
       final result = await downloadProfile(activationCode);
@@ -7244,19 +7694,19 @@ class RemoteGatewayService {
       final title = isSpeedtest
           ? '✅ <b>SimPilot · Speedtest 公开测试 eSIM 下载并安装成功</b>'
           : '✅ <b>SimPilot · eSIM Profile 下载并安装成功</b>';
-      final slotLine = newSlot != null ? '\n🔢 <b>卡位序号：</b><code>#$newSlot</code>' : '';
+      final slotLine = newSlot != null ? '\n💳 <b>卡位序号：</b><code>#$newSlot</code>' : '';
       final safeMasked = _escapeHtml(_maskIccid(installedIccid));
       return _TelegramReply(
-        '$title\n<blockquote>💳 <b>ICCID：</b><code>$safeMasked</code>$slotLine</blockquote>',
+        '$title\n<blockquote>🔢 <b>ICCID：</b><code>$safeMasked</code>$slotLine</blockquote>',
         keyboard: [
           if (newSlot != null)
             [
               _TelegramButton(
-                '⏱️ 5分临时启用 (#$newSlot)',
+                '⚡ 5分临时启用 (#$newSlot)',
                 'use_temp:$newSlot',
                 style: 'primary',
               ),
-              _TelegramButton('🔄 持久启用 (#$newSlot)', 'use:$newSlot'),
+              _TelegramButton('📌 持久启用 (#$newSlot)', 'use:$newSlot'),
             ],
           const [
             _TelegramButton('💠 查看最新卡片矩阵', 'cmd:list'),
@@ -7269,7 +7719,7 @@ class RemoteGatewayService {
         'Telegram download error ($safeCode): ${_redactSensitiveText(e.toString())}',
       );
       return _TelegramReply(
-        '❌ <b>SimPilot · ${isSpeedtest ? "Speedtest 测试卡" : "eSIM"}下载失败：${_escapeHtml(safeCode)}</b>',
+        '🚨 <b>SimPilot · ${isSpeedtest ? "Speedtest 测试卡" : "eSIM"}下载失败：${_escapeHtml(safeCode)}</b>',
         keyboard: const [
           [
             _TelegramButton('💠 返回卡片矩阵', 'cmd:list', style: 'primary'),
@@ -7289,7 +7739,7 @@ class RemoteGatewayService {
     // Bento Card 1: Core Gateway, Chip & Host Device Health
     final coreLines = <String>[];
     coreLines.add(
-      '${value['gateway'] == 'running' ? '🟢' : '⚪'} <b>网关服务：</b>${value['gateway'] == 'running' ? '<b>运行中</b>' : '<i>已停止</i>'}',
+      '📡 <b>网关引擎：</b><code>${value['gateway'] == 'running' ? '🟢 运行中' : '⚪ 已停止'}</code>',
     );
     if (value['selectedReader'] != null) {
       final chip = value['selectedChip'];
@@ -7307,30 +7757,34 @@ class RemoteGatewayService {
       final targetName = '${session['target'] ?? ''}';
       final targetFlag = _flagForProfile(targetName, '');
       final rem = session['remainingSeconds'];
-      final modeStr = rem is int && rem > 0 ? '剩余 ${rem}s 自动回主卡' : '长驻生效中';
+      final modeStr = rem is int && rem > 0 ? '余 ${rem}s 自动回主卡' : '长驻生效中';
       final stateBadge = session['state'] == 'waiting_for_service'
-          ? '🟡 <code>搜网握手中 · $modeStr</code>'
-          : '🟢 <code>已就绪 · $modeStr</code>';
-      coreLines.add('🎯 <b>当前会话：</b>$targetFlag <b>${_escapeHtml(targetName)}</b>  $stateBadge');
+          ? '<code>🟡 搜网握手中 · $modeStr</code>'
+          : '<code>🟢 已就绪 · $modeStr</code>';
+      coreLines.add('⚡ <b>当前会话：</b>$targetFlag <b>${_escapeHtml(targetName)}</b>  $stateBadge');
     }
     if (card is Map) {
       final freeBytes = card['freeNonVolatileMemoryBytes'];
       if (freeBytes is int) {
         final kb = (freeBytes / 1024.0).toStringAsFixed(1);
         final bar = _formatNvramUnicodeBar(freeBytes);
-        coreLines.add('💾 <b>芯片闪存：</b><code>$bar</code> <b>$kb KB</b>');
+        final memIcon = freeBytes < 90 * 1024 ? '⚠️' : '💾';
+        coreLines.add('$memIcon <b>芯片闪存：</b><code>$bar</code> <b>$kb KB</b>');
       }
     }
     if (device is Map && device['batteryPercent'] != null) {
-      final pct = device['batteryPercent'];
+      final pctRaw = device['batteryPercent'];
+      final pctInt = pctRaw is num ? pctRaw.toInt() : (int.tryParse('$pctRaw') ?? 0);
+      final batBar = _formatPercentUnicodeBar(pctInt);
       final charging = device['charging'] == true;
       final source = _escapeHtml('${device['powerSource'] ?? (charging ? '充电中' : '电池')}');
       final temp = device['temperatureCelsius'];
       final net = device['networkType'];
       final tempStr = temp is num ? ' · <code>${temp.toStringAsFixed(1)}°C</code>' : '';
       final netStr = net is String && net.isNotEmpty ? ' · <code>${_escapeHtml(net)}</code>' : '';
+      final batIcon = charging ? '🔌' : (pctInt <= 20 ? '🪫' : '🔋');
       coreLines.add(
-        '🔋 <b>宿主状态：</b><code>$pct%</code> <i>(${charging ? "⚡ $source" : "电池供电"})</i>$tempStr$netStr',
+        '$batIcon <b>宿主电量：</b><code>$batBar</code> <b>$pctInt%</b> <i>(${charging ? "充电 · $source" : "电池供电"})</i>$tempStr$netStr',
       );
     }
     blocks.add('<blockquote>${coreLines.join('\n')}</blockquote>');
@@ -7338,36 +7792,42 @@ class RemoteGatewayService {
     // Bento Card 2: SIM Baseband & Radio Signal Meter
     if (network is Map) {
       final reg = '${network['registration'] ?? ''}';
+      final lowerReg = reg.toLowerCase();
+      final regHuman = lowerReg.contains('inservice')
+          ? '已注册在网'
+          : (lowerReg.contains('emergency')
+              ? '仅限紧急呼叫'
+              : (lowerReg.contains('poweroff') ? '射频已关闭' : reg));
       final roamBadge = network['roaming'] == true ? ' · 漫游中' : '';
-      final regOrb = reg.toLowerCase().contains('inservice') ? '🟢' : '🟡';
+      final regOrb = lowerReg.contains('inservice') ? '🟢' : '🟡';
       final netLines = <String>[
-        '📡 <b>SIM ${_escapeHtml('${network['slot']}')} 基带驻网</b>  $regOrb <code>${_escapeHtml(reg)}$roamBadge</code>',
+        '📡 <b>SIM ${_escapeHtml('${network['slot']}')} 基带驻网</b>  <code>$regOrb ${_escapeHtml(regHuman)}$roamBadge</code>',
         if (network['carrier'] != null)
-          '🏢 <b>驻留网络：</b><b>${_escapeHtml('${network['carrier']}')}</b>',
+          '📶 <b>驻留网络：</b><b>${_escapeHtml('${network['carrier']}')}</b>',
         if (network['signalDbm'] is int)
-          '📶 <b>信号强度：</b>${_formatSignalBadge(network['signalDbm'] as int)}'
+          '📊 <b>信号强度：</b>${_formatSignalBadge(network['signalDbm'] as int)}'
         else if (network['signalDbm'] != null)
-          '📶 <b>信号强度：</b><code>${network['signalDbm']} dBm</code>',
+          '📊 <b>信号强度：</b><code>${network['signalDbm']} dBm</code>',
       ];
       blocks.add('<blockquote>${netLines.join('\n')}</blockquote>');
     } else {
-      blocks.add('<blockquote>📡 <b>基带网络：</b>🟡 <i>暂无活动订阅或正在搜网</i></blockquote>');
+      blocks.add('<blockquote>📡 <b>基带网络：</b><code>🟡 暂无活动订阅或正在搜网</code></blockquote>');
     }
 
     // Bento Card 3: 3D Environment Linkage Matrix
-    final linkageLines = <String>['🔗 <b>3D 环境协同链路</b>'];
+    final linkageLines = <String>['🛰️ <b>三维环境协同链路</b>'];
     if (value['proxy'] is Map) {
       final proxy = value['proxy'] as Map;
       if (proxy['enabled'] == true) {
         final node = proxy['currentNode'] ?? proxy['lastLinkedNode'];
         final nodeStr = node != null && node.toString().isNotEmpty
-            ? '<b>${_escapeHtml('$node')}</b>'
+            ? '${_flagForProxyNode('$node')} <b>${_escapeHtml('$node')}</b>'
             : '<code>已就绪</code>';
         linkageLines.add(
           '🌐 <b>代理联动：</b>🟢 $nodeStr  <code>${_escapeHtml('${proxy['targetGroup'] ?? ''}')}</code>',
         );
       } else {
-        linkageLines.add('🌐 <b>代理联动：</b>⚪ <i>未启用</i>');
+        linkageLines.add('🌐 <b>代理联动：</b><code>⚪ 未启用</code>');
       }
     }
     if (value['location'] is Map) {
@@ -7386,7 +7846,7 @@ class RemoteGatewayService {
           '📍 <b>虚拟定位：</b>🟢 正在注入 ${where.isEmpty ? '' : where}$coords'.trimRight(),
         );
       } else {
-        linkageLines.add('📍 <b>虚拟定位：</b>⚪ <i>未注入</i>');
+        linkageLines.add('📍 <b>虚拟定位：</b><code>⚪ 未注入</code>');
       }
     }
     if (value['dataGuard'] is Map) {
@@ -7394,10 +7854,10 @@ class RemoteGatewayService {
       if (guard['enabled'] == true) {
         final enforced = guard['enforced'] == true;
         linkageLines.add(
-          '🛡️ <b>流量卫士：</b>${enforced ? '🟢 <b>移动数据已锁定关闭</b>' : '🟡 <code>待切卡自动触发</code>'}',
+          '🛡️ <b>流量卫士：</b>${enforced ? '<code>🟢 移动数据已锁定关闭</code>' : '<code>🟡 待切卡自动触发</code>'}',
         );
       } else {
-        linkageLines.add('🛡️ <b>流量卫士：</b>⚪ <i>未启用</i>');
+        linkageLines.add('🛡️ <b>流量卫士：</b><code>⚪ 未启用</code>');
       }
     }
     if (linkageLines.length > 1) {
@@ -7411,9 +7871,9 @@ class RemoteGatewayService {
         (registeredChats is int && registeredChats > 0)) {
       final metaLines = <String>[
         if (eid is String && eid.isNotEmpty)
-          '🆔 <b>EID：</b><code>${_escapeHtml(eid)}</code>',
+          '🆔 <b>EID</b>  <code>${_escapeHtml(eid)}</code>',
         if (registeredChats is int && registeredChats > 0)
-          '📣 <b>公告订阅：</b><code>$registeredChats</code> 个已登记会话',
+          '📢 <b>公告订阅：</b><code>$registeredChats 个已登记会话</code>',
       ];
       blocks.add('<blockquote expandable>${metaLines.join('\n')}</blockquote>');
     }
@@ -7494,10 +7954,10 @@ class RemoteGatewayService {
         ? candidateUrl
         : (UpdateService.isTrustedUpdateUrl(update.url) ? update.url : '');
     final shaLine = (update.sha256 != null && update.sha256!.isNotEmpty)
-        ? 'SHA-256：${update.sha256}\n'
+        ? '🔐 SHA-256：${update.sha256}\n'
         : '';
-    final urlLine = safeUrl.isEmpty ? '' : '下载地址：$safeUrl';
-    return '🆕 SimPilot 有新版本：${update.version} (build ${update.build})\n'
+    final urlLine = safeUrl.isEmpty ? '' : '📥 下载地址：$safeUrl';
+    return '🚀 SimPilot 有新版本：${update.version} (build ${update.build})\n'
         '${changelog.isEmpty ? '' : '$changelog\n'}'
         '$shaLine'
         '$urlLine'.trimRight();
@@ -7547,8 +8007,8 @@ class RemoteGatewayService {
       final update = await UpdateNotifier.check(manual: true);
       if (update == null) {
         return const _TelegramReply(
-          'ℹ️ 更新源里没有更新的发布，暂时无法生成升级公告。\n'
-          '也可以直接发送：<code>/announce &lt;公告内容&gt;</code>',
+          '💡 更新源里暂无更高版本，暂时无法自动生成升级公告。\n'
+          '也可直接发送：<code>/announce &lt;公告内容&gt;</code>',
         );
       }
       notice = _formatReleaseNotice(update);
@@ -7558,7 +8018,9 @@ class RemoteGatewayService {
     final owner = _configuration?.telegramChatId;
     final delivered = await _broadcastTelegramText(notice, excludeChatId: owner);
     return _TelegramReply(
-      '${_escapeHtml(notice)}\n\n📣 已同时推送给另外 <code>$delivered</code> 个已登记会话。',
+      '📢 <b>SimPilot · 广播公告已投递</b>\n'
+      '<blockquote>${_escapeHtml(notice)}</blockquote>\n'
+      '✅ 已同步推送给另外 <code>$delivered</code> 个已登记会话。',
     );
   }
 
@@ -7603,7 +8065,7 @@ class RemoteGatewayService {
       _onNetworkStatus(_networkStatus!);
     }
     if (reply == null) {
-      return {'text': '✅ 已执行', 'keyboard': const <Object?>[]};
+      return {'text': '● 已执行', 'keyboard': const <Object?>[]};
     }
     return reply.toPayload(localChatId);
   }
@@ -7654,9 +8116,13 @@ class RemoteGatewayService {
       try {
         final decoded = jsonDecode(body);
         if (decoded is Map && decoded['pendingCommands'] is List) {
-          final cmds = decoded['pendingCommands'] as List;
-          for (final item
-              in cmds.whereType<Map>().take(_maxPendingWebhookCommandsPerBatch)) {
+          final cmds = (decoded['pendingCommands'] as List)
+              .whereType<Map>()
+              .toList(growable: false);
+          if (cmds.isNotEmpty) {
+            _activateWebhookCommandBoost();
+          }
+          for (final item in cmds.take(_maxPendingWebhookCommandsPerBatch)) {
             final cmdId = item['id']?.toString();
             final rawText = item['text'];
             final rawCbData = item['callbackData'];
@@ -7682,6 +8148,21 @@ class RemoteGatewayService {
         }
       } catch (_) {}
     }
+  }
+
+  void _activateWebhookCommandBoost() {
+    if (!_running) return;
+    _webhookBoostUntil = DateTime.now().add(const Duration(minutes: 2));
+    _webhookBoostTimer ??= Timer.periodic(const Duration(seconds: 10), (timer) {
+      final until = _webhookBoostUntil;
+      if (!_running || until == null || !DateTime.now().isBefore(until)) {
+        timer.cancel();
+        _webhookBoostTimer = null;
+        _webhookBoostUntil = null;
+        return;
+      }
+      unawaited(_sendWebhookHeartbeat().catchError((Object _) {}));
+    });
   }
 
   Future<void> _sendWebhookHeartbeat() async {
@@ -8113,131 +8594,143 @@ class RemoteGatewayService {
 
 
   static const String _dashboardHtml = r'''<!doctype html>
-<html lang="zh-CN" data-theme="bento" data-mode="dark">
+<html lang="zh-CN" data-theme="titanium" data-mode="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0B1120">
-<title>SimPilot Web Console</title>
+<meta name="theme-color" content="#07090E">
+<title>SimPilot · Titanium Cockpit Console</title>
 <style>
-:root{color-scheme:dark;--bg:#0B1120;--panel:#141D30;--panel2:#1A2640;--active:#172554;--fg:#F8FAFC;--muted:#94A3B8;--border:#25334D;--accent:#3B82F6;--ok:#10B981;--warn:#F59E0B;--err:#EF4444;--keycap:#0F172A;--keycap-b:#334155;--radius:20px;--radius-sm:12px}
-html[data-mode="light"]{color-scheme:light;--bg:#F4F6FA;--panel:#FFFFFF;--panel2:#F8FAFC;--active:#EFF6FF;--fg:#0F172A;--muted:#475569;--border:#E2E8F0;--accent:#2563EB;--ok:#16A34A;--warn:#B45309;--err:#DC2626;--keycap:#F8FAFC;--keycap-b:#CBD5E1}
-html[data-theme="tactical"][data-mode="dark"]{--bg:#030712;--panel:#0B1220;--panel2:#111C2E;--active:#091E1A;--fg:#F1F5F9;--muted:#94A3B8;--border:#1E293B;--accent:#10B981;--ok:#10B981;--warn:#F59E0B;--err:#EF4444;--keycap:#050B14;--keycap-b:#1E3A34;--radius:12px;--radius-sm:8px}
-html[data-theme="tactical"][data-mode="light"]{--bg:#F1F5F4;--panel:#FFFFFF;--panel2:#F0FDF4;--active:#ECFDF5;--fg:#0F172A;--muted:#334155;--border:#CBD5E1;--accent:#059669;--ok:#059669;--warn:#B45309;--err:#DC2626;--keycap:#F0FDF4;--keycap-b:#86EFAC;--radius:12px;--radius-sm:8px}
-html[data-theme="aurora"][data-mode="dark"]{--bg:#060814;--panel:rgba(15,23,42,.74);--panel2:rgba(30,41,59,.78);--active:rgba(30,41,59,.88);--fg:#F8FAFC;--muted:#CBD5E1;--border:rgba(255,255,255,.16);--accent:#38BDF8;--ok:#34D399;--warn:#F59E0B;--err:#F87171;--keycap:rgba(8,15,32,.88);--keycap-b:rgba(56,189,248,.38);--radius:24px;--radius-sm:14px}
-html[data-theme="aurora"][data-mode="light"]{--bg:#EEF2FF;--panel:rgba(255,255,255,.88);--panel2:rgba(248,250,252,.92);--active:rgba(240,249,255,.95);--fg:#0F172A;--muted:#334155;--border:rgba(15,23,42,.12);--accent:#0284C7;--ok:#059669;--warn:#B45309;--err:#DC2626;--keycap:#FFFFFF;--keycap-b:#BAE6FD;--radius:24px;--radius-sm:14px}
-html[data-theme="nomad"][data-mode="dark"]{--bg:#0B101B;--panel:#151E30;--panel2:#1C263B;--active:#23304A;--fg:#FAF8F5;--muted:#A8B3C7;--border:#28354E;--accent:#F59E0B;--ok:#38BDF8;--warn:#FBBF24;--err:#EF4444;--keycap:#0F1624;--keycap-b:#4A3B22;--radius:18px;--radius-sm:10px}
-html[data-theme="nomad"][data-mode="light"]{--bg:#F6F3EC;--panel:#FFFFFF;--panel2:#FAF7F0;--active:#FEF3C7;--fg:#1C1917;--muted:#57534E;--border:#E7E0D3;--accent:#B45309;--ok:#0284C7;--warn:#B45309;--err:#DC2626;--keycap:#FFFBEB;--keycap-b:#FCD34D;--radius:18px;--radius-sm:10px}
+:root{color-scheme:dark;--bg:#07090E;--cockpit:#0D111A;--panel:#131824;--panel2:#0F141F;--elevated:#1B2233;--active:#161F38;--hero-start:#192238;--hero-end:#151E33;--fg:#F1F5F9;--muted:#94A3B8;--tertiary:#7E8CA3;--border:#232C3F;--border-sub:#19202F;--accent:#818CF8;--accent-solid:#6366F1;--teal:#2DD4BF;--ok:#34D399;--warn:#FBBF24;--err:#F87171;--keycap:#0C1019;--keycap-b:#2A354B;--radius:18px;--radius-md:14px;--radius-sm:10px}
+html[data-mode="light"]{color-scheme:light;--bg:#F3F4F8;--cockpit:#E7EAF2;--panel:#FFFFFF;--panel2:#F7F8FC;--elevated:#EFF2F8;--active:#EEF2FF;--hero-start:#F3F6FF;--hero-end:#EAF0FC;--fg:#0F172A;--muted:#475569;--tertiary:#5B6B82;--border:#DFE3EC;--border-sub:#ECEFF5;--accent:#4F46E5;--accent-solid:#4F46E5;--teal:#0F766E;--ok:#059669;--warn:#B45309;--err:#DC2626;--keycap:#FFFFFF;--keycap-b:#CBD5E1}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
-html[data-theme="tactical"] body{background-image:radial-gradient(rgba(16,185,129,.14) 1px,transparent 1px);background-size:22px 22px}
-html[data-theme="aurora"][data-mode="dark"] body{background:radial-gradient(circle at 12% 10%,rgba(56,189,248,.22),transparent 42%),radial-gradient(circle at 86% 14%,rgba(168,85,247,.2),transparent 40%),#060814}
-main{max-width:1120px;margin:0 auto;padding:20px 16px 64px}
-header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px}
-.logo{display:inline-flex;align-items:center;gap:8px;font-size:1.15rem;font-weight:700;letter-spacing:-.01em}
-.logo svg{color:var(--accent)}
-.logo i{color:var(--accent);font-style:normal}
-.pill{font-size:.73rem;font-weight:600;padding:5px 11px;border-radius:999px;border:1px solid var(--border);background:var(--panel);color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
-.pill.ok{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 38%,transparent);background:color-mix(in srgb,var(--ok) 12%,transparent)}
-.pill.bad{color:var(--err);border-color:color-mix(in srgb,var(--err) 38%,transparent);background:color-mix(in srgb,var(--err) 12%,transparent)}
-.pill.warn{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 38%,transparent);background:color-mix(in srgb,var(--warn) 12%,transparent)}
-.theme-bar{display:inline-flex;align-items:center;gap:4px;padding:3px;border-radius:999px;border:1px solid var(--border);background:var(--panel)}
-.theme-chip{min-height:34px;padding:4px 10px;border-radius:999px;border:0;background:transparent;color:var(--muted);font-size:.74rem;font-weight:700;cursor:pointer}
-.theme-chip.active{background:var(--accent);color:#fff}
-.alert-bar{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:var(--radius-sm);border:1px solid color-mix(in srgb,var(--err) 45%,transparent);background:color-mix(in srgb,var(--err) 11%,var(--panel));color:var(--fg);margin-bottom:14px;font-size:.88rem}
-.alert-bar.ok{border-color:color-mix(in srgb,var(--ok) 45%,transparent);background:color-mix(in srgb,var(--ok) 11%,var(--panel))}
-.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(305px,1fr))}
-.card{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:16px;backdrop-filter:blur(16px)}
-.card h2{margin:0 0 12px;font-size:.76rem;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
-.kv{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px dashed var(--border);font-size:.9rem;font-variant-numeric:tabular-nums}
+body{margin:0;background:var(--bg);color:var(--fg);font:14.5px/1.55 "Inter","Outfit",system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:1160px;margin:0 auto;padding:max(18px,env(safe-area-inset-top)) 16px max(64px,env(safe-area-inset-bottom))}
+header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px;margin-bottom:16px;background:var(--panel);border:1px solid var(--border);border-radius:var(--radius)}
+.logo{display:inline-flex;align-items:center;gap:10px;font-size:1.08rem;font-weight:800;letter-spacing:-.02em}
+.logo-plate{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:9px;background:linear-gradient(135deg,#1B2233,#0A0E1A);border:1px solid rgba(129,140,248,.45);color:#818CF8;flex:0 0 auto}
+html[data-mode="light"] .logo-plate{background:linear-gradient(135deg,#EEF2FF,#E0E7FF);border-color:rgba(79,70,229,.35);color:#4F46E5}
+.logo-sub{display:block;font-family:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.63rem;font-weight:800;letter-spacing:.1em;color:var(--accent)}
+.pill{font-size:.72rem;font-weight:700;padding:4px 10px;border-radius:6px;border:1px solid var(--border);background:var(--elevated);color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.pill.ok{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 36%,transparent);background:color-mix(in srgb,var(--ok) 14%,transparent)}
+.pill.bad{color:var(--err);border-color:color-mix(in srgb,var(--err) 36%,transparent);background:color-mix(in srgb,var(--err) 14%,transparent)}
+.pill.warn{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 36%,transparent);background:color-mix(in srgb,var(--warn) 14%,transparent)}
+.seg-bar{display:inline-flex;align-items:center;gap:3px;padding:3px;border-radius:12px;border:1px solid var(--border);background:var(--cockpit)}
+.seg-btn{min-height:34px;padding:4px 10px;border-radius:9px;border:1px solid transparent;background:transparent;color:var(--muted);font-size:.74rem;font-weight:700;cursor:pointer}
+.seg-btn.active{background:var(--panel);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 36%,transparent)}
+.alert-bar{position:sticky;top:10px;z-index:40;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:var(--radius-md);border:1px solid color-mix(in srgb,var(--err) 42%,transparent);background:color-mix(in srgb,var(--err) 14%,var(--panel));color:var(--fg);margin-bottom:14px;font-size:.86rem;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.26)}
+.alert-bar.ok{border-color:color-mix(in srgb,var(--ok) 42%,transparent);background:color-mix(in srgb,var(--ok) 14%,var(--panel))}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr))}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:16px}
+.card h2{margin:0 0 12px;font-size:.72rem;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);display:flex;align-items:center;justify-content:space-between}
+.subpod{margin-top:12px;padding:12px;border-radius:var(--radius-md);background:var(--cockpit);border:1px solid var(--border)}
+.kv{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:7px 0;border-bottom:1px solid var(--border-sub);font-size:.88rem;font-variant-numeric:tabular-nums}
 .kv:last-child{border-bottom:0}
-.kv span:first-child{color:var(--muted)}
-.kv b{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
-.mono{font-family:"IBMPlexMono",ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8rem;font-variant-numeric:tabular-nums}
-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;font:inherit;font-size:.84rem;font-weight:600;min-height:44px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--panel2);color:var(--fg);padding:8px 13px;cursor:pointer;transition:border-color .15s,background .15s}
+.kv span:first-child{color:var(--muted);flex-shrink:0}
+.kv b{font-weight:600;text-align:right;font-variant-numeric:tabular-nums;min-width:0;overflow-wrap:anywhere}
+.mono{font-family:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8rem;font-variant-numeric:tabular-nums}
+button{display:inline-flex;align-items:center;justify-content:center;gap:6px;font:inherit;font-size:.83rem;font-weight:700;min-height:44px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--elevated);color:var(--fg);padding:8px 13px;cursor:pointer;transition:border-color .15s,background .15s}
 button:hover:not(:disabled){border-color:var(--accent)}
-button.primary{background:color-mix(in srgb,var(--accent) 16%,var(--panel2));border-color:color-mix(in srgb,var(--accent) 52%,transparent);color:var(--fg)}
-button.danger{background:color-mix(in srgb,var(--err) 14%,var(--panel2));border-color:color-mix(in srgb,var(--err) 45%,transparent);color:var(--err)}
+button.primary{background:var(--accent-solid);border-color:var(--accent-solid);color:#fff}
+button.tonal{background:color-mix(in srgb,var(--accent) 14%,var(--elevated));border-color:color-mix(in srgb,var(--accent) 36%,transparent);color:var(--accent)}
+button.danger{background:color-mix(in srgb,var(--err) 13%,var(--elevated));border-color:color-mix(in srgb,var(--err) 38%,transparent);color:var(--err)}
 button:disabled{opacity:.45;cursor:not-allowed}
-input,select{font:inherit;font-size:.9rem;width:100%;min-height:44px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--panel2);color:var(--fg);padding:9px 11px;font-variant-numeric:tabular-nums}
-label{display:block;font-size:.76rem;font-weight:600;color:var(--muted);margin:10px 0 6px}
+input,select{font:inherit;font-size:.88rem;width:100%;min-height:44px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--cockpit);color:var(--fg);padding:9px 11px;font-variant-numeric:tabular-nums}
+input:focus,select:focus{outline:none;border-color:var(--accent-solid)}
+label{display:block;font-size:.73rem;font-weight:700;color:var(--muted);margin:10px 0 5px}
+.form-split{display:grid;gap:10px}
+.form-split.r64-36{grid-template-columns:64fr 36fr}
+.form-split.r50-50{grid-template-columns:1fr 1fr}
+.form-split.r72-28{grid-template-columns:72fr 28fr}
+@media (max-width:460px){.form-split.r64-36,.form-split.r72-28{grid-template-columns:1fr}}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .signal{display:inline-flex;align-items:flex-end;gap:2px;height:13px}
 .signal i{width:3px;border-radius:1px;background:var(--border)}
 .signal i.on{background:var(--ok)}
-.big{font-size:1.4rem;font-weight:700;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
-.profile{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel2);margin-bottom:10px;position:relative}
+.nvram-bar{display:inline-flex;align-items:center;gap:2px;vertical-align:middle;margin-right:6px}
+.nvram-bar i{width:4.5px;height:9px;border-radius:2px;background:var(--border)}
+.nvram-bar i.on{background:var(--muted)}
+.nvram-bar.warn i.on{background:var(--warn)}
+.nvram-bar.bad i.on{background:var(--err)}
+.big{font-size:1.32rem;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.profile{display:flex;align-items:center;gap:12px;padding:13px 14px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--cockpit);margin-bottom:10px;position:relative}
 .profile:last-child{margin-bottom:0}
-.profile.active{background:var(--active);border-color:var(--accent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 28%,transparent)}
-.iso-badge{display:inline-flex;align-items:center;justify-content:center;min-width:38px;height:26px;padding:0 7px;border-radius:6px;border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent);font-family:"IBMPlexMono",ui-monospace,monospace;font-size:.75rem;font-weight:800;letter-spacing:.05em}
+.profile.active{background:linear-gradient(135deg,var(--hero-start),var(--panel) 54%,var(--hero-end));border-color:var(--accent-solid);border-width:1.4px}
+.iso-badge{display:inline-flex;align-items:center;justify-content:center;min-width:36px;height:22px;padding:0 6px;border-radius:6px;border:1px solid var(--border);background:var(--elevated);color:var(--muted);font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.7rem;font-weight:800;letter-spacing:.05em}
 .profile .meta{flex:1;min-width:0}
-.profile .meta div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
-.profile .meta small{color:var(--muted);font-size:.75rem}
+.profile .meta div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700}
+.profile .meta small{color:var(--muted);font-size:.74rem}
 .profile .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
-.msg{padding:12px;border-radius:var(--radius-sm);background:var(--panel2);border:1px solid var(--border);margin-bottom:10px}
-.msg .top{display:flex;justify-content:space-between;gap:8px;font-size:.75rem;color:var(--muted);margin-bottom:6px;font-variant-numeric:tabular-nums}
-.msg .body{font-size:.88rem;overflow-wrap:anywhere;white-space:pre-wrap}
-.otp-cabin{margin-top:8px;padding:10px;border-radius:10px;background:var(--panel);border:1px solid var(--border)}
+@media (max-width:560px){.profile{flex-wrap:wrap}.profile .acts{width:100%;justify-content:flex-start;margin-top:4px}}
+.msg{padding:13px;border-radius:var(--radius-md);background:var(--cockpit);border:1px solid var(--border);margin-bottom:10px}
+.msg .top{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:.74rem;color:var(--muted);margin-bottom:6px;font-variant-numeric:tabular-nums}
+.msg .body{font-size:.87rem;overflow-wrap:anywhere;white-space:pre-wrap}
+.otp-cabin{margin-top:9px;padding:10px 12px;border-radius:var(--radius-sm);background:var(--panel);border:1px solid var(--border)}
 .otp-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.keycaps{display:inline-flex;align-items:center;gap:4px}
-.keycap{display:inline-flex;align-items:center;justify-content:center;width:30px;height:36px;border-radius:7px;background:var(--keycap);border:1px solid var(--keycap-b);box-shadow:0 2px 0 rgba(0,0,0,.22);font-family:"IBMPlexMono",ui-monospace,monospace;font-weight:800;font-size:.98rem;color:var(--accent);font-variant-numeric:tabular-nums}
-.decay{margin-top:7px;height:4px;border-radius:99px;background:var(--border);overflow:hidden}
+.keycaps{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap}
+.keycap-prefix{display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 8px;border-radius:8px;background:var(--active);border:1px solid var(--accent-solid);font-family:"IBM Plex Mono",ui-monospace,monospace;font-weight:800;font-size:.88rem;color:var(--accent)}
+.keycap{display:inline-flex;align-items:center;justify-content:center;width:30px;height:36px;border-radius:8px;background:var(--keycap);border:1px solid var(--keycap-b);box-shadow:0 2px 0 rgba(0,0,0,.22);font-family:"IBM Plex Mono",ui-monospace,monospace;font-weight:800;font-size:.96rem;color:var(--accent);font-variant-numeric:tabular-nums}
+.decay-meta{display:flex;justify-content:space-between;font-size:.7rem;color:var(--muted);margin-top:7px;font-variant-numeric:tabular-nums}
+.decay{margin-top:4px;height:4px;border-radius:99px;background:var(--border);overflow:hidden}
 .decay>i{display:block;height:100%;background:var(--ok)}
 .ico{width:15px;height:15px;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
 .hide{display:none!important}
-.muted{color:var(--muted);font-size:.82rem}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.card{backdrop-filter:none!important}}
+.muted{color:var(--muted);font-size:.81rem}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <main>
 <header>
   <div class="logo">
-    <svg class="ico" style="width:22px;height:22px" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><rect x="9" y="8" width="6" height="8" rx="1.5"/><path d="M3 10h6M3 14h6M15 10h6M15 14h6"/></svg>
-    <span>SimPilot</span>
+    <span class="logo-plate" aria-hidden="true">
+      <svg class="ico" style="width:19px;height:19px" viewBox="0 0 24 24"><path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M16 9l-6 3 2.5 1 1 2.5L16 9z" fill="currentColor"/></svg>
+    </span>
+    <div>
+      <span>SimPilot</span>
+      <span class="logo-sub">TITANIUM COCKPIT</span>
+    </div>
   </div>
   <span id="gwPill" class="pill">连接中…</span>
   <span id="guardPill" class="pill hide">流量卫士</span>
   <span id="proxyPill" class="pill hide">代理</span>
   <span id="locPill" class="pill hide">定位</span>
   <span style="flex:1"></span>
-  <div class="theme-bar" role="group" aria-label="主题切换">
-    <button type="button" class="theme-chip" data-set-theme="tactical">01 战术</button>
-    <button type="button" class="theme-chip active" data-set-theme="bento">02 精工</button>
-    <button type="button" class="theme-chip" data-set-theme="aurora">03 极光</button>
-    <button type="button" class="theme-chip" data-set-theme="nomad">04 黑金</button>
-    <button type="button" class="theme-chip" id="modeBtn" aria-label="切换明暗外观">明/暗</button>
+  <div class="seg-bar" role="group" aria-label="钛金座舱明暗双模切换">
+    <button type="button" class="seg-btn" data-set-mode="auto">跟随系统</button>
+    <button type="button" class="seg-btn" data-set-mode="light">陶瓷白钛</button>
+    <button type="button" class="seg-btn active" data-set-mode="dark">黑曜暗钛</button>
   </div>
   <button id="refresh"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>刷新</button>
 </header>
 
 <div id="alertBar" class="alert-bar hide" role="alert"></div>
 
-<div id="login" class="card">
-  <h2>API Token</h2>
+<div id="login" class="card" style="max-width:480px;margin:28px auto">
+  <h2>网关鉴权 · BEARER TOKEN</h2>
   <label for="token">网关访问令牌</label>
-  <input id="token" type="password" placeholder="Bearer token" autocomplete="current-password">
-  <div class="row"><button class="primary" id="loginBtn">进入控制台</button></div>
-  <p class="muted" style="margin:10px 0 0">令牌仅保存在当前标签页的 sessionStorage 中。</p>
+  <input id="token" type="password" placeholder="粘贴 43 位 Bearer Token" autocomplete="current-password">
+  <div class="row"><button class="primary" id="loginBtn" style="width:100%">进入钛金座舱控制台</button></div>
+  <p class="muted" style="margin:10px 0 0">令牌仅驻留于当前浏览器标签页 sessionStorage，关闭标签页自动销毁。</p>
 </div>
 
 <div id="app" class="hide">
   <div class="grid">
-    <div class="card"><h2>当前会话</h2><div id="sessionBox"></div></div>
-    <div class="card"><h2>基带与设备</h2><div id="deviceBox"></div></div>
+    <div class="card"><h2>当前接码会话</h2><div id="sessionBox"></div></div>
+    <div class="card"><h2>基带与芯片遥测</h2><div id="deviceBox"></div></div>
     <div class="card"><h2>流量卫士</h2><div id="guardBox"></div></div>
-    <div class="card"><h2>代理联动</h2><div id="proxyBox"></div></div>
-    <div class="card"><h2>虚拟定位</h2><div id="locationBox"></div></div>
+    <div class="card"><h2>代理联动 (FlClash / Mihomo)</h2><div id="proxyBox"></div></div>
+    <div class="card"><h2>虚拟定位协同</h2><div id="locationBox"></div></div>
   </div>
 
   <div class="card" style="margin-top:14px">
-    <h2>Profile 矩阵</h2>
+    <h2>eSIM Profile 矩阵</h2>
     <div id="profilesBox"></div>
   </div>
 
   <div class="grid" style="margin-top:14px">
-    <div class="card"><h2>短信与验证码</h2><div id="smsBox"></div></div>
-    <div class="card"><h2>高级操作</h2><div id="advancedBox"></div></div>
+    <div class="card"><h2>短信与立体键帽验证码舱</h2><div id="smsBox"></div></div>
+    <div class="card"><h2>卡片运维 · 二步安全删卡与下卡</h2><div id="advancedBox"></div></div>
   </div>
 </div>
 </main>
@@ -8247,17 +8740,19 @@ const KEYWORDS=[[/(?:^|[^a-z])(us|usa|america)(?:[^a-z]|$)|美国|美卡|saily|t
 const PREFIX={'204':'NL','208':'FR','214':'ES','222':'IT','228':'CH','232':'AT','234':'GB','235':'GB','238':'DK','240':'SE','242':'NO','244':'FI','248':'EE','250':'RU','255':'UA','262':'DE','268':'PT','272':'IE','274':'IS','276':'AL','278':'MT','280':'CY','282':'GE','286':'TR','302':'CA','310':'US','311':'US','312':'US','313':'US','314':'US','315':'US','316':'US','334':'MX','404':'IN','405':'IN','406':'IN','410':'PK','413':'LK','414':'MM','415':'LB','416':'JO','417':'SY','418':'IQ','419':'KW','420':'SA','421':'YE','422':'OM','424':'AE','425':'IL','426':'BH','427':'QA','428':'MN','429':'NP','430':'AE','431':'AE','432':'IR','440':'JP','441':'JP','450':'KR','452':'VN','454':'HK','455':'MO','456':'KH','457':'LA','460':'CN','461':'CN','466':'TW','470':'BD','502':'MY','505':'AU','510':'ID','515':'PH','520':'TH','525':'SG','530':'NZ'};
 const S={token:sessionStorage.getItem('roampilot_token')||sessionStorage.getItem('nexus_token')||'',data:null,timer:null,busy:false,proxyCfg:null,activeReaderKey:null,selectedProfileId:'',pendingDeleteToken:'',pendingDeleteProfileId:'',pendingDeleteTargetLabel:'',deleteReqSeq:0};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function applyV3Theme(theme,mode){
-  const t=['tactical','bento','aurora','nomad'].includes(theme)?theme:'bento';
-  const m=mode==='light'?'light':'dark';
-  document.documentElement.dataset.theme=t;
-  document.documentElement.dataset.mode=m;
-  document.querySelectorAll('[data-set-theme]').forEach(b=>b.classList.toggle('active',b.dataset.setTheme===t));
-  try{localStorage.setItem('roampilot_v3_theme',t);localStorage.setItem('roampilot_v3_mode',m)}catch(_){}
+const mql=window.matchMedia?window.matchMedia('(prefers-color-scheme: light)'):null;
+function applyTitaniumMode(pref){
+  const p=['auto','light','dark'].includes(pref)?pref:'auto';
+  const resolved=p==='auto'?(mql&&mql.matches?'light':'dark'):p;
+  document.documentElement.dataset.mode=resolved;
+  const meta=document.querySelector('meta[name="theme-color"]');
+  if(meta)meta.setAttribute('content',resolved==='light'?'#F3F4F8':'#07090E');
+  document.querySelectorAll('[data-set-mode]').forEach(b=>b.classList.toggle('active',b.dataset.setMode===p));
+  try{localStorage.setItem('roampilot_titanium_mode',p)}catch(_){}
 }
-(()=>{try{applyV3Theme(localStorage.getItem('roampilot_v3_theme')||'bento',localStorage.getItem('roampilot_v3_mode')||'dark')}catch(_){}})();
-document.querySelectorAll('[data-set-theme]').forEach(b=>b.addEventListener('click',()=>applyV3Theme(b.dataset.setTheme,document.documentElement.dataset.mode)));
-$('#modeBtn').onclick=()=>applyV3Theme(document.documentElement.dataset.theme,document.documentElement.dataset.mode==='dark'?'light':'dark');
+(()=>{try{applyTitaniumMode(localStorage.getItem('roampilot_titanium_mode')||'auto')}catch(_){applyTitaniumMode('dark')}})();
+if(mql&&mql.addEventListener)mql.addEventListener('change',()=>{try{if((localStorage.getItem('roampilot_titanium_mode')||'auto')==='auto')applyTitaniumMode('auto')}catch(_){}});
+document.querySelectorAll('[data-set-mode]').forEach(b=>b.addEventListener('click',()=>applyTitaniumMode(b.dataset.setMode)));
 function showNotice(msg,isErr){
   const bar=$('#alertBar');if(!bar)return;
   bar.textContent=msg;
@@ -8271,22 +8766,39 @@ async function api(path,method='GET',body){
   if(!res.ok)throw new Error(data.error||('HTTP '+res.status));
   return data;
 }
+const ITU_PREFIX=[['89852','HK'],['89853','MO'],['89886','TW'],['89372','EE'],['89995','GE'],['89351','PT'],['89353','IE'],['89358','FI'],['89971','AE'],['89882','GL'],['89883','GL'],['8944','GB'],['8965','SG'],['8948','PL'],['8949','DE'],['8981','JP'],['8982','KR'],['8963','PH'],['8986','CN'],['8966','TH'],['8960','MY'],['8984','VN'],['8962','ID'],['8961','AU'],['8964','NZ'],['8933','FR'],['8931','NL'],['8934','ES'],['8939','IT'],['8941','CH'],['8943','AT'],['8901','US']];
 function countryOf(alias,prefix){
-  if(prefix&&PREFIX[prefix])return PREFIX[prefix];
+  const p=String(prefix||'').trim();
+  for(const[k,code]of ITU_PREFIX)if(p.startsWith(k))return code;
+  if(p&&PREFIX[p])return PREFIX[p];
   for(const[re,code]of KEYWORDS)if(re.test(alias||''))return code;
-  return 'GLB';
+  return 'GL';
 }
 function isoBadge(alias,prefix){return '<span class="iso-badge">'+esc(countryOf(alias,prefix))+'</span>'}
 function signalBars(dbm){const n=dbm==null?0:dbm>=-70?4:dbm>=-85?3:dbm>=-100?2:dbm>=-110?1:0;return '<span class="signal" aria-hidden="true">'+[3,6,9,12].map((h,i)=>'<i class="'+(i<n?'on':'')+'" style="height:'+h+'px"></i>').join('')+'</span>'}
+function nvramSegs(bytes){
+  const ref=512*1024,denom=Math.max(ref,bytes||0),ratio=denom<=0?0:Math.min(1,Math.max(0,(bytes||0)/denom));
+  const lit=(bytes||0)<=0?0:Math.max(1,Math.min(12,Math.round(ratio*12)));
+  const cls=ratio<.18?'bad':(ratio<.35?'warn':'');
+  return '<span class="nvram-bar '+cls+'" aria-hidden="true">'+Array.from({length:12},(_,i)=>'<i class="'+(i<lit?'on':'')+'"></i>').join('')+'</span>';
+}
 function fmtEpoch(ms){if(!ms)return '—';const d=new Date(ms);const p=n=>String(n).padStart(2,'0');return p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())}
 function fmtRemain(sec){if(sec==null)return null;const s=Math.max(0,sec|0);const m=Math.floor(s/60);return String(m).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
 function profileIdOf(p,i){return (p&&(p.id||p.iccid))?String(p.id||p.iccid):String(i+1)}
 function renderKeycaps(otp,receivedMs){
-  const digits=[...String(otp||'')];
+  const raw=String(otp||'').trim();
+  const dash=raw.indexOf('-');
+  let prefixHtml='',digitsStr=raw;
+  if(dash>0&&dash<raw.length-1){prefixHtml='<span class="keycap-prefix">'+esc(raw.slice(0,dash+1))+'</span>';digitsStr=raw.slice(dash+1)}
+  const digits=[...digitsStr];
   const half=digits.length>=4?Math.ceil(digits.length/2):digits.length;
-  const caps=digits.map((ch,idx)=>(idx===half&&digits.length>=4?'<span class="muted" style="padding:0 2px">•</span>':'')+'<span class="keycap">'+esc(ch)+'</span>').join('');
-  const remainRatio=receivedMs?Math.max(0.04,Math.min(1,(600000-Math.max(0,Date.now()-receivedMs))/600000)):1;
-  return '<div class="otp-cabin"><div class="otp-row"><div class="keycaps">'+caps+'</div><button type="button" class="primary" data-act="copyOtp" data-otp="'+esc(otp)+'">复制验证码 '+esc(otp)+'</button></div><div class="decay"><i style="width:'+Math.round(remainRatio*100)+'%"></i></div></div>';
+  const caps=prefixHtml+digits.map((ch,idx)=>(idx===half&&digits.length>=4?'<span class="muted" style="padding:0 2px;font-weight:800">•</span>':'')+'<span class="keycap">'+esc(ch)+'</span>').join('');
+  const remMs=receivedMs?Math.max(0,600000-Math.max(0,Date.now()-receivedMs)):600000;
+  const remainRatio=Math.max(0,Math.min(1,remMs/600000));
+  const remSec=Math.ceil(remMs/1000);
+  const remLabel=remMs<=0?'已超 10m 有效期':('鲜活余量 '+String(Math.floor(remSec/60)).padStart(2,'0')+':'+String(remSec%60).padStart(2,'0'));
+  const barColor=remMs<=0?'var(--muted)':(remainRatio<.35?'var(--warn)':'var(--ok)');
+  return '<div class="otp-cabin"><div class="otp-row"><div class="keycaps">'+caps+'</div><button type="button" class="primary" data-act="copyOtp" data-otp="'+esc(raw)+'">复制验证码 '+esc(raw)+'</button></div><div class="decay-meta"><span>10m 鲜活度</span><span>'+remLabel+'</span></div><div class="decay"><i style="width:'+Math.round(remainRatio*100)+'%;background:'+barColor+'"></i></div></div>';
 }
 function clearPendingDeleteUi(){
   S.pendingDeleteToken='';
@@ -8305,58 +8817,58 @@ function render(){
   ['pUrl','pSecret','pGroup','locLat','locLng','locName','aProfile','aAlias','aToken','aAc','aCc','aReader'].forEach(id=>{const el=$('#'+id);if(el)snap[id]=el.value});
   const focusId=document.activeElement&&document.activeElement.id;
   const d=S.data||{},st=d.status||{},session=st.session,network=st.network,device=st.device,card=st.card,proxy=st.proxy,guard=st.dataGuard,loc=st.location;
-  $('#gwPill').textContent=st.gateway==='running'?'网关运行中':'网关已停止';
+  $('#gwPill').textContent=st.gateway==='running'?'网关在线':'网关已停止';
   $('#gwPill').className='pill '+(st.gateway==='running'?'ok':'bad');
-  if(guard){$('#guardPill').classList.remove('hide');$('#guardPill').textContent=guard.enabled?(guard.enforced?'流量卫士 · 已锁定':'流量卫士 · 待触发'):'流量卫士 · 关闭';$('#guardPill').className='pill '+(guard.enabled?(guard.enforced?'ok':'warn'):'')}
-  if(proxy){$('#proxyPill').classList.remove('hide');$('#proxyPill').textContent='代理 · '+(proxy.enabled?(proxy.currentNode||'已启用'):'关闭');$('#proxyPill').className='pill '+(proxy.enabled?'ok':'')}
-  if(loc){$('#locPill').classList.remove('hide');$('#locPill').textContent='定位 · '+(loc.injecting?(loc.label||'注入中'):'关闭');$('#locPill').className='pill '+(loc.injecting?'ok':'')}
+  if(guard){$('#guardPill').classList.remove('hide');$('#guardPill').textContent=guard.enabled?(guard.enforced?'流量卫士 · 已锁定':'流量卫士 · 待命'):'流量卫士 · 关';$('#guardPill').className='pill '+(guard.enabled?(guard.enforced?'ok':'warn'):'')}
+  if(proxy){$('#proxyPill').classList.remove('hide');$('#proxyPill').textContent='代理 · '+(proxy.enabled?(proxy.currentNode||'已联动'):'独立');$('#proxyPill').className='pill '+(proxy.enabled?'ok':'')}
+  if(loc){$('#locPill').classList.remove('hide');$('#locPill').textContent='定位 · '+(loc.injecting?(loc.label||'注入中'):'真实');$('#locPill').className='pill '+(loc.injecting?'ok':'')}
 
   const sb=[];
   if(session){
-    const stateText=session.state==='waiting_for_service'?'基带搜网握手中':session.state==='ready'?'已就绪':'切换中';
+    const stateText=session.state==='waiting_for_service'?'基带搜网握手中':session.state==='ready'?'临时接码就绪':'切换中';
     sb.push('<div class="big">'+esc(session.target||'—')+'</div>');
     sb.push('<div class="kv"><span>状态</span><b>'+stateText+'</b></div>');
-    if(session.returnTo)sb.push('<div class="kv"><span>回滚目标</span><b>'+esc(session.returnTo)+'</b></div>');
+    if(session.returnTo)sb.push('<div class="kv"><span>回滚主卡</span><b>'+esc(session.returnTo)+'</b></div>');
     const rem=fmtRemain(session.remainingSeconds);
-    if(rem)sb.push('<div class="kv"><span>剩余时间</span><b class="mono">'+rem+' 后自动回主卡</b></div>');
-    else sb.push('<div class="kv"><span>会话模式</span><b>长驻生效</b></div>');
+    if(rem)sb.push('<div class="kv"><span>倒计时</span><b class="mono">'+rem+' 后自动回主卡</b></div>');
+    else sb.push('<div class="kv"><span>会话模式</span><b>持久驻留</b></div>');
   }else{
-    sb.push('<div class="big">常驻待机</div>');
-    sb.push('<div class="muted" style="margin-top:6px">当前无临时接码会话。</div>');
+    sb.push('<div class="big">主卡常驻待命</div>');
+    sb.push('<div class="muted" style="margin-top:4px;margin-bottom:6px">当前无 5 分钟临时接码会话。</div>');
   }
   if(st.defaultProfile)sb.push('<div class="kv"><span>默认主卡</span><b>'+esc(st.defaultProfile)+'</b></div>');
-  if(st.keepAliveCount!=null)sb.push('<div class="kv"><span>保号任务</span><b>'+st.keepAliveCount+' 条</b></div>');
-  sb.push('<div class="row"><button data-act="back" class="primary">切回默认主卡</button><button data-act="default">设当前为默认</button><button data-act="retry">补发未送达</button></div>');
+  if(st.keepAliveCount!=null)sb.push('<div class="kv"><span>自动保号规则</span><b>'+st.keepAliveCount+' 条</b></div>');
+  sb.push('<div class="row"><button data-act="back" class="primary">切回默认主卡</button><button data-act="default">设当前为主卡</button><button data-act="kick">重搜基站</button><button data-act="retry">补发未送达</button></div>');
   $('#sessionBox').innerHTML=sb.join('');
 
   const db=[];
   if(device&&device.batteryPercent!=null){
-    db.push('<div class="kv"><span>电量</span><b>'+device.batteryPercent+'% · '+(device.charging?'充电中':'电池供电')+'</b></div>');
-    if(device.temperatureCelsius!=null)db.push('<div class="kv"><span>温度</span><b>'+Number(device.temperatureCelsius).toFixed(1)+' °C</b></div>');
-    if(device.networkType)db.push('<div class="kv"><span>网络类型</span><b>'+esc(device.networkType)+'</b></div>');
+    db.push('<div class="kv"><span>宿主电量</span><b>'+device.batteryPercent+'% · '+(device.charging?'充电中':'电池供电')+'</b></div>');
+    if(device.temperatureCelsius!=null)db.push('<div class="kv"><span>机身温度</span><b class="mono">'+Number(device.temperatureCelsius).toFixed(1)+' °C</b></div>');
+    if(device.networkType)db.push('<div class="kv"><span>回传网络</span><b>'+esc(device.networkType)+'</b></div>');
   }
   if(network){
     db.push('<div class="kv"><span>SIM 槽位</span><b>SIM '+(network.slot||'?')+'</b></div>');
-    db.push('<div class="kv"><span>注册状态</span><b>'+esc(network.registration||'—')+(network.roaming?' · 漫游':'')+'</b></div>');
-    if(network.carrier)db.push('<div class="kv"><span>运营商</span><b>'+esc(network.carrier)+'</b></div>');
-    if(network.signalDbm!=null)db.push('<div class="kv"><span>信号</span><b>'+signalBars(network.signalDbm)+' '+network.signalDbm+' dBm</b></div>');
+    db.push('<div class="kv"><span>语音驻网</span><b>'+esc(network.registration||'—')+(network.roaming?' · 漫游':'')+'</b></div>');
+    if(network.carrier)db.push('<div class="kv"><span>驻留运营商</span><b>'+esc(network.carrier)+'</b></div>');
+    if(network.signalDbm!=null)db.push('<div class="kv"><span>射频信号</span><b class="mono">'+signalBars(network.signalDbm)+' '+network.signalDbm+' dBm</b></div>');
   }else{
     db.push('<div class="muted">暂无活动订阅或正在搜网。</div>');
   }
-  if(card&&card.eid)db.push('<div class="kv"><span>EID</span><b class="mono">'+esc(card.eid)+'</b></div>');
-  if(card&&card.freeNonVolatileMemoryBytes!=null)db.push('<div class="kv"><span>芯片剩余空间</span><b class="mono">'+(card.freeNonVolatileMemoryBytes/1024).toFixed(1)+' KB</b></div>');
-  if(st.selectedReader)db.push('<div class="kv"><span>读卡器</span><b>'+esc(st.selectedReader+(st.selectedChip?(' · '+st.selectedChip):''))+'</b></div>');
+  if(card&&card.eid)db.push('<div class="kv"><span>芯片 EID</span><b class="mono">'+esc(card.eid)+'</b></div>');
+  if(card&&card.freeNonVolatileMemoryBytes!=null)db.push('<div class="kv"><span>剩余 NVRAM</span><b class="mono">'+nvramSegs(card.freeNonVolatileMemoryBytes)+(card.freeNonVolatileMemoryBytes/1024).toFixed(1)+' KB</b></div>');
+  if(st.selectedReader)db.push('<div class="kv"><span>读卡通道</span><b>'+esc(st.selectedReader+(st.selectedChip?(' · '+st.selectedChip):''))+'</b></div>');
   $('#deviceBox').innerHTML=db.join('')||'<div class="muted">无数据</div>';
 
   const gb=[];const caps=(d.dataGuard&&d.dataGuard.capabilities)||{};
   if(guard){
-    gb.push('<div class="kv"><span>开关</span><b>'+(guard.enabled?'已启用':'已关闭')+'</b></div>');
-    gb.push('<div class="kv"><span>本次会话强制</span><b>'+(guard.enforced?'移动数据已关闭':'未强制')+'</b></div>');
-    gb.push('<div class="kv"><span>回滚时恢复</span><b>'+(guard.restoreOnRevert?'是':'否')+'</b></div>');
+    gb.push('<div class="kv"><span>防护开关</span><b>'+(guard.enabled?'已启用':'已关闭')+'</b></div>');
+    gb.push('<div class="kv"><span>会话锁定</span><b>'+(guard.enforced?'移动数据已锁定关闭':'未强制')+'</b></div>');
+    gb.push('<div class="kv"><span>回滚还原</span><b>'+(guard.restoreOnRevert?'开启':'关闭')+'</b></div>');
   }
   gb.push('<div class="kv"><span>MODIFY_PHONE_STATE</span><b>'+(caps.modifyPhoneState?'可用':'不可用')+'</b></div>');
   gb.push('<div class="kv"><span>Root su</span><b>'+(caps.root?'可用':'不可用')+'</b></div>');
-  if(!caps.canEnforce)gb.push('<div class="muted" style="margin-top:8px;color:var(--warn)">当前构建无法自动关闭移动数据，请手动在系统设置中关闭数据漫游。</div>');
+  if(!caps.canEnforce)gb.push('<div class="muted" style="margin-top:8px;color:var(--warn)">当前环境无自动断流权限，漫游切卡前请手动关闭系统数据漫游。</div>');
   const subs=(d.dataGuard&&d.dataGuard.subscriptions)||[];
   subs.forEach(s=>{gb.push('<div class="kv"><span>SIM '+(s.slotIndex+1)+' 数据</span><b>'+(s.dataEnabled==null?'未知':(s.dataEnabled?'开启':'关闭'))+(s.roamingEnabled?' · 漫游开启':'')+'</b></div>')});
   gb.push('<div class="row"><button data-act="guardToggle" class="'+(guard&&guard.enabled?'':'primary')+'">'+(guard&&guard.enabled?'关闭流量卫士':'启用流量卫士')+'</button><button data-act="guardApply" '+(caps.canEnforce?'':'disabled')+'>立即锁定当前卡</button></div>');
@@ -8364,15 +8876,13 @@ function render(){
 
   const pb=[];
   if(proxy){
-    pb.push('<div class="kv"><span>联动状态</span><b>'+(proxy.enabled?'已启用':'未启用')+'</b></div>');
-    pb.push('<div class="kv"><span>策略组</span><b>'+esc(proxy.targetGroup||'—')+'</b></div>');
-    pb.push('<div class="kv"><span>当前节点</span><b>'+esc(proxy.currentNode||'—')+'</b></div>');
+    pb.push('<div class="kv"><span>自动联动</span><b>'+(proxy.enabled?'已启用':'未启用')+'</b></div>');
+    pb.push('<div class="kv"><span>当前出口节点</span><b>'+esc(proxy.currentNode||'—')+'</b></div>');
     if(proxy.snapshotNode)pb.push('<div class="kv"><span>切卡前快照</span><b>'+esc(proxy.snapshotNode)+'</b></div>');
   }
   const cfg=S.proxyCfg||{};
-  pb.push('<label for="pUrl">External Controller</label><input id="pUrl" value="'+esc(cfg.controllerUrl||proxy&&proxy.controllerUrl||'http://127.0.0.1:9090')+'">');
-  pb.push('<label for="pSecret">Secret（留空则不修改）</label><input id="pSecret" type="password" placeholder="••••••">');
-  pb.push('<label for="pGroup">Selector Group</label><input id="pGroup" value="'+esc(cfg.targetGroup||proxy&&proxy.targetGroup||'PROXY')+'">');
+  pb.push('<div class="form-split r64-36"><div><label for="pUrl">控制器地址</label><input id="pUrl" class="mono" value="'+esc(cfg.controllerUrl||proxy&&proxy.controllerUrl||'http://127.0.0.1:9090')+'"></div><div><label for="pGroup">策略组</label><input id="pGroup" class="mono" value="'+esc(cfg.targetGroup||proxy&&proxy.targetGroup||'PROXY')+'"></div></div>');
+  pb.push('<label for="pSecret">鉴权密钥 Secret（留空不修改）</label><input id="pSecret" type="password" placeholder="••••••">');
   pb.push('<div class="row"><button data-act="proxySave" class="primary">保存并启用</button><button data-act="proxyToggle">'+(proxy&&proxy.enabled?'关闭联动':'开启联动')+'</button><button data-act="proxyTest">测试连接</button></div>');
   $('#proxyBox').innerHTML=pb.join('');
 
@@ -8380,39 +8890,44 @@ function render(){
   if(loc){
     lb.push('<div class="kv"><span>注入状态</span><b>'+(loc.injecting?'正在注入':'未注入')+'</b></div>');
     if(loc.injecting&&loc.latitude!=null&&loc.longitude!=null){
-      lb.push('<div class="kv"><span>坐标</span><b class="mono">'+(+loc.latitude).toFixed(5)+', '+(+loc.longitude).toFixed(5)+'</b></div>');
+      lb.push('<div class="kv"><span>当前坐标</span><b class="mono">'+(+loc.latitude).toFixed(5)+', '+(+loc.longitude).toFixed(5)+'</b></div>');
     }
-    if(loc.label)lb.push('<div class="kv"><span>地点</span><b>'+esc(loc.label)+'</b></div>');
-    const prov=(loc.providers&&loc.providers.length)?loc.providers.join(' / '):'无（未注册测试 Provider）';
+    if(loc.label)lb.push('<div class="kv"><span>地点标签</span><b>'+esc(loc.label)+'</b></div>');
+    const prov=(loc.providers&&loc.providers.length)?loc.providers.join(' / '):'无（未激活测试 Provider）';
     lb.push('<div class="kv"><span>生效通道</span><b>'+esc(prov)+'</b></div>');
-    lb.push('<div class="kv"><span>权限</span><b>'+(loc.isMockApp?'系统已授权':'系统未授权')+' · '+(loc.isShizukuAvailable?'Shizuku 可用':'Shizuku 不可用')+'</b></div>');
-    lb.push('<div class="kv"><span>切卡自动注入</span><b>'+(loc.linkageEnabled?'开':'关')+'</b></div>');
-    lb.push('<div class="row"><button data-act="locStop" '+(loc.injecting?'':'disabled')+'>停止定位</button></div>');
+    lb.push('<div class="kv"><span>权限状态</span><b>'+(loc.isMockApp?'系统已授权':'系统未授权')+' · '+(loc.isShizukuAvailable?'Shizuku 可用':'Shizuku 不可用')+'</b></div>');
+    lb.push('<div class="kv"><span>切卡自动注入</span><b>'+(loc.linkageEnabled?'开启':'关闭')+'</b></div>');
   }else{
     lb.push('<div class="muted">暂无定位状态。</div>');
   }
-  lb.push('<label for="locLat">纬度</label><input id="locLat" inputmode="decimal" placeholder="22.3193">');
-  lb.push('<label for="locLng">经度</label><input id="locLng" inputmode="decimal" placeholder="114.1694">');
-  lb.push('<label for="locName">地点名称（可选）</label><input id="locName" placeholder="香港尖沙咀">');
-  lb.push('<div class="row"><button data-act="locApply" class="primary">注入此坐标</button></div>');
+  lb.push('<div class="form-split r50-50"><div><label for="locLat">纬度 Latitude</label><input id="locLat" class="mono" inputmode="decimal" placeholder="22.3193"></div><div><label for="locLng">经度 Longitude</label><input id="locLng" class="mono" inputmode="decimal" placeholder="114.1694"></div></div>');
+  lb.push('<label for="locName">代表城市 / 地点备注</label><input id="locName" placeholder="香港尖沙咀">');
+  lb.push('<div class="row"><button data-act="locApply" class="primary">注入此坐标</button><button data-act="locStop" '+(loc&&loc.injecting?'':'disabled')+'>停止虚拟定位</button></div>');
   $('#locationBox').innerHTML=lb.join('');
 
   const profiles=d.profiles||[];
+  const kaRules=d.keepAliveRules||[];
+  const kaByPid=new Map(kaRules.filter(r=>r&&r.profileId).map(r=>[String(r.profileId),r]));
   const readers=d.readers||[];
   const otherChip=readers.find(r=>String(r.id||'').toLowerCase().startsWith('estk:')&&!r.selected);
-  const chipBar=otherChip?'<div class="row" style="margin:0 0 12px"><button data-act="chipQuick" data-reader="'+esc(otherChip.id)+'" class="primary">一键切至 '+esc(otherChip.name)+'</button></div>':'';
+  const chipBar=otherChip?'<div class="row" style="margin:0 0 12px"><button data-act="chipQuick" data-reader="'+esc(otherChip.id)+'" class="tonal">一键切至双芯片 '+esc(otherChip.name)+'</button></div>':'';
   $('#profilesBox').innerHTML=chipBar+(profiles.length?profiles.map((p,i)=>{
     const badge=isoBadge(p.alias,p.iccidPrefix);
     const pid=profileIdOf(p,i);
-    return '<div class="profile'+(p.enabled?' active':'')+'">'+badge+'<div class="meta"><div>'+esc(p.alias||('Profile '+(i+1)))+'</div><small class="mono">'+(p.iccidSuffix?('尾号 '+esc(p.iccidSuffix)):'')+(p.enabled?' · 当前激活':'')+'</small></div><div class="acts">'+
-      (p.enabled?'<button disabled>已激活</button>':'<button data-act="switch5" data-profile="'+esc(pid)+'" class="primary">5分钟接码</button><button data-act="switchPerm" data-profile="'+esc(pid)+'">常驻</button><button data-act="kaNow" data-profile="'+esc(pid)+'">立即保号</button>')+
+    const ka=kaByPid.get(pid);
+    const kaText=ka&&ka.intervalDays?(' · 保号 '+esc(ka.intervalDays)+'d'):'';
+    return '<div class="profile'+(p.enabled?' active':'')+'">'+badge+'<div class="meta"><div>'+esc(p.alias||('Profile '+(i+1)))+'</div><small class="mono">'+(p.iccidSuffix?('尾号 '+esc(p.iccidSuffix)):'')+(p.enabled?' · 当前驻网激活':'')+kaText+'</small></div><div class="acts">'+
+      (p.enabled?'<button disabled class="tonal">● 当前驻网</button>':'<button data-act="switch5" data-profile="'+esc(pid)+'" class="primary">5分钟接码</button><button data-act="switchPerm" data-profile="'+esc(pid)+'">持久切卡</button><button data-act="kaNow" data-profile="'+esc(pid)+'">立即保号</button>')+
       '</div></div>';
-  }).join(''):'<div class="muted">卡内暂无 Profile。</div>');
+  }).join(''):'<div class="muted">当前读卡通道内暂无已安装的 eSIM Profile。</div>');
 
   const messages=d.messages||[];
   $('#smsBox').innerHTML=messages.length?messages.map(m=>{
-    return '<div class="msg"><div class="top"><span>'+esc(m.sender)+'</span><span>'+fmtEpoch(m.receivedAtMillis)+(m.delivered?' · 已转发':' · 待重试')+'</span></div><div class="body">'+esc(m.body)+'</div>'+(m.otp?renderKeycaps(m.otp,m.receivedAtMillis):'')+'</div>';
-  }).join(''):'<div class="muted">暂无短信记录。</div>';
+    const rawSender=String(m.sender||'');
+    const isCall=/^(?:\u{1F4DE}\s*)?来电\s*[:·：]/u.test(rawSender);
+    const cleanSender=isCall?('呼入来电 · '+(rawSender.replace(/^(?:\u{1F4DE}\s*)?来电\s*[:·：]\s*/u,'').trim()||'未知号码')):rawSender;
+    return '<div class="msg"><div class="top"><span class="mono" style="font-weight:700;color:var(--fg)">'+esc(cleanSender)+'</span><span>'+fmtEpoch(m.receivedAtMillis)+(m.delivered?' · 已投递':' · 待补发')+'</span></div><div class="body">'+esc(m.body)+'</div>'+(!isCall&&m.otp?renderKeycaps(m.otp,m.receivedAtMillis):'')+'</div>';
+  }).join(''):'<div class="muted">暂无本机接收到的短信记录。</div>';
 
   const opts=profiles.map((p,i)=>'<option value="'+esc(profileIdOf(p,i))+'">'+esc((p.alias||('Profile '+(i+1)))+' (尾号 '+(p.iccidSuffix||'?')+')')+'</option>').join('');
   const readerOpts=readers.map(r=>'<option value="'+esc(r.id)+'"'+(r.selected?' selected':'')+'>'+esc((r.selected?'[当前] ':'')+r.name+' ('+r.id+')')+'</option>').join('');
@@ -8421,15 +8936,16 @@ function render(){
   S.activeReaderKey=activeReaderKey;
   $('#advancedBox').innerHTML=
     '<label for="aProfile">目标 Profile</label><select id="aProfile">'+opts+'</select>'+
-    '<label for="aAlias">新备注名（重命名）</label><input id="aAlias" placeholder="例如 Saily US">'+
-    '<div class="row"><button data-act="rename">重命名</button><button data-act="kaSet">每90天保号</button><button data-act="kaOff">关闭保号</button><button data-act="deleteReq" class="danger">申请删除</button></div>'+
-    '<label for="aToken">删除确认令牌</label><input id="aToken" placeholder="由“申请删除”返回">'+
+    '<label for="aAlias">修改卡片备注名</label><input id="aAlias" placeholder="例如 英国主力 +44">'+
+    '<div class="row"><button data-act="rename">保存备注名</button><button data-act="kaSet">设 90 天保号</button><button data-act="kaOff">关闭保号</button></div>'+
+    '<div class="subpod"><div style="font-size:.73rem;font-weight:800;color:var(--err);letter-spacing:.06em">二步防误删保险舱</div>'+
+    '<label for="aToken">一次性删除确认令牌（绑定当前目标卡）</label><input id="aToken" class="mono" placeholder="点击“申请删除令牌”生成">'+
     '<div id="aDeleteHint" class="muted" style="margin-top:6px;color:var(--warn)"></div>'+
-    '<div class="row"><button data-act="deleteConfirm" class="danger">确认删除</button></div>'+
-    '<label for="aAc">激活码 LPA:1$…</label><input id="aAc" placeholder="LPA:1$smdp$matching-id">'+
-    '<label for="aCc">确认码（可选）</label><input id="aCc">'+
-    '<div class="row"><button data-act="download" class="primary">下载安装</button></div>'+
-    (readers.length?'<label for="aReader">卡槽 / 芯片切换</label><select id="aReader">'+readerOpts+'</select><div class="row"><button data-act="reader">切换读卡器/芯片</button></div>':'');
+    '<div class="row"><button data-act="deleteReq" class="danger">1. 申请删除令牌</button><button data-act="deleteConfirm" class="danger">2. 确认抹除卡片</button><button data-act="deleteCancel">取消删除令牌</button></div></div>'+
+    '<div class="subpod"><div style="font-size:.73rem;font-weight:800;color:var(--accent);letter-spacing:.06em">远程写入新 eSIM</div>'+
+    '<div class="form-split r72-28"><div><label for="aAc">激活码 LPA:1$…</label><input id="aAc" class="mono" placeholder="LPA:1$smdp$matching-id"></div><div><label for="aCc">确认码（可选）</label><input id="aCc" class="mono" placeholder="可选"></div></div>'+
+    '<div class="row"><button data-act="download" class="primary">下载并写入芯片</button></div></div>'+
+    (readers.length?'<label for="aReader">物理卡槽 / 双芯片通道</label><select id="aReader">'+readerOpts+'</select><div class="row"><button data-act="reader">切换读卡器 / 芯片</button></div>':'');
 
   const aProfileEl=$('#aProfile');
   const prevProfileId=snap.aProfile||S.selectedProfileId||'';
@@ -8494,7 +9010,9 @@ document.addEventListener('click',async ev=>{
   const run=async(fn,okMsg)=>{btn.disabled=true;try{const r=await fn();showNotice(okMsg||'完成',false);await refresh(true);return r}catch(e){showNotice(e.message,true)}finally{btn.disabled=false}};
   if(act==='back')return run(()=>api('/api/v1/back','POST',{}),'已切回默认主卡');
   if(act==='default')return run(()=>api('/api/v1/default','POST',{}),'已设为默认主卡');
+  if(act==='kick')return run(()=>api('/api/v1/network/kick','POST',{}),'已向基带下发快速重搜指令');
   if(act==='retry')return run(()=>api('/api/v1/sms/retry','POST',{}),'已触发补发');
+  if(act==='deleteCancel')return run(async()=>{clearPendingDeleteUi();return api('/api/v1/delete/cancel','POST',{})},'已取消待删除令牌');
   if(act==='switch5')return run(()=>api('/api/v1/switch','POST',{profile:String(targetProfile),temporaryMinutes:5}),'已开始切卡（5分钟后回滚）');
   if(act==='switchPerm')return run(()=>api('/api/v1/switch','POST',{profile:String(targetProfile)}),'已开始常驻切卡');
   if(act==='kaNow')return run(()=>api('/api/v1/keepalive','POST',{profile:String(targetProfile),runNow:true}),'保号任务已启动');

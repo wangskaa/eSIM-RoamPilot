@@ -68,10 +68,13 @@ class SigningLogic {
       throw Exception("Internal error: No UI context");
     }
 
-    return await showDialog<String>(
+    return await showGeneralDialog<String>(
       context: currentContext,
       barrierDismissible: false,
-      builder: (context) => SigningConfirmationDialog(
+      barrierLabel: 'Authorize Signing',
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (context, anim1, anim2) => SigningConfirmationDialog(
         smdpAddress: smdpAddress,
         matchingId: matchingId,
         callbackHost: callbackHost,

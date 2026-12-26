@@ -5,10 +5,10 @@ import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 
 import '../services/log_buffer.dart';
+import '../theme/pilot_theme_tokens.dart';
 
-/// Fallbacks that actually resolve to a fixed-width face per platform.
-/// Flutter's bare 'monospace' family only resolves on Android.
 const List<String> _monoFallback = <String>[
+  'IBMPlexMono',
   'Menlo',
   'SF Mono',
   'Monaco',
@@ -20,19 +20,16 @@ const List<String> _monoFallback = <String>[
 ];
 
 const TextStyle _monoStyle = TextStyle(
-  fontFamily: 'Menlo',
+  fontFamily: 'IBMPlexMono',
   fontFamilyFallback: _monoFallback,
   fontSize: 11.5,
   height: 1.45,
   fontFeatures: [FontFeature.tabularFigures()],
 );
 
-/// A live log tail that can sit under the main content while debugging.
-///
-/// Reader problems here are usually only legible from the APDU trace, and by
-/// the time a separate log page is opened the interesting lines have often
-/// scrolled out of the buffer. Keeping the tail beside the UI that triggered it
-/// keeps cause and effect together.
+/// Titanium-styled live APDU & runtime log tail docked under the Home Cockpit
+/// when Developer Mode is enabled, with bottom safe clearance for the mobile
+/// Floating Island Dock.
 class LogConsole extends StatefulWidget {
   const LogConsole({
     super.key,
@@ -42,8 +39,6 @@ class LogConsole extends StatefulWidget {
   });
 
   final VoidCallback onClose;
-
-  /// Reports vertical drag on the top handle, in logical pixels.
   final ValueChanged<double>? onResize;
   final int maxLines;
 
@@ -60,17 +55,11 @@ class _LogConsoleState extends State<LogConsole> {
   String _filter = '';
   Level _minLevel = Level.ALL;
 
-  /// How long new records are collected before the console repaints.
-  ///
-  /// Short enough to still read as a live tail, long enough that a burst of
-  /// APDU trace lines costs one rebuild instead of one per line.
   static const Duration _flushInterval = Duration(milliseconds: 100);
 
   @override
   void initState() {
     super.initState();
-    // Seed from the shared buffer so opening the console shows what already
-    // happened, not only what happens next.
     final existing = LogBuffer().logs;
     _records.addAll(
       existing.length > widget.maxLines
@@ -83,10 +72,6 @@ class _LogConsoleState extends State<LogConsole> {
 
   void _onRecord(LogRecord record) {
     if (!mounted) return;
-    // Logger.root.onRecord is a synchronous broadcast stream, so this runs on
-    // whatever stack emitted the log line -- including a widget's build method.
-    // Calling setState() here would then be a setState-during-build error, so
-    // the record is only buffered and the repaint is deferred to a timer.
     _records.add(record);
     final excess = _records.length - widget.maxLines;
     if (excess > 0) _records.removeRange(0, excess);
@@ -125,17 +110,17 @@ class _LogConsoleState extends State<LogConsole> {
     }).toList();
   }
 
-  _LevelPalette _paletteFor(Level level, ColorScheme scheme) {
+  _LevelPalette _paletteFor(Level level, PilotThemeTokens tokens) {
     if (level >= Level.SEVERE) {
-      return _LevelPalette(scheme.error, 'ERR');
+      return _LevelPalette(tokens.danger, 'ERR');
     }
     if (level >= Level.WARNING) {
-      return const _LevelPalette(Color(0xFFE0A030), 'WRN');
+      return _LevelPalette(tokens.warning, 'WRN');
     }
     if (level >= Level.INFO) {
-      return _LevelPalette(scheme.onSurface.withValues(alpha: 0.92), 'INF');
+      return _LevelPalette(tokens.textPrimary, 'INF');
     }
-    return _LevelPalette(scheme.onSurface.withValues(alpha: 0.45), 'DBG');
+    return _LevelPalette(tokens.textTertiary, 'DBG');
   }
 
   Future<void> _copyAll() async {
@@ -150,7 +135,7 @@ class _LogConsoleState extends State<LogConsole> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('Copied ${_visible.length} lines'),
+        content: Text('已复制 ${_visible.length} 行日志'),
         behavior: SnackBarBehavior.floating,
         width: 240,
       ),
@@ -159,34 +144,28 @@ class _LogConsoleState extends State<LogConsole> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+    final tokens = PilotThemeTokens.of(context);
     final records = _visible;
-    final isDark = theme.brightness == Brightness.dark;
-    final surface = isDark ? const Color(0xFF0E1116) : const Color(0xFFF7F8FA);
+    final isMobileWidth = MediaQuery.sizeOf(context).width < 840;
+    final bottomClearance =
+        MediaQuery.paddingOf(context).bottom + (isMobileWidth ? 76.0 : 10.0);
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: surface,
-        border: Border(
-          top: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.6)),
-        ),
+        color: tokens.cockpitSurface,
+        border: Border(top: BorderSide(color: tokens.border)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (widget.onResize != null) _buildResizeHandle(scheme),
-          _buildHeader(theme, scheme, records.length),
+          if (widget.onResize != null) _buildResizeHandle(tokens),
+          _buildHeader(tokens, records.length),
           Expanded(
             child: records.isEmpty
                 ? Center(
                     child: Text(
-                      _records.isEmpty
-                          ? 'Waiting for log records...'
-                          : 'Nothing matches this filter',
-                      style: _monoStyle.copyWith(
-                        color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
-                      ),
+                      _records.isEmpty ? '等待日志流输出…' : '当前过滤条件下无匹配日志',
+                      style: _monoStyle.copyWith(color: tokens.textSecondary),
                     ),
                   )
                 : Scrollbar(
@@ -195,10 +174,10 @@ class _LogConsoleState extends State<LogConsole> {
                     child: ListView.builder(
                       controller: _scrollController,
                       primary: false,
-                      padding: const EdgeInsets.fromLTRB(4, 6, 12, 10),
+                      padding: EdgeInsets.fromLTRB(4, 6, 12, bottomClearance),
                       itemCount: records.length,
                       itemBuilder: (context, index) =>
-                          _buildRow(records[index], scheme, isDark),
+                          _buildRow(records[index], tokens),
                     ),
                   ),
           ),
@@ -207,45 +186,42 @@ class _LogConsoleState extends State<LogConsole> {
     );
   }
 
-  Widget _buildHeader(ThemeData theme, ColorScheme scheme, int shown) {
+  Widget _buildHeader(PilotThemeTokens tokens, int shown) {
     return Container(
-      height: 38,
+      height: 40,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
-        border: Border(
-          bottom: BorderSide(
-            color: scheme.outlineVariant.withValues(alpha: 0.5),
-          ),
-        ),
+        color: tokens.surface,
+        border: Border(bottom: BorderSide(color: tokens.border)),
       ),
       child: Row(
         children: [
-          Icon(Icons.terminal_rounded, size: 15, color: scheme.primary),
+          Icon(Icons.terminal_rounded, size: 15, color: tokens.primary),
           const SizedBox(width: 7),
           Text(
-            'Console',
-            style: theme.textTheme.labelMedium?.copyWith(
+            '控制台',
+            style: TextStyle(
+              fontSize: 12.5,
               fontWeight: FontWeight.w700,
-              letterSpacing: 0.2,
+              color: tokens.textPrimary,
             ),
           ),
           const SizedBox(width: 8),
           _Pill(
             text: '$shown',
-            colour: scheme.primary.withValues(alpha: 0.14),
-            textColour: scheme.primary,
+            colour: tokens.primary.withValues(alpha: 0.14),
+            textColour: tokens.primary,
           ),
-          const SizedBox(width: 12),
-          Expanded(child: _buildFilterField(scheme)),
+          const SizedBox(width: 10),
+          Expanded(child: _buildFilterField(tokens)),
           const SizedBox(width: 8),
-          _buildLevelSelector(scheme),
+          _buildLevelSelector(tokens),
           const SizedBox(width: 4),
           _IconAction(
             icon: _follow
                 ? Icons.vertical_align_bottom_rounded
                 : Icons.pause_rounded,
-            tooltip: _follow ? 'Following new lines' : 'Paused',
+            tooltip: _follow ? '自动跟随新日志' : '已暂停滚动',
             active: _follow,
             onPressed: () => setState(() {
               _follow = !_follow;
@@ -254,17 +230,17 @@ class _LogConsoleState extends State<LogConsole> {
           ),
           _IconAction(
             icon: Icons.copy_rounded,
-            tooltip: 'Copy visible lines',
+            tooltip: '复制当前日志',
             onPressed: _copyAll,
           ),
           _IconAction(
             icon: Icons.playlist_remove_rounded,
-            tooltip: 'Clear',
+            tooltip: '清空控制台',
             onPressed: () => setState(_records.clear),
           ),
           _IconAction(
             icon: Icons.close_rounded,
-            tooltip: 'Close console',
+            tooltip: '关闭控制台',
             onPressed: widget.onClose,
           ),
         ],
@@ -272,47 +248,45 @@ class _LogConsoleState extends State<LogConsole> {
     );
   }
 
-  Widget _buildFilterField(ColorScheme scheme) {
+  Widget _buildFilterField(PilotThemeTokens tokens) {
     final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(6),
-      borderSide: BorderSide(
-        color: scheme.outlineVariant.withValues(alpha: 0.6),
-      ),
+      borderRadius: BorderRadius.circular(7),
+      borderSide: BorderSide(color: tokens.border),
     );
     return SizedBox(
-      height: 26,
+      height: 28,
       child: TextField(
-        style: _monoStyle.copyWith(fontSize: 11, height: 1.0),
+        style: _monoStyle.copyWith(
+          fontSize: 11,
+          height: 1.0,
+          color: tokens.textPrimary,
+        ),
         cursorHeight: 12,
-        // isCollapsed plus explicit vertical centring is what keeps the text,
-        // the hint and the prefix icon on one line inside a fixed height.
         textAlignVertical: TextAlignVertical.center,
         decoration: InputDecoration(
           isCollapsed: true,
-          hintText: 'Filter by message or logger',
+          hintText: '筛选日志或模块…',
           hintStyle: _monoStyle.copyWith(
             fontSize: 11,
             height: 1.0,
-            color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
+            color: tokens.textTertiary,
           ),
           prefixIcon: Icon(
             Icons.search_rounded,
             size: 13,
-            color: scheme.onSurfaceVariant,
+            color: tokens.textSecondary,
           ),
           prefixIconConstraints: const BoxConstraints(
-            minWidth: 24,
-            minHeight: 24,
+            minWidth: 26,
+            minHeight: 28,
           ),
           filled: true,
-          fillColor: scheme.surface.withValues(alpha: 0.6),
+          fillColor: tokens.cockpitSurface,
           contentPadding: const EdgeInsets.fromLTRB(0, 7, 8, 7),
           border: border,
           enabledBorder: border,
           focusedBorder: border.copyWith(
-            borderSide: BorderSide(
-              color: scheme.primary.withValues(alpha: 0.5),
-            ),
+            borderSide: BorderSide(color: tokens.primary, width: 1.2),
           ),
         ),
         onChanged: (value) => setState(() => _filter = value),
@@ -320,23 +294,22 @@ class _LogConsoleState extends State<LogConsole> {
     );
   }
 
-  Widget _buildResizeHandle(ColorScheme scheme) {
+  Widget _buildResizeHandle(PilotThemeTokens tokens) {
     return MouseRegion(
       cursor: SystemMouseCursors.resizeRow,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        // Dragging up grows the console, so the delta is inverted.
         onVerticalDragUpdate: (details) =>
             widget.onResize?.call(details.delta.dy),
         child: SizedBox(
-          height: 7,
+          height: 10,
           width: double.infinity,
           child: Center(
             child: Container(
-              width: 46,
-              height: 3,
+              width: 44,
+              height: 3.5,
               decoration: BoxDecoration(
-                color: scheme.onSurfaceVariant.withValues(alpha: 0.35),
+                color: tokens.border,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -346,25 +319,26 @@ class _LogConsoleState extends State<LogConsole> {
     );
   }
 
-  Widget _buildLevelSelector(ColorScheme scheme) {
+  Widget _buildLevelSelector(PilotThemeTokens tokens) {
     const levels = <(String, Level)>[
-      ('All', Level.ALL),
-      ('Info', Level.INFO),
-      ('Warn', Level.WARNING),
-      ('Error', Level.SEVERE),
+      ('全部', Level.ALL),
+      ('信息', Level.INFO),
+      ('警告', Level.WARNING),
+      ('错误', Level.SEVERE),
     ];
     return Tooltip(
-      message: 'Minimum level',
+      message: '日志级别',
       child: DropdownButtonHideUnderline(
         child: DropdownButton<Level>(
           value: _minLevel,
           isDense: true,
-          borderRadius: BorderRadius.circular(8),
-          style: _monoStyle.copyWith(fontSize: 11, color: scheme.onSurface),
+          dropdownColor: tokens.surface,
+          borderRadius: BorderRadius.circular(10),
+          style: _monoStyle.copyWith(fontSize: 11, color: tokens.textPrimary),
           icon: Icon(
             Icons.arrow_drop_down_rounded,
             size: 16,
-            color: scheme.onSurfaceVariant,
+            color: tokens.textSecondary,
           ),
           items: [
             for (final (label, level) in levels)
@@ -376,8 +350,8 @@ class _LogConsoleState extends State<LogConsole> {
     );
   }
 
-  Widget _buildRow(LogRecord record, ColorScheme scheme, bool isDark) {
-    final palette = _paletteFor(record.level, scheme);
+  Widget _buildRow(LogRecord record, PilotThemeTokens tokens) {
+    final palette = _paletteFor(record.level, tokens);
     final stamp = record.time.toIso8601String().substring(11, 23);
     final highlight = record.level >= Level.WARNING;
 
@@ -386,7 +360,7 @@ class _LogConsoleState extends State<LogConsole> {
       padding: const EdgeInsets.fromLTRB(8, 2, 6, 2),
       decoration: BoxDecoration(
         color: highlight
-            ? palette.colour.withValues(alpha: isDark ? 0.09 : 0.07)
+            ? palette.colour.withValues(alpha: tokens.isDark ? 0.11 : 0.08)
             : null,
         border: Border(
           left: BorderSide(
@@ -401,9 +375,7 @@ class _LogConsoleState extends State<LogConsole> {
           children: [
             TextSpan(
               text: '$stamp  ',
-              style: TextStyle(
-                color: scheme.onSurfaceVariant.withValues(alpha: 0.55),
-              ),
+              style: TextStyle(color: tokens.textTertiary),
             ),
             TextSpan(
               text: '${palette.tag}  ',
@@ -414,7 +386,7 @@ class _LogConsoleState extends State<LogConsole> {
             ),
             TextSpan(
               text: '${record.loggerName}  ',
-              style: TextStyle(color: scheme.primary.withValues(alpha: 0.85)),
+              style: TextStyle(color: tokens.primary),
             ),
             TextSpan(
               text: record.message,
@@ -457,7 +429,7 @@ class _Pill extends StatelessWidget {
       child: Text(
         text,
         style: _monoStyle.copyWith(
-          fontSize: 10,
+          fontSize: 10.5,
           height: 1.1,
           color: textColour,
           fontWeight: FontWeight.w700,
@@ -482,18 +454,18 @@ class _IconAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final tokens = PilotThemeTokens.of(context);
     return Tooltip(
       message: tooltip,
       child: InkWell(
         onTap: onPressed,
         borderRadius: BorderRadius.circular(6),
         child: Padding(
-          padding: const EdgeInsets.all(5),
+          padding: const EdgeInsets.all(6),
           child: Icon(
             icon,
-            size: 15,
-            color: active ? scheme.primary : scheme.onSurfaceVariant,
+            size: 15.5,
+            color: active ? tokens.primary : tokens.textSecondary,
           ),
         ),
       ),

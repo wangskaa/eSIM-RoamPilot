@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../../theme/app_theme.dart';
+
 import '../../adapter/euicc_adapter.dart';
+import '../../theme/app_theme.dart';
 import '../../utils/profile_redaction.dart';
 import '../common/reader_api_icon.dart';
 import 'reader_helper.dart';
-import '../glass/glass_surface.dart';
-import '../../settings/app_settings.dart';
 
+/// Titanium Cockpit device dropdown selector (100% token-driven).
 Widget buildReaderDropdown({
   required BuildContext context,
   required Reader? selectedReader,
@@ -18,30 +18,15 @@ Widget buildReaderDropdown({
   VoidCallback? onOpen,
 }) {
   final theme = Theme.of(context);
-  final glass = AppSettings().enableGlassUi;
+  final tokens = PilotThemeTokens.of(context);
 
-  final Widget dropdownContent = Container(
+  return Container(
     width: double.infinity,
-    height: 54,
+    constraints: const BoxConstraints(minHeight: 42),
     decoration: BoxDecoration(
-      color: glass
-          ? Colors.white.withValues(alpha: 0.04)
-          : theme.colorScheme.surface,
-      borderRadius: BorderRadius.circular(glass ? 16 : 14),
-      border: Border.all(
-        color: glass
-            ? Colors.white.withValues(alpha: 0.20)
-            : theme.dividerColor,
-      ),
-      boxShadow: glass
-          ? null
-          : [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.05),
-                blurRadius: 10,
-                offset: const Offset(0, 4),
-              ),
-            ],
+      color: tokens.surface,
+      borderRadius: BorderRadius.circular(tokens.smallRadius + 1),
+      border: Border.all(color: tokens.border),
     ),
     child: LayoutBuilder(
       builder: (context, c) {
@@ -54,23 +39,15 @@ Widget buildReaderDropdown({
           child: PopupMenuButton<Reader>(
             enabled: onChanged != null,
             initialValue: selectedReader,
-            tooltip: "Select device",
-            offset: const Offset(0, 58),
+            tooltip: '选择读卡设备',
+            offset: const Offset(0, 46),
             constraints: BoxConstraints.tightFor(width: c.maxWidth),
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(
-                color: glass
-                    ? Colors.white.withValues(alpha: 0.20)
-                    : theme.dividerColor,
-              ),
+              borderRadius: BorderRadius.circular(tokens.mediumRadius),
+              side: BorderSide(color: tokens.border),
             ),
-            color: glass
-                ? (theme.brightness == Brightness.dark
-                    ? const Color(0xE6141923)
-                    : const Color(0xF2F1F5F9))
-                : theme.colorScheme.surface,
-            elevation: 8,
+            color: tokens.surfaceElevated,
+            elevation: 10,
             onSelected: onChanged,
             child: GestureDetector(
               onLongPress: () {
@@ -83,7 +60,7 @@ Widget buildReaderDropdown({
                     Clipboard.setData(ClipboardData(text: eid));
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
-                        content: Text('EID copied to clipboard'),
+                        content: Text('已复制读卡器 EID'),
                         duration: Duration(seconds: 1),
                       ),
                     );
@@ -92,55 +69,65 @@ Widget buildReaderDropdown({
               },
               child: Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 4,
+                  horizontal: 12,
+                  vertical: 7,
                 ),
                 child: Row(
                   children: [
-                    _getReaderIcon(selectedReader, context),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            selectedReader?.name ?? "Select Device",
-                            softWrap: false,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: theme.colorScheme.onSurface,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: -0.2,
-                            ),
-                          ),
-                          if (selectedReader != null)
-                            Flexible(
-                              child: Text(
-                                _formatReaderEid(
-                                      selectedReader,
-                                      showFullEid: showFullEid,
-                                    ) ??
-                                    "Unknown EID",
-                                style: AppTheme.mono(
-                                  TextStyle(
-                                    fontSize: 11,
-                                    color: AppTheme.onSurfaceVerySubtle(
-                                      context,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
+                    Container(
+                      width: 6.5,
+                      height: 6.5,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: selectedReader != null
+                            ? tokens.success
+                            : tokens.textTertiary,
                       ),
                     ),
+                    const SizedBox(width: 8),
+                    _getReaderIcon(
+                      selectedReader,
+                      context,
+                      size: 16,
+                      color: tokens.primary,
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Text(
+                        selectedReader?.name.split('|').first.trim() ??
+                            '选择读卡器 / 卡槽',
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: tokens.textPrimary,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                    ),
+                    if (readers.length > 1) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 1.5,
+                        ),
+                        decoration: tokens.neutralPillDecoration(radius: 6),
+                        child: Text(
+                          '${readers.length}',
+                          style: tokens.tabularStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                    ],
                     Icon(
                       Icons.unfold_more_rounded,
-                      size: 18,
-                      color: AppTheme.onSurfaceVerySubtle(context),
+                      size: 17,
+                      color: tokens.textTertiary,
                     ),
                   ],
                 ),
@@ -149,13 +136,13 @@ Widget buildReaderDropdown({
             itemBuilder: (context) {
               onOpen?.call();
               return readers.map((r) {
-                final isSelected = r == selectedReader; // Uses Reader.==
+                final isSelected = r == selectedReader;
                 final isPersistent = ReaderHelper.isPersistent(r.id);
 
                 return PopupMenuItem<Reader>(
                   value: r,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
                     child: Row(
                       children: [
                         Container(
@@ -163,24 +150,27 @@ Widget buildReaderDropdown({
                           height: 32,
                           decoration: BoxDecoration(
                             color: isSelected
-                                ? theme.colorScheme.primary.withValues(
-                                    alpha: 0.1,
-                                  )
-                                : AppTheme.surfaceSubtle(context),
-                            borderRadius: BorderRadius.circular(8),
+                                ? tokens.primary.withValues(alpha: 0.14)
+                                : tokens.surface,
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(
+                              color: isSelected
+                                  ? tokens.primary.withValues(alpha: 0.35)
+                                  : tokens.borderSubtle,
+                            ),
                           ),
                           child: Center(
                             child: _getReaderIcon(
                               r,
                               context,
-                              size: 16,
+                              size: 15,
                               color: isSelected
-                                  ? theme.colorScheme.primary
-                                  : null,
+                                  ? tokens.primary
+                                  : tokens.textSecondary,
                             ),
                           ),
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 11),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -192,45 +182,47 @@ Widget buildReaderDropdown({
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   color: isSelected
-                                      ? theme.colorScheme.onSurface
-                                      : AppTheme.onSurfaceSubtle(context),
+                                      ? tokens.textPrimary
+                                      : tokens.textSecondary,
                                   fontWeight: isSelected
-                                      ? FontWeight.w600
+                                      ? FontWeight.w700
                                       : FontWeight.w500,
-                                  fontSize: 14,
+                                  fontSize: 13.5,
                                 ),
                               ),
-                              Text(
-                                _formatReaderEid(r, showFullEid: showFullEid) ??
-                                    "Unknown EID",
-                                style: AppTheme.mono(
-                                  TextStyle(
-                                    fontSize: 10,
-                                    color: AppTheme.onSurfaceVerySubtle(
-                                      context,
-                                    ),
+                              if (_formatReaderEid(
+                                    r,
+                                    showFullEid: showFullEid,
+                                  ) !=
+                                  null)
+                                Text(
+                                  _formatReaderEid(
+                                    r,
+                                    showFullEid: showFullEid,
+                                  )!,
+                                  style: tokens.tabularStyle(
+                                    fontSize: 10.5,
+                                    color: tokens.textTertiary,
                                   ),
                                 ),
-                              ),
                             ],
                           ),
                         ),
                         if (isSelected)
                           Icon(
                             Icons.check_rounded,
-                            size: 16,
-                            color: theme.colorScheme.primary,
+                            size: 17,
+                            color: tokens.primary,
                           )
                         else if (isPersistent && onRemove != null)
                           IconButton(
                             icon: const Icon(Icons.close_rounded, size: 16),
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(),
+                            tooltip: '移除设备',
                             onPressed: () {
-                              Navigator.pop(context); // Close menu
+                              Navigator.pop(context);
                               onRemove(r);
                             },
-                            color: Colors.red.withValues(alpha: 0.7),
+                            color: tokens.danger,
                           ),
                       ],
                     ),
@@ -243,20 +235,12 @@ Widget buildReaderDropdown({
       },
     ),
   );
-
-  if (glass) {
-    return GlassSurface(
-      radius: 16,
-      child: dropdownContent,
-    );
-  }
-  return dropdownContent;
 }
 
 Widget _getReaderIcon(
   Reader? reader,
   BuildContext context, {
-  double size = 20,
+  double size = 18,
   Color? color,
 }) {
   final iconColor = ReaderHelper.getIconColor(
@@ -281,10 +265,7 @@ Widget _getReaderIcon(
 
 String? _formatReaderEid(Reader? reader, {required bool showFullEid}) {
   if (reader == null) return null;
-
   final eid = reader.eid;
-
   if (eid == null || eid.isEmpty) return null;
-
   return ProfileRedaction.redactEid(eid, revealFull: showFullEid);
 }

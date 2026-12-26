@@ -38,6 +38,7 @@ type Service struct {
 	refreshMu            sync.Mutex
 	registerRequest      *sip.Request
 	registrationRecovery chan struct{}
+	stateChanges         chan struct{}
 	inviteRecoveryUsed   bool
 
 	lifecycleID uint64
@@ -321,6 +322,34 @@ func (s *Service) TransportFailure() <-chan error {
 		return nil
 	}
 	return runtime.Failure()
+}
+
+// StateChanges emits a coalesced notification whenever registration or call
+// signaling/media state changes so mobilecore does not need high-frequency
+// status polling while idle in standby.
+func (s *Service) StateChanges() <-chan struct{} {
+	if s == nil {
+		return nil
+	}
+	s.stateMu.RLock()
+	defer s.stateMu.RUnlock()
+	return s.stateChanges
+}
+
+func (s *Service) notifyStateChange() {
+	if s == nil {
+		return
+	}
+	s.stateMu.RLock()
+	ch := s.stateChanges
+	s.stateMu.RUnlock()
+	if ch == nil {
+		return
+	}
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
 }
 
 func (s *Service) CallStatus() CallState {
@@ -617,6 +646,7 @@ func (s *Service) Close(ctx context.Context) error {
 	s.swu = nil
 	s.inner = nil
 	s.stateMu.Unlock()
+	s.notifyStateChange()
 	// Release the gate before runtime.Close waits for a Port-S handler. A handler
 	// arriving after closing was set will acquire the lease, observe closing and
 	// return instead of deadlocking behind this writer.

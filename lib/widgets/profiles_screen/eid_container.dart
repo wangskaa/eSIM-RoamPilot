@@ -1,6 +1,4 @@
-// ignore_for_file: unused_field
 import 'package:flutter/material.dart';
-import 'package:logging/logging.dart';
 
 import '../../models/asn1/rsp_definitions.g.dart';
 import '../../settings/app_settings.dart';
@@ -8,10 +6,9 @@ import '../../theme/app_theme.dart';
 import '../../utils/profile_redaction.dart';
 import '../../utils/size_formatter.dart';
 import '../common/pilot_visuals.dart';
-import '../glass/glass_surface.dart';
 
+/// Embedded EID & NVRAM telemetry readout inside the integrated Titanium Cockpit.
 class EidContainer extends StatelessWidget {
-  static final Logger _log = Logger('EidContainer');
   final String? eid;
   final String? status;
   final ExtendedCardResource? extCardResource;
@@ -31,8 +28,48 @@ class EidContainer extends StatelessWidget {
 
   final GlobalKey _eidKey = GlobalKey();
 
-  String _maskEid(String? eid) {
-    return ProfileRedaction.redactEid(eid, revealFull: showFullEid);
+  /// Formats the EID according to privacy settings AND available horizontal
+  /// cockpit space so distinguishing tail digits (`SE0` vs `SE1`) are never
+  /// silently chopped off by `89033023**...`.
+  ({String text, bool twoLineFull}) _formatEidForWidth(
+    String rawEid,
+    double maxWidth,
+  ) {
+    final settings = AppSettings();
+    final revealAll = showFullEid || settings.revealSensitiveProfileData;
+    if (revealAll) {
+      if (maxWidth >= 265 || rawEid.length <= 18) {
+        return (text: rawEid, twoLineFull: false);
+      }
+      final mid = (rawEid.length / 2).ceil();
+      return (
+        text: '${rawEid.substring(0, mid)}\n${rawEid.substring(mid)}',
+        twoLineFull: true,
+      );
+    }
+
+    if (maxWidth >= 235 || rawEid.length <= 14) {
+      return (
+        text: ProfileRedaction.redactEid(rawEid, revealFull: false),
+        twoLineFull: false,
+      );
+    }
+
+    // Compact mobile cockpit mode (< 235dp): preserve prefix + distinguishing
+    // tail 4 digits using pure half-width ASCII '..' (avoiding double-width CJK
+    // '••' glyphs) while honoring the user's EID redaction segment flags.
+    final showHead = settings.redactEidFirst;
+    final showTail = settings.redactEidLast;
+    final head = showHead
+        ? rawEid.substring(0, rawEid.length >= 6 ? 6 : rawEid.length)
+        : '******';
+    final tail = showTail && rawEid.length >= 4
+        ? rawEid.substring(rawEid.length - 4)
+        : '****';
+    if (!showHead && !showTail) {
+      return (text: '************', twoLineFull: false);
+    }
+    return (text: '$head..$tail', twoLineFull: false);
   }
 
   @override
@@ -40,157 +77,185 @@ class EidContainer extends StatelessWidget {
     if (eid == null && status == null) return const SizedBox.shrink();
 
     final tokens = PilotThemeTokens.of(context);
-    final isTinyScreen = MediaQuery.of(context).size.width < 400;
-    final isSmallWidth = MediaQuery.of(context).size.width < 300;
-    final glass = AppSettings().enableGlassUi || tokens.isGlass;
+    final isTinyScreen = MediaQuery.of(context).size.width < 360;
     final freeBytes = extCardResource?.freeNonVolatileMemory ?? 0;
 
-    final content = Material(
+    return Material(
       key: _eidKey,
       color: Colors.transparent,
       child: InkWell(
         onTap: () => onContextMenu(_eidKey),
-        onSecondaryTapDown: (details) => onContextMenu(_eidKey),
+        onSecondaryTapDown: (_) => onContextMenu(_eidKey),
         onLongPress: () => onContextMenu(_eidKey),
-        borderRadius: BorderRadius.circular(tokens.smallRadius + 2),
-        child: Ink(
-          width: double.infinity,
-          height: (isSmallWidth || eid == null) ? 44 : 54,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: glass ? Colors.transparent : tokens.surface,
-            borderRadius: BorderRadius.circular(tokens.smallRadius + 2),
-            border: glass ? null : Border.all(color: tokens.border),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Row(
-                      mainAxisAlignment: eid == null
-                          ? MainAxisAlignment.center
-                          : MainAxisAlignment.start,
+        borderRadius: BorderRadius.circular(tokens.smallRadius),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final formatted = eid != null
+                    ? _formatEidForWidth(eid!, box.maxWidth)
+                    : null;
+                final showEidPrefix =
+                    !isTinyScreen && eid != null && box.maxWidth >= 125;
+
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: formatted?.twoLineFull == true
+                          ? CrossAxisAlignment.start
+                          : CrossAxisAlignment.center,
                       children: [
                         if (eid != null)
-                          const EuiccGoldChipIcon(size: 20, active: true)
+                          Padding(
+                            padding: EdgeInsets.only(
+                              top: formatted?.twoLineFull == true ? 1.5 : 0,
+                            ),
+                            child: Icon(
+                              Icons.memory_rounded,
+                              size: 15,
+                              color: tokens.textTertiary,
+                            ),
+                          )
                         else
                           Icon(
                             Icons.info_outline_rounded,
                             size: 15,
                             color: tokens.danger,
                           ),
-                        const SizedBox(width: 8),
-                        if (!isTinyScreen && eid != null)
-                          Text(
-                            'EID ',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: tokens.textSecondary,
+                        const SizedBox(width: 6),
+                        if (showEidPrefix)
+                          Padding(
+                            padding: EdgeInsets.only(
+                              top: formatted?.twoLineFull == true ? 1.0 : 0,
+                            ),
+                            child: Text(
+                              'EID ',
+                              style: tokens.tabularStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: tokens.textTertiary,
+                              ),
                             ),
                           ),
                         Flexible(
-                          child: Text(
-                            eid != null ? _maskEid(eid) : (status ?? ''),
-                            style: eid != null
-                                ? tokens.tabularStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: tokens.textPrimary,
-                                  )
-                                : TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: tokens.danger,
+                          child: eid != null && formatted?.twoLineFull != true
+                              ? FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    formatted!.text,
+                                    style: tokens.tabularStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: tokens.textPrimary,
+                                    ),
+                                    maxLines: 1,
                                   ),
-                            overflow: TextOverflow.ellipsis,
-                            maxLines: 1,
-                          ),
+                                )
+                              : Text(
+                                  formatted != null
+                                      ? formatted.text
+                                      : (status ?? ''),
+                                  style: eid != null
+                                      ? tokens.tabularStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: tokens.textPrimary,
+                                          height: 1.18,
+                                        )
+                                      : TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: tokens.danger,
+                                        ),
+                                  overflow: TextOverflow.ellipsis,
+                                  maxLines:
+                                      formatted?.twoLineFull == true ? 2 : 1,
+                                ),
                         ),
                       ],
                     ),
-                  ),
-                ],
-              ),
-              if (eid != null && extCardResource != null) ...[
-                const SizedBox(height: 4),
-                LayoutBuilder(
-                  builder: (context, box) {
-                    final showRam = box.maxWidth >= 250;
-                    return Row(
-                      children: [
-                        NvramSegmentedBar(
-                          freeBytes: freeBytes,
-                          segments: showRam ? 10 : 8,
-                          compact: true,
-                        ),
-                        const SizedBox(width: 7),
-                        Expanded(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Text.rich(
-                              TextSpan(
-                                children: [
-                                  TextSpan(
-                                    text: '闪存 ',
-                                    style: TextStyle(color: tokens.textSecondary),
-                                  ),
-                                  TextSpan(
-                                    text: SizeFormatter.format(freeBytes),
-                                    style: tokens.tabularStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: tokens.primary,
-                                    ),
-                                  ),
-                                  if (showRam) ...[
-                                    const TextSpan(text: ' · '),
-                                    TextSpan(
-                                      text: 'RAM ',
-                                      style: TextStyle(
-                                        color: tokens.textSecondary,
-                                      ),
-                                    ),
-                                    TextSpan(
-                                      text: SizeFormatter.format(
-                                        extCardResource!.freeVolatileMemory ?? 0,
-                                      ),
-                                      style: tokens.tabularStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                        color: tokens.secondary,
-                                      ),
-                                    ),
-                                  ],
-                                ],
+                    if (eid != null && extCardResource != null) ...[
+                      const SizedBox(height: 4),
+                      Builder(
+                        builder: (context) {
+                          final showRam = box.maxWidth >= 260;
+                          final showAvailWord = box.maxWidth >= 190;
+                          final segCount = showRam
+                              ? 10
+                              : (box.maxWidth >= 180 ? 8 : 6);
+                          return Row(
+                            children: [
+                              NvramSegmentedBar(
+                                freeBytes: freeBytes,
+                                segments: segCount,
+                                compact: true,
                               ),
-                              style: const TextStyle(fontSize: 11),
-                              maxLines: 1,
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ],
-            ],
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text.rich(
+                                  TextSpan(
+                                    children: [
+                                      TextSpan(
+                                        text: SizeFormatter.format(freeBytes),
+                                        style: tokens.tabularStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: tokens.textSecondary,
+                                        ),
+                                      ),
+                                      if (showAvailWord)
+                                        TextSpan(
+                                          text: ' 可用',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: tokens.textTertiary,
+                                          ),
+                                        ),
+                                      if (showRam) ...[
+                                        TextSpan(
+                                          text: ' · RAM ',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: tokens.textTertiary,
+                                          ),
+                                        ),
+                                        TextSpan(
+                                          text: SizeFormatter.format(
+                                            extCardResource!
+                                                    .freeVolatileMemory ??
+                                                0,
+                                          ),
+                                          style: tokens.tabularStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: tokens.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    ],
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),
     );
-
-    if (glass) {
-      return GlassSurface(
-        radius: tokens.smallRadius + 2,
-        child: content,
-      );
-    }
-    return content;
   }
 }

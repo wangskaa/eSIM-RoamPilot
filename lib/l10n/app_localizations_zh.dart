@@ -9,11 +9,10 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
-  String get addBluetoothReader => 'Add Bluetooth reader';
+  String get addBluetoothReader => '添加蓝牙读卡器';
 
   @override
-  String get bluetoothSetupFailed =>
-      'Unable to set up the Bluetooth reader. Check that Bluetooth is on and the reader is nearby, then try again.';
+  String get bluetoothSetupFailed => '无法配置蓝牙读卡器。请确认蓝牙已开启且读卡器在附近后重试。';
 
   @override
   String get networkStatusTab => '网络状态';
@@ -494,7 +493,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get omapiReaderSubtitle => '通过Open Mobile API的内置SIM卡槽';
 
   @override
-  String get tmapiReaderTitle => 'Telephony API';
+  String get tmapiReaderTitle => '系统电话通道 (TMAPI)';
 
   @override
   String get tmapiReaderSubtitle => '通过Telephony API的内置eSIM';
@@ -782,34 +781,33 @@ class AppLocalizationsZh extends AppLocalizations {
   String get connectingToReader => '正在连接到读卡器...';
 
   @override
-  String get waitingForBluetooth => 'Waiting for Bluetooth to turn on...';
+  String get waitingForBluetooth => '正在等待蓝牙开启…';
 
   @override
-  String get connectingOverBluetooth => 'Connecting over Bluetooth...';
+  String get connectingOverBluetooth => '正在通过蓝牙连接…';
 
   @override
   String connectingOverBluetoothAttempt(int attempt, int total) {
-    return 'Connecting over Bluetooth (attempt $attempt of $total)...';
+    return '正在通过蓝牙连接（第 $attempt/$total 次尝试）…';
   }
 
   @override
-  String get discoveringReaderServices => 'Discovering reader services...';
+  String get discoveringReaderServices => '正在发现读卡器服务…';
 
   @override
-  String get settingUpBluetoothLink => 'Setting up the Bluetooth link...';
+  String get settingUpBluetoothLink => '正在建立蓝牙通信链路…';
 
   @override
-  String get authenticatingWithReader => 'Authenticating with the reader...';
+  String get authenticatingWithReader => '正在与读卡器进行身份认证…';
 
   @override
-  String get initializingReader => 'Initializing the reader...';
+  String get initializingReader => '正在初始化读卡器…';
 
   @override
-  String get switchingReaderToEuiccMode =>
-      'Switching the reader to eUICC mode...';
+  String get switchingReaderToEuiccMode => '正在将读卡器切换至 eUICC 模式…';
 
   @override
-  String get waitingForReaderRestart => 'Waiting for the reader to restart...';
+  String get waitingForReaderRestart => '正在等待读卡器重启…';
 
   @override
   String get moreOptions => '更多选项';
@@ -2354,7 +2352,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editDeviceImeiInfo => '输入 16 位数 (8 字节)。标准 IMEI 以 35 开始。';
 
   @override
-  String get imeiDigits => 'IMEI (Digits)';
+  String get imeiDigits => 'TAC 或 IMEI 数字';
 
   @override
   String get importAction => '导入';
@@ -2482,786 +2480,739 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get downloadBusyCannotLeave =>
-      'Please wait for the current operation to finish.';
+  String get downloadBusyCannotLeave => '请等待当前操作完成后再离开。';
 
   @override
-  String get qrtrReaderTitle => 'Qualcomm modem (QRTR)';
+  String get qrtrReaderTitle => '高通基带直通 (QRTR)';
 
   @override
-  String get qrtrReaderSubtitle =>
-      'Qualcomm\'s low-level modem protocol (requires Shizuku)';
+  String get qrtrReaderSubtitle => '通过高通底层基带协议直连卡片（需 Shizuku 授权）';
 
   @override
-  String get voWifiCallHistory => 'Call history';
+  String get voWifiCallHistory => '通话记录';
 
   @override
-  String get voWifiRefreshCallHistory => 'Refresh call history';
+  String get voWifiRefreshCallHistory => '刷新通话记录';
 
   @override
-  String get voWifiKeypad => 'Keypad';
+  String get voWifiKeypad => '拨号盘';
 
   @override
-  String get voWifiAllCalls => 'All calls';
+  String get voWifiAllCalls => '全部通话';
 
   @override
-  String get voWifiMissed => 'Missed';
+  String get voWifiMissed => '未接来电';
 
   @override
-  String get voWifiCouldNotLoadCallHistoryPullDownToRetry =>
-      'Could not load call history. Pull down to retry.';
+  String get voWifiCouldNotLoadCallHistoryPullDownToRetry => '无法加载通话记录，请下拉重试。';
 
   @override
-  String get voWifiNoCallHistoryYet => 'No call history yet';
+  String get voWifiNoCallHistoryYet => '暂无通话记录';
 
   @override
-  String get voWifiCompleted => 'Completed';
+  String get voWifiCompleted => '已结束';
 
   @override
-  String get voWifiInCall => 'In call';
+  String get voWifiInCall => '通话中';
 
   @override
-  String get voWifiFailed => 'Failed';
+  String get voWifiFailed => '呼叫失败';
 
   @override
-  String get voWifiDeclinedBusy => 'Declined / busy';
+  String get voWifiDeclinedBusy => '已拒接 / 忙线';
 
   @override
-  String get voWifiNotAnswered => 'Not answered';
+  String get voWifiNotAnswered => '无人接听';
 
   @override
-  String get voWifiInterruptedFinalStateUnknown =>
-      'Interrupted · final state unknown';
+  String get voWifiInterruptedFinalStateUnknown => '连接中断 · 最终状态未知';
 
   @override
-  String get voWifiConnecting => 'Connecting';
+  String get voWifiConnecting => '正在接通';
 
   @override
-  String get voWifiIncoming => 'Incoming';
+  String get voWifiIncoming => '呼入';
 
   @override
-  String get voWifiOutgoing => 'Outgoing';
+  String get voWifiOutgoing => '呼出';
 
   @override
-  String get voWifiUnknownCaller => 'Unknown caller';
+  String get voWifiUnknownCaller => '未知号码';
 
   @override
-  String get voWifiDuration => 'Duration';
+  String get voWifiDuration => '通话时长';
 
   @override
-  String get voWifiUseNumberInDialer => 'Use number in dialer';
+  String get voWifiUseNumberInDialer => '填入拨号盘';
 
   @override
-  String get voWifiFilterMessages => 'Filter messages';
+  String get voWifiFilterMessages => '筛选短信';
 
   @override
-  String get voWifiAll => 'All';
+  String get voWifiAll => '全部';
 
   @override
-  String get voWifiInbox => 'Inbox';
+  String get voWifiInbox => '收件箱';
 
   @override
-  String get voWifiSent => 'Sent';
+  String get voWifiSent => '已发送';
 
   @override
-  String get voWifiUnhideToSearch => 'Unhide to search';
+  String get voWifiUnhideToSearch => '解除隐私打码后可搜索';
 
   @override
-  String get voWifiSearch => 'Search';
+  String get voWifiSearch => '搜索短信或号码';
 
   @override
-  String get voWifiNewMessage => 'New message';
+  String get voWifiNewMessage => '新建短信';
 
   @override
-  String get voWifiMessages => 'Messages';
+  String get voWifiMessages => '短信箱';
 
   @override
-  String get voWifiCouldNotLoadMessagesPullDownToRetry =>
-      'Could not load messages. Pull down to retry.';
+  String get voWifiCouldNotLoadMessagesPullDownToRetry => '无法加载短信记录，请下拉重试。';
 
   @override
-  String get voWifiNoConversations => 'No conversations';
+  String get voWifiNoConversations => '暂无短信会话';
 
   @override
-  String get voWifiNoReceivedMessagesYet => 'No received messages yet';
+  String get voWifiNoReceivedMessagesYet => '暂无收到的短信';
 
   @override
-  String get voWifiNoSentMessagesYet => 'No sent messages yet';
+  String get voWifiNoSentMessagesYet => '暂无已发送的短信';
 
   @override
   String get voWifiConnectWiFiCallingAndKeepTheAppIn =>
-      'Connect Wi-Fi calling and keep the app in the foreground to receive calls and SMS.';
+      '连接 Wi-Fi 通话并保持后台常驻或前台在线，即可接收来电与短信。';
 
   @override
-  String get voWifiMessageHidden => 'Message hidden';
+  String get voWifiMessageHidden => '短信内容已打码隐藏';
 
   @override
-  String get voWifiYesterday => 'Yesterday';
+  String get voWifiYesterday => '昨天';
 
   @override
-  String get voWifiConversations => 'Conversations';
+  String get voWifiConversations => '会话视图';
 
   @override
-  String get voWifiReply => 'Reply';
+  String get voWifiReply => '回复';
 
   @override
-  String get voWifiReceived => 'Received';
+  String get voWifiReceived => '已接收';
 
   @override
-  String get voWifiSubmittedDeliveryUnconfirmed =>
-      'Submitted, delivery unconfirmed';
+  String get voWifiSubmittedDeliveryUnconfirmed => '已提交至网络，送达回执未确认';
 
   @override
-  String get voWifiSubmitting => 'Submitting';
+  String get voWifiSubmitting => '正在提交…';
 
   @override
-  String get voWifiRecents => 'Recents';
+  String get voWifiRecents => '最近通话';
 
   @override
-  String get voWifiCall => 'Call';
+  String get voWifiCall => '呼叫';
 
   @override
-  String get voWifiDeleteDigit => 'Delete digit';
+  String get voWifiDeleteDigit => '退格删除';
 
   @override
-  String get voWifiIdle => 'Idle';
+  String get voWifiIdle => '空闲';
 
   @override
-  String get voWifiCalling => 'Calling';
+  String get voWifiCalling => '正在呼叫';
 
   @override
-  String get voWifiRinging => 'Ringing';
+  String get voWifiRinging => '正在振铃';
 
   @override
-  String get voWifiIncomingCall => 'Incoming call';
+  String get voWifiIncomingCall => '来电呼入';
 
   @override
-  String get voWifiEndingCall => 'Ending call';
+  String get voWifiEndingCall => '正在挂断';
 
   @override
-  String get voWifiCallEnded => 'Call ended';
+  String get voWifiCallEnded => '通话已结束';
 
   @override
-  String get voWifiDeclined => 'Declined';
+  String get voWifiDeclined => '已拒接';
 
   @override
-  String get voWifiBusy => 'Busy';
+  String get voWifiBusy => '对方忙线';
 
   @override
-  String get voWifiSubmitted => 'Submitted';
+  String get voWifiSubmitted => '已提交';
 
   @override
-  String get voWifiWiFiCalling => 'Wi-Fi calling';
+  String get voWifiWiFiCalling => 'Wi-Fi 通话';
 
   @override
-  String get voWifiDial => 'Dial';
+  String get voWifiDial => '拨号';
 
   @override
-  String get voWifiBack => 'Back';
+  String get voWifiBack => '返回';
 
   @override
-  String get voWifiConnectionSettings => 'Connection settings';
+  String get voWifiConnectionSettings => '连接参数设置';
 
   @override
-  String get voWifiConnectionOverview => 'Connection overview';
+  String get voWifiConnectionOverview => '连接总览';
 
   @override
-  String get voWifiOverview => 'Overview';
+  String get voWifiOverview => '总览';
 
   @override
-  String get voWifiRecentCalls => 'Recent calls';
+  String get voWifiRecentCalls => '最近通话';
 
   @override
-  String get voWifiIncomingOutgoingAndMissed => 'Incoming, outgoing and missed';
+  String get voWifiIncomingOutgoingAndMissed => '包含呼入、呼出与未接来电';
 
   @override
-  String get voWifiGroupedBySIMAndNumber => 'Grouped by SIM and number';
+  String get voWifiGroupedBySIMAndNumber => '按 SIM 卡与对方号码聚合会话';
 
   @override
-  String get voWifiUSBCCIDSmartCardReader => 'USB CCID smart-card reader';
+  String get voWifiUSBCCIDSmartCardReader => 'USB CCID 智能卡读卡器';
 
   @override
-  String get voWifiBluetoothSIMReader => 'Bluetooth SIM reader';
+  String get voWifiBluetoothSIMReader => '蓝牙 SIM 读卡器';
 
   @override
-  String get voWifiMyNumber => 'My number';
+  String get voWifiMyNumber => '本机号码';
 
   @override
-  String get voWifiCopied => 'Copied';
+  String get voWifiCopied => '已复制';
 
   @override
-  String get voWifiCopyMyNumber => 'Copy my number';
+  String get voWifiCopyMyNumber => '复制本机号码';
 
   @override
-  String get voWifiTheCarrierHasNotSuppliedAPhoneNumber =>
-      'The carrier has not supplied a phone number';
+  String get voWifiTheCarrierHasNotSuppliedAPhoneNumber => '运营商未在卡片中写入本机号码';
 
   @override
-  String get voWifiConnectionDetails => 'Connection details';
+  String get voWifiConnectionDetails => '连接详情';
 
   @override
-  String get voWifiStoppingWiFiCalling => 'Stopping Wi-Fi calling…';
+  String get voWifiStoppingWiFiCalling => '正在断开 Wi-Fi 通话…';
 
   @override
-  String get voWifiPleaseWait => 'Please wait…';
+  String get voWifiPleaseWait => '请稍候…';
 
   @override
-  String get voWifiStopWiFiCalling => 'Stop Wi-Fi calling';
+  String get voWifiStopWiFiCalling => '断开 Wi-Fi 通话';
 
   @override
-  String get voWifiConnect => 'Connect';
+  String get voWifiConnect => '连接 Wi-Fi 通话';
 
   @override
   String get voWifiCarrierSettingsAreDetectedFromTheActiveSIM =>
-      'Carrier settings are detected from the active SIM';
+      '已从当前激活 SIM 卡自动识别运营商参数';
 
   @override
-  String get voWifiEPDGHostOptional => 'ePDG host (optional)';
+  String get voWifiEPDGHostOptional => 'ePDG 服务器地址（可选）';
 
   @override
-  String get voWifiProxyURLOptional => 'Proxy URL (optional)';
+  String get voWifiProxyURLOptional => '代理地址 URL（可选）';
 
   @override
   String get voWifi127001RefersToThisIPhoneNot =>
-      '127.0.0.1 refers to this iPhone, not your Mac. To use a proxy on your Mac, enter its LAN address.';
+      '127.0.0.1 指向当前手机本机；若需使用电脑上的代理，请填写该电脑的局域网 IP 地址。';
 
   @override
-  String get voWifiIMEIOptional => 'IMEI (optional)';
+  String get voWifiIMEIOptional => '自定义 IMEI（可选）';
 
   @override
   String get voWifiStopWiFiCallingBeforeManagingProfilesOrChanging =>
-      'Stop Wi-Fi calling before managing profiles or changing readers.';
+      '管理 eSIM 卡片或切换读卡器前，请先断开 Wi-Fi 通话。';
 
   @override
   String get voWifiCallsUseTheIPhoneSystemCallScreenReaderSMS =>
-      'Calls use the iPhone system call screen. Reader SMS is stored separately from Apple Messages. iOS may pause an idle connection after backgrounding or locking. Returning to the foreground or changing networks checks the connection and reconnects when needed; new calls and SMS wait for verification. Force-quitting ends the session, so reconnect manually after reopening.';
+      '语音来电支持系统通话通知与应用内接听；读卡器短信独立存储在本机加密库中，不写入系统短信。网络切换或返回前台时会自动巡检隧道并按需重连；强行结束进程会断开会话，重新打开后请手动重连。';
 
   @override
-  String get voWifiPhoneNumber => 'Phone number';
+  String get voWifiPhoneNumber => '电话号码';
 
   @override
-  String get voWifiCountryCodeAndNumber => '+ country code and number';
+  String get voWifiCountryCodeAndNumber => '+国家区号与电话号码';
 
   @override
-  String get voWifiHideKeyboard => 'Hide keyboard';
+  String get voWifiHideKeyboard => '收起键盘';
 
   @override
-  String get voWifiCalls => 'Calls';
+  String get voWifiCalls => '语音通话';
 
   @override
   String get voWifiReadyForIncomingCallsSystemAnswerDecline =>
-      'Ready for incoming calls · system Answer / Decline';
+      '已就绪可接听来电 · 支持通知栏接听 / 拒接';
 
   @override
-  String get voWifiConnectWiFiCallingToReceiveCalls =>
-      'Connect Wi-Fi calling to receive calls';
+  String get voWifiConnectWiFiCallingToReceiveCalls => '连接 Wi-Fi 通话后即可接听来电';
 
   @override
-  String get voWifiCallHistoryCouldNotBeSavedOnThisDevice =>
-      'Call history could not be saved on this device';
+  String get voWifiCallHistoryCouldNotBeSavedOnThisDevice => '无法在此设备上保存通话记录';
 
   @override
-  String get voWifiIncomingOutgoingAndMissedCalls =>
-      'Incoming, outgoing and missed calls';
+  String get voWifiIncomingOutgoingAndMissedCalls => '呼入、呼出与未接通话记录';
 
   @override
-  String get voWifiAllMessages => 'All messages';
+  String get voWifiAllMessages => '全部短信';
 
   @override
   String get voWifiYourRecentReaderMessagesWillAppearHere =>
-      'Your recent reader messages will appear here.';
+      '最近通过读卡器收发的短信将显示在此处。';
 
   @override
   String get voWifiStoredOnThisDeviceSubmittedMessagesAreNotConfirmed =>
-      'Stored on this device. Submitted messages are not confirmed delivered.';
+      '仅保存在本机；已提交短信不保证运营商送达回执。';
 
   @override
-  String get voWifiMessage => 'Message';
+  String get voWifiMessage => '短信内容';
 
   @override
-  String get voWifiWriteAMessage => 'Write a message…';
+  String get voWifiWriteAMessage => '输入短信内容…';
 
   @override
-  String get voWifiSending => 'Sending…';
+  String get voWifiSending => '发送中…';
 
   @override
-  String get voWifiSendSMS => 'Send SMS';
+  String get voWifiSendSMS => '发送短信';
 
   @override
-  String get voWifiTo => 'To';
+  String get voWifiTo => '收件方';
 
   @override
-  String get voWifiFrom => 'From';
+  String get voWifiFrom => '发件方';
 
   @override
-  String get voWifiAudioConnected => 'Audio connected';
+  String get voWifiAudioConnected => '语音媒体已连通';
 
   @override
-  String get voWifiAnswer => 'Answer';
+  String get voWifiAnswer => '接听';
 
   @override
-  String get voWifiDecline => 'Decline';
+  String get voWifiDecline => '拒接';
 
   @override
-  String get voWifiHangUp => 'Hang up';
+  String get voWifiHangUp => '挂断';
 
   @override
-  String get voWifiReader => 'Reader';
+  String get voWifiReader => '读卡通道';
 
   @override
-  String get voWifiReady => 'Ready';
+  String get voWifiReady => '已就绪';
 
   @override
-  String get voWifiComplete => 'complete';
+  String get voWifiComplete => '已完成';
 
   @override
-  String get voWifiFailed2 => 'failed';
+  String get voWifiFailed2 => '失败';
 
   @override
-  String get voWifiInProgress => 'in progress';
+  String get voWifiInProgress => '进行中';
 
   @override
-  String get voWifiWaiting => 'waiting';
+  String get voWifiWaiting => '等待中';
 
   @override
-  String get voWifiWiFiCallingConnectionProgress =>
-      'Wi-Fi calling connection progress';
+  String get voWifiWiFiCallingConnectionProgress => 'Wi-Fi 通话握手进度';
 
   @override
-  String get voWifiCheckingConnection => 'Checking connection…';
+  String get voWifiCheckingConnection => '正在检查连接状态…';
 
   @override
-  String get voWifiReadingTheActiveSIM => 'Reading the active SIM…';
+  String get voWifiReadingTheActiveSIM => '正在读取激活 SIM 卡鉴权信息…';
 
   @override
-  String get voWifiPreparingEPDGNetworkPath => 'Preparing ePDG network path…';
+  String get voWifiPreparingEPDGNetworkPath => '正在准备 ePDG 网络路由…';
 
   @override
-  String get voWifiWaitingForTheFirstEPDGResponse =>
-      'Waiting for the first ePDG response…';
+  String get voWifiWaitingForTheFirstEPDGResponse => '正在等待 ePDG 首次响应…';
 
   @override
-  String get voWifiWaitingForCarrierAuthentication =>
-      'Waiting for carrier authentication…';
+  String get voWifiWaitingForCarrierAuthentication => '正在等待运营商身份鉴权…';
 
   @override
-  String get voWifiRespondingToCarrierIdentityRequest =>
-      'Responding to carrier identity request…';
+  String get voWifiRespondingToCarrierIdentityRequest => '正在响应运营商身份标识请求…';
 
   @override
-  String get voWifiProcessingSIMAKAAuthentication =>
-      'Processing SIM AKA authentication…';
+  String get voWifiProcessingSIMAKAAuthentication => '正在执行 SIM AKA 双向鉴权…';
 
   @override
-  String get voWifiWaitingForCarrierAuthenticationResult =>
-      'Waiting for carrier authentication result…';
+  String get voWifiWaitingForCarrierAuthenticationResult => '正在等待运营商鉴权结果…';
 
   @override
-  String get voWifiConfirmingTheAuthenticatedTunnel =>
-      'Confirming the authenticated tunnel…';
+  String get voWifiConfirmingTheAuthenticatedTunnel => '正在确认已认证的加密隧道…';
 
   @override
-  String get voWifiPreparingTheEncryptedTunnel =>
-      'Preparing the encrypted tunnel…';
+  String get voWifiPreparingTheEncryptedTunnel => '正在初始化 IPSec 加密隧道…';
 
   @override
-  String get voWifiConnectingToTheCarrierEPDG =>
-      'Connecting to the carrier ePDG…';
+  String get voWifiConnectingToTheCarrierEPDG => '正在连接运营商 ePDG 网关…';
 
   @override
-  String get voWifiRegisteringWithIMS => 'Registering with IMS…';
+  String get voWifiRegisteringWithIMS => '正在向运营商 IMS 核心网注册…';
 
   @override
-  String get voWifiIMSRegistered => 'IMS registered';
+  String get voWifiIMSRegistered => 'IMS 已注册在线';
 
   @override
-  String get voWifiWaitingForIMSRegistration => 'Waiting for IMS registration…';
+  String get voWifiWaitingForIMSRegistration => '正在等待 IMS 注册完成…';
 
   @override
-  String get voWifiConnectionInterruptedRetrying =>
-      'Connection interrupted; retrying…';
+  String get voWifiConnectionInterruptedRetrying => '连接中断，正在自动重连…';
 
   @override
-  String get voWifiConnectionFailed => 'Connection failed';
+  String get voWifiConnectionFailed => 'Wi-Fi 通话连接失败';
 
   @override
   String get voWifiSessionStoppedWhileTheAppWasInTheBackground =>
-      'Session stopped while the app was in the background';
+      '应用处于后台期间会话已停止';
 
   @override
-  String get voWifiDisconnected => 'Disconnected';
+  String get voWifiDisconnected => '未连接';
 
   @override
-  String get voWifiReadyToConnectWithTheActiveSIM =>
-      'Ready to connect with the active SIM';
+  String get voWifiReadyToConnectWithTheActiveSIM => '已就绪，可使用当前激活 SIM 卡发起连接';
 
   @override
-  String get voWifiShowSensitiveInformation => 'Show sensitive information';
+  String get voWifiShowSensitiveInformation => '显示完整号码与正文';
 
   @override
-  String get voWifiHideSensitiveInformation => 'Hide sensitive information';
+  String get voWifiHideSensitiveInformation => '隐藏敏感号码与正文';
 
   @override
-  String get voWifiTheActionCouldNotBeCompletedTryAgain =>
-      'The action could not be completed. Try again.';
+  String get voWifiTheActionCouldNotBeCompletedTryAgain => '操作未能完成，请重试。';
 
   @override
-  String get voWifiSpeaker => 'Speaker';
+  String get voWifiSpeaker => '扬声器';
 
   @override
-  String get voWifiMute => 'Mute';
+  String get voWifiMute => '静音';
 
   @override
-  String get voWifiHideKeypad => 'Hide keypad';
+  String get voWifiHideKeypad => '收起拨号盘';
 
   @override
-  String get voWifiEndCall => 'End call';
+  String get voWifiEndCall => '结束通话';
 
   @override
-  String get voWifiDeleteRecords => 'Delete records?';
+  String get voWifiDeleteRecords => '确认删除记录？';
 
   @override
-  String get voWifiCancel => 'Cancel';
+  String get voWifiCancel => '取消';
 
   @override
-  String get voWifiDelete => 'Delete';
+  String get voWifiDelete => '删除';
 
   @override
-  String get voWifiCouldNotUpdateRecordsTryAgain =>
-      'Could not update records. Try again.';
+  String get voWifiCouldNotUpdateRecordsTryAgain => '无法更新记录，请重试。';
 
   @override
-  String get voWifiDone => 'Done';
+  String get voWifiDone => '完成';
 
   @override
-  String get voWifiEdit => 'Edit';
+  String get voWifiEdit => '批量管理';
 
   @override
-  String get voWifiDeselectAll => 'Deselect all';
+  String get voWifiDeselectAll => '取消全选';
 
   @override
-  String get voWifiSelectAll => 'Select all';
+  String get voWifiSelectAll => '全选';
 
   @override
-  String get voWifiDeleteSelected => 'Delete selected';
+  String get voWifiDeleteSelected => '删除所选';
 
   @override
-  String get voWifiRead => 'Read';
+  String get voWifiRead => '标记已读';
 
   @override
   String voWifiDeleteRecordCount(int count) {
-    return 'Delete the $count selected records from this device? This cannot be undone.';
+    return '确定从本机删除所选的 $count 条记录？此操作不可撤销。';
   }
 
   @override
   String voWifiSelectedRecordCount(int count) {
-    return '$count records selected';
+    return '已选择 $count 条记录';
   }
 
   @override
-  String get voWifiIMEIMustContain15Digits => 'IMEI must contain 15 digits';
+  String get voWifiIMEIMustContain15Digits => 'IMEI 必须为 15 位纯数字';
 
   @override
   String get voWifiIMEIMustHave15DigitsAndAValidCheck =>
-      'IMEI must have 15 digits and a valid check digit';
+      'IMEI 必须为 15 位数字且通过 Luhn 校验位验证';
 
   @override
-  String get voWifiCouldNotSaveWiFiCallingSettings =>
-      'Could not save Wi-Fi calling settings';
+  String get voWifiCouldNotSaveWiFiCallingSettings => '无法保存 Wi-Fi 通话配置';
 
   @override
   String get voWifiTheNativeWiFiCallingEngineIsUnavailableIn =>
-      'The native Wi-Fi calling engine is unavailable in this build';
+      '当前构建版本未内置原生 Wi-Fi 通话引擎';
 
   @override
   String get voWifiCallKitRejectedTheTransactionBecauseTheAppNeedsThe =>
-      'CallKit rejected the transaction because the app needs the VoIP background mode.';
+      '系统通话服务拒绝了该请求，请确认后台通话权限已开启。';
 
   @override
-  String get voWifiAWiFiCallingSessionIsAlreadyActive =>
-      'A Wi-Fi calling session is already active';
+  String get voWifiAWiFiCallingSessionIsAlreadyActive => '已有正在运行的 Wi-Fi 通话会话';
 
   @override
-  String get voWifiThisReaderDoesNotSupportWiFiCalling =>
-      'This reader does not support Wi-Fi calling';
+  String get voWifiThisReaderDoesNotSupportWiFiCalling => '当前读卡通道不支持 Wi-Fi 通话';
 
   @override
   String get voWifiConnectThisReaderInManageBeforeStartingWiFi =>
-      'Connect this reader in Manage before starting Wi-Fi calling';
+      '请先在卡片管理页连接此读卡器，再启动 Wi-Fi 通话';
 
   @override
-  String get voWifiTheSIMReaderDisconnected => 'The SIM reader disconnected';
+  String get voWifiTheSIMReaderDisconnected => 'SIM 读卡器连接已断开';
 
   @override
-  String get voWifiTheActiveSIMDidNotProvideAnIMSI =>
-      'The active SIM did not provide an IMSI';
+  String get voWifiTheActiveSIMDidNotProvideAnIMSI => '当前激活 SIM 卡未返回有效的 IMSI';
 
   @override
-  String get voWifiWiFiCallingIsNotReady => 'Wi-Fi calling is not ready';
+  String get voWifiWiFiCallingIsNotReady => 'Wi-Fi 通话尚未就绪';
 
   @override
-  String get voWifiIMSMessagingIsNotRegistered =>
-      'IMS messaging is not registered';
+  String get voWifiIMSMessagingIsNotRegistered => 'IMS 短信通道尚未完成注册';
 
   @override
-  String get voWifiSIMSessionChanged => 'SIM session changed';
+  String get voWifiSIMSessionChanged => 'SIM 卡会话已变更';
 
   @override
-  String get voWifiSIMSessionHasEnded => 'SIM session has ended';
+  String get voWifiSIMSessionHasEnded => 'SIM 卡会话已结束';
 
   @override
-  String get voWifiSIMSessionWasCancelled => 'SIM session was cancelled.';
+  String get voWifiSIMSessionWasCancelled => 'SIM 卡会话已取消。';
 
   @override
-  String get voWifiIncomingSMSCouldNotBeSavedOnThisDevice =>
-      'Incoming SMS could not be saved on this device';
+  String get voWifiIncomingSMSCouldNotBeSavedOnThisDevice => '收到的短信无法保存到本机存储';
 
   @override
   String get voWifiMicrophonePermissionIsRequiredToMakeACall =>
-      'Microphone permission is required to make a call.';
+      '发起语音通话前需要授予麦克风权限。';
 
   @override
-  String get voWifiOpenTheAppToConnectVoWiFi =>
-      'Open the app to connect VoWiFi.';
+  String get voWifiOpenTheAppToConnectVoWiFi => '请打开应用以连接 Wi-Fi 通话。';
 
   @override
   String get voWifiStopTheCurrentVoWiFiSessionBeforeConnecting =>
-      'Stop the current VoWiFi session before connecting.';
+      '发起新连接前，请先断开当前 Wi-Fi 通话会话。';
 
   @override
-  String get voWifiConnectionCancelled => 'Connection cancelled.';
+  String get voWifiConnectionCancelled => '连接已取消。';
 
   @override
   String get voWifiTheSIMReaderDidNotAnswerWithin30Seconds =>
-      'The SIM reader did not answer within 30 seconds.';
+      'SIM 读卡器在 30 秒内未响应。';
 
   @override
-  String get voWifiNewWiFiSMS => 'New Wi-Fi SMS';
+  String get voWifiNewWiFiSMS => '收到新 Wi-Fi 短信';
 
   @override
-  String get voWifiOpenToReadYourMessage =>
-      'Open the app to read your message.';
+  String get voWifiOpenToReadYourMessage => '点击打开应用查看完整短信。';
 
   @override
-  String get voWifiReaderInUse =>
-      'Wi-Fi calling is using the reader. Stop it before managing profiles.';
+  String get voWifiReaderInUse => 'Wi-Fi 通话正在占用读卡器，请先断开后再管理卡片。';
 
   @override
-  String get voWifiCouldNotConfirmConnectionState =>
-      'Could not confirm the current connection state';
+  String get voWifiCouldNotConfirmConnectionState => '无法确认当前 Wi-Fi 通话连接状态';
 
   @override
-  String get voWifiCannotCorrectSIMCommandLength =>
-      'Cannot correct SIM command length';
+  String get voWifiCannotCorrectSIMCommandLength => '无法自动修正 SIM APDU 指令长度';
 
   @override
-  String get voWifiIncompleteSIMResponse => 'Incomplete SIM response';
+  String get voWifiIncompleteSIMResponse => 'SIM 卡返回的响应数据不完整';
 
   @override
-  String get voWifiInvalidSIMCommandBatch => 'Invalid SIM command batch';
+  String get voWifiInvalidSIMCommandBatch => '无效的 SIM 批量指令请求';
 
   @override
-  String get voWifiInvalidSIMCommandBatchSize =>
-      'Invalid SIM command batch size';
+  String get voWifiInvalidSIMCommandBatchSize => 'SIM 批量指令数量超出限制';
 
   @override
-  String get voWifiInvalidSIMCommandEncoding => 'Invalid SIM command encoding';
+  String get voWifiInvalidSIMCommandEncoding => '无效的 SIM 指令编码格式';
 
   @override
-  String get voWifiInvalidWiFiCallingResponse =>
-      'Invalid Wi-Fi calling response';
+  String get voWifiInvalidWiFiCallingResponse => '无效的 Wi-Fi 通话引擎响应';
 
   @override
-  String get voWifiInvalidIncomingSMSSegments =>
-      'Invalid incoming SMS segments';
+  String get voWifiInvalidIncomingSMSSegments => '入站短信分片格式无效';
 
   @override
-  String get voWifiSIMResponseExceedsSizeLimit =>
-      'SIM response exceeds size limit';
+  String get voWifiSIMResponseExceedsSizeLimit => 'SIM 卡响应数据超出长度限制';
 
   @override
   String get voWifiTheSIMReaderDidNotReconnectPleaseRetry =>
-      'The SIM reader did not reconnect. Please retry.';
+      'SIM 读卡器未能自动重连，请手动重试。';
 
   @override
   String get voWifiTheSIMReaderDisconnectedReconnectItAndTryWi =>
-      'The SIM reader disconnected. Reconnect it and try Wi-Fi calling again.';
+      'SIM 读卡器已断开，请重新连接读卡器后再试 Wi-Fi 通话。';
 
   @override
-  String get voWifiTheNativeEngineReportedAnError =>
-      'The native engine reported an error';
+  String get voWifiTheNativeEngineReportedAnError => '原生 Wi-Fi 通话引擎报告异常';
 
   @override
-  String get voWifiTooManySIMResponseContinuations =>
-      'Too many SIM response continuations';
+  String get voWifiTooManySIMResponseContinuations => 'SIM 卡分段响应次数过多';
 
   @override
-  String get voWifiUnknownWiFiCallingCallback =>
-      'Unknown Wi-Fi calling callback';
+  String get voWifiUnknownWiFiCallingCallback => '收到未知的 Wi-Fi 通话回调事件';
 
   @override
   String voWifiSimStatus(String status) {
-    return 'SIM status $status';
+    return 'SIM 状态 $status';
   }
 
   @override
-  String get adbBridgeTitle => 'Connect using computer';
+  String get adbBridgeTitle => '通过电脑 ADB 连接';
 
   @override
-  String get adbBridgeSubtitle =>
-      'Reach the card over a one-time ADB session — no root, no Shizuku';
+  String get adbBridgeSubtitle => '通过一次性 ADB 会话直连卡片 — 免 Root、免 Shizuku';
 
   @override
   String get adbBridgeDescription =>
-      'Opening a channel to the card needs a caller the system trusts, which the app is not. The shell user is, and a computer can start a helper as shell over ADB.\n\nWith the phone plugged in and USB debugging on, open the connection, copy the command, and run it on the computer while the timer is going. Keep that terminal open — closing it ends the session. Reconnect after a reboot or an app update.';
+      '访问本机 SIM/eUICC 通道需要系统信任的调用身份，普通应用默认无此权限，而电脑可通过 ADB 以 shell 身份启动临时桥接助手。\n\n将手机连接电脑并开启 USB 调试后，点击开始连接，复制下方命令并在倒计时内于电脑终端执行。请保持该终端窗口开启（关闭即结束会话）；重启手机或更新应用后需重新连接。';
 
   @override
-  String get adbBridgeStart => 'Start connection';
+  String get adbBridgeStart => '开始连接';
 
   @override
-  String get adbBridgeRestart => 'Start connection again';
+  String get adbBridgeRestart => '重新开始连接';
 
   @override
-  String get adbBridgeDisconnect => 'Disconnect';
+  String get adbBridgeDisconnect => '断开连接';
 
   @override
-  String get adbBridgeCopy => 'Copy ADB command';
+  String get adbBridgeCopy => '复制 ADB 命令';
 
   @override
-  String get adbBridgeCopied => 'Command copied';
+  String get adbBridgeCopied => '命令已复制';
 
   @override
-  String get adbBridgeConnected => 'Connected';
+  String get adbBridgeConnected => '已连接';
 
   @override
-  String get adbBridgeWaiting => 'Waiting for the computer…';
+  String get adbBridgeWaiting => '正在等待电脑端执行…';
 
   @override
-  String get adbBridgeDisconnected => 'Not connected';
+  String get adbBridgeDisconnected => '未连接';
 
   @override
   String adbBridgeWindow(int seconds) {
-    return 'Run the command within ${seconds}s.';
+    return '请在 $seconds 秒内于电脑终端执行该命令。';
   }
 
   @override
-  String get seHalReaderTitle => 'SE HAL (direct access)';
+  String get seHalReaderTitle => 'SE HAL（底层直通）';
 
   @override
-  String get seHalReaderSubtitle =>
-      'SIM cards and built-in eSIMs through the Secure Element HAL (requires Shizuku)';
+  String get seHalReaderSubtitle => '通过安全元件 HAL 直连 SIM 卡与内置 eSIM（需 Shizuku 授权）';
 
   @override
-  String get seHalAdvancedSettings => 'SE HAL advanced settings';
+  String get seHalAdvancedSettings => 'SE HAL 高级设置';
 
   @override
   String seHalBorrowSlot(int slot) {
-    return 'SIM$slot: borrow channel 1';
+    return 'SIM$slot：借用通道 1';
   }
 
   @override
-  String get seHalBorrowHint =>
-      'Off opens a new channel. Turn on only if channel 1 already has ISD-R selected.';
+  String get seHalBorrowHint => '关闭时将新建逻辑通道；仅当通道 1 已选中 ISD-R 时才可开启。';
 
   @override
-  String get seHalBorrowTitle => 'Borrow channel 1?';
+  String get seHalBorrowTitle => '借用通道 1？';
 
   @override
   String seHalBorrowWarning(int slot) {
-    return 'Turn this on only if channel 1 on SIM$slot has ISD-R selected right now; commands sent to another application can have unpredictable effects. Turn it off again after changing the card.';
+    return '仅当 SIM$slot 的通道 1 当前已处于 ISD-R 选中态时才可开启；向其他应用发送指令可能导致异常。操作完成后请及时关闭。';
   }
 
   @override
-  String get seHalBorrowConfirm => 'Borrow';
+  String get seHalBorrowConfirm => '确认借用';
 
   @override
-  String get seHalDownloadTitle => 'SE HAL: experimental download';
+  String get seHalDownloadTitle => 'SE HAL：实验性下载写卡';
 
   @override
   String get seHalInstallWarning =>
-      'This installs the profile and keeps the existing ones. Do not use another LPA or remove the SIM until it finishes. If it fails, check the profile list before using the activation code again.';
+      '此操作将写入新配置并保留现有卡片。完成前请勿使用其他 LPA 或拔出 SIM 卡；若失败请先刷新列表核对后再重试激活码。';
 
   @override
   String get seHalPreviewWarning =>
-      'The preview talks to the server and the card but installs nothing; you confirm again before installing. Do not use another LPA meanwhile.';
+      '预览仅与服务器及卡片握手核验，不会实际写入；正式安装前会再次确认。期间请勿同时使用其他 LPA。';
 
   @override
-  String get seHalAcceptInstall => 'Install';
+  String get seHalAcceptInstall => '立即安装';
 
   @override
-  String get seHalContinuePreview => 'Continue to preview';
+  String get seHalContinuePreview => '继续预览';
 
   @override
-  String get seHalDownloadUnusedQr => 'Download (unused QR only)';
+  String get seHalDownloadUnusedQr => '下载（仅限未使用的二维码）';
 
   @override
-  String get seHalReturnToEnable => 'Return to profiles to enable';
+  String get seHalReturnToEnable => '返回卡片列表启用';
 
   @override
-  String get seHalSwitchTitle => 'SE HAL: enable profile';
+  String get seHalSwitchTitle => 'SE HAL：启用配置';
 
   @override
-  String get seHalDisableTitle => 'SE HAL: disable profile';
+  String get seHalDisableTitle => 'SE HAL：停用配置';
 
   @override
-  String get seHalEnableWarning =>
-      'The currently enabled profile will be disabled, and the connection may drop for a moment. If the result is unclear, restart the device and check before trying again.';
+  String get seHalEnableWarning => '当前已启用的配置将被停用，移动网络会短暂重连。若状态未更新，请先重启手机核对后再试。';
 
   @override
-  String get seHalDisableWarning =>
-      'Calls and data through this profile will stop. If the result is unclear, restart the device and check before trying again.';
+  String get seHalDisableWarning => '停用后该配置的通话与数据将中断。若状态未更新，请先重启手机核对后再试。';
 
   @override
-  String get seHalAcceptSwitch => 'Enable';
+  String get seHalAcceptSwitch => '启用';
 
   @override
-  String get seHalAcceptDisable => 'Disable';
+  String get seHalAcceptDisable => '停用';
 
   @override
-  String get seHalStateChanged =>
-      'Profile state changed. Restart the device if the connection does not come back.';
+  String get seHalStateChanged => '配置状态已变更；若信号未自动恢复，请重启设备。';
 
   @override
   String seHalStateUnknown(String error) {
-    return 'SE HAL: $error\nThe result is unknown. Refresh to check the profile state before trying again.';
+    return 'SE HAL：$error\n当前执行结果未知，请先刷新列表核对卡片状态后再重试。';
   }
 
   @override
   String get seHalInstallNotVerified =>
-      'SE HAL: the installation could not be confirmed. Check the profile list before using the activation code again.';
+      'SE HAL：无法确认写入状态，请先刷新卡片列表核对后再决定是否重试激活码。';
 
   @override
   String seHalDeleteUnknown(String error) {
-    return 'The deletion could not be confirmed: $error\nRefresh the profile list to check.';
+    return '无法确认删除状态：$error\n请刷新卡片列表核对。';
   }
 
   @override
-  String get pluginEsimCcRewards => 'eSIM.cc Rewards';
+  String get pluginEsimCcRewards => 'eSIM.cc 积分奖励';
 
   @override
-  String get pluginEsimCcPortal => 'eSIM.cc Portal';
+  String get pluginEsimCcPortal => 'eSIM.cc 控制台';
 
   @override
-  String get pluginEsimGgProfile => 'eSIM.gg Profile';
+  String get pluginEsimGgProfile => 'eSIM.gg 账户资料';
 
   @override
-  String get pluginEsimGgPortal => 'eSIM.gg Portal';
+  String get pluginEsimGgPortal => 'eSIM.gg 控制台';
 
   @override
-  String get pluginEsimGgWelcome => 'Welcome to eSIM.gg Portal';
+  String get pluginEsimGgWelcome => '欢迎访问 eSIM.gg 控制台';
 
   @override
-  String get pluginVisitWebsite => 'Visit Website';
+  String get pluginVisitWebsite => '访问官网';
 
   @override
-  String get omapiEuiccDetectedTitle => 'Keep this eUICC available';
+  String get omapiEuiccDetectedTitle => '保持此 eUICC 卡槽处于开启状态';
 
   @override
   String get omapiEuiccSystemDisableWarning =>
-      'Disabling this SIM/eSIM slot in Android system settings may stop OMAPI from detecting it. Enable or switch profiles in this app instead. If the slot is already disabled, re-enable it in system settings and refresh the reader list.';
+      '在 Android 系统设置中停用该 SIM/eSIM 卡槽可能导致 OMAPI 无法检测到芯片；请直接在本应用内切换或停用卡片配置。若系统卡槽已关闭，请先在系统设置中重新开启后再刷新读卡器列表。';
 
   @override
-  String get deleteNotificationHistoryEntry => 'Delete local history entry';
+  String get deleteNotificationHistoryEntry => '删除本地通知历史记录';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -3269,11 +3220,282 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   AppLocalizationsZhTw() : super('zh_TW');
 
   @override
-  String get addBluetoothReader => 'Add Bluetooth reader';
+  String get addBluetoothReader => '新增藍牙讀卡器';
 
   @override
-  String get bluetoothSetupFailed =>
-      'Unable to set up the Bluetooth reader. Check that Bluetooth is on and the reader is nearby, then try again.';
+  String get bluetoothSetupFailed => '無法設定藍牙讀卡器。請確認藍牙已開啟且讀卡器在附近後重試。';
+
+  @override
+  String get networkStatusTab => '網路狀態';
+
+  @override
+  String get networkStatusTitle => '網路註冊狀態';
+
+  @override
+  String get networkStatusSubtitle => '僅在本機讀取 Android 訂閱與無線電狀態';
+
+  @override
+  String get networkStatusPrivacy =>
+      '此頁面僅在本機讀取 Android 訂閱與無線電狀態；不會讀取簡訊、修改 eSIM 設定，也不會上傳這些狀態。';
+
+  @override
+  String get networkStatusPermissionRequired => '需要電話狀態權限';
+
+  @override
+  String get networkStatusPermissionMessage =>
+      '授予電話狀態權限後，應用程式才能讀取 Android 活動訂閱、網路註冊及訊號狀態。本頁不讀取簡訊或設定檔內容。';
+
+  @override
+  String get networkStatusGrantPermission => '授予電話狀態權限';
+
+  @override
+  String get networkStatusNoSubscriptions =>
+      'Android 未回報活動訂閱。僅透過 OMAPI 暴露的可插拔 eUICC 可能不會顯示於此處。';
+
+  @override
+  String get networkStatusUnavailable => 'Android 無法在此裝置上提供訂閱狀態。';
+
+  @override
+  String get networkStatusUnsupported => '即時狀態需要 Android 12 或更高版本及可用的電話訂閱服務。';
+
+  @override
+  String get networkStatusSubscription => '訂閱';
+
+  @override
+  String get networkStatusCarrier => '電信商';
+
+  @override
+  String networkStatusSlot(int slot) {
+    return 'SIM 卡槽 $slot';
+  }
+
+  @override
+  String get networkStatusVoiceRegistration => '語音註冊狀態';
+
+  @override
+  String get networkStatusInService => '已註冊';
+
+  @override
+  String get networkStatusOutOfService => '未註冊';
+
+  @override
+  String get networkStatusEmergencyOnly => '僅限緊急呼叫';
+
+  @override
+  String get networkStatusRadioOff => '無線電已關閉';
+
+  @override
+  String get networkStatusRoaming => '漫遊';
+
+  @override
+  String get networkStatusSignal => '訊號';
+
+  @override
+  String get networkStatusYes => '是';
+
+  @override
+  String get networkStatusNo => '否';
+
+  @override
+  String get networkStatusWaiting => '正在等待 Android 電話狀態…';
+
+  @override
+  String get networkStatusLimits =>
+      'dBm 是 Android 回報的有效基地台訊號讀數；語音已註冊不代表簡訊一定能送達。';
+
+  @override
+  String get wfcTitle => 'Wi-Fi 通話';
+
+  @override
+  String get wfcSubtitle => '依訂閱控制手機自身的 IMS 開關';
+
+  @override
+  String get wfcRootRequired =>
+      'Wi-Fi 通話需要 Root：平台 Setter 為簽章級權限，因此此處直接寫入訂閱資料表。';
+
+  @override
+  String get wfcModeWifiOnly => '僅 Wi-Fi';
+
+  @override
+  String get wfcModeCellularPreferred => '行動網路優先';
+
+  @override
+  String get wfcModeWifiPreferred => 'Wi-Fi 優先';
+
+  @override
+  String get wfcModeUnknown => '未知';
+
+  @override
+  String get wfcEnabled => '已開啟';
+
+  @override
+  String get wfcRoamingEnabled => '漫遊';
+
+  @override
+  String get wfcReloadHint => '執行中的 IMS 堆疊會沿用舊值，直到重新讀取。重新載入會重啟一次射頻。';
+
+  @override
+  String get wfcReload => '重新載入 IMS';
+
+  @override
+  String get wfcReloaded => 'IMS 已重新載入';
+
+  @override
+  String get wfcWriteFailed => '訂閱資料表拒絕了此次修改。';
+
+  @override
+  String get wfcNoSubscription => '目前讀卡器沒有可用的訂閱。';
+
+  @override
+  String get smsRelayTab => '簡訊轉發';
+
+  @override
+  String get locationConsoleTab => '虛擬定位';
+
+  @override
+  String get proxyConsoleTab => '網路代理';
+
+  @override
+  String get smsRelayTitle => '簡訊轉發';
+
+  @override
+  String get smsRelaySubtitle => '將收到的簡訊轉發至您設定的 HTTPS Webhook 或 Telegram 目的地。';
+
+  @override
+  String get smsRelayPrivacy =>
+      '啟用後，寄件者、完整簡訊內文（可能含驗證碼）及可用的卡槽、訂閱 ID、電信商資訊會傳送至所選 HTTPS Webhook 或 Telegram 會話。群組和頻道成員可能看到這些訊息。本應用程式不儲存簡訊內文，也不寫入日誌；請僅設定您本人控制的目的地。';
+
+  @override
+  String get smsRelayUnavailable =>
+      '簡訊轉發僅包含於 eSIM-RoamPilot Android APK 中；此建置版本無法接收簡訊。';
+
+  @override
+  String get smsRelayPermissionRequired => '需要接收簡訊權限';
+
+  @override
+  String get smsRelayPermissionHelp =>
+      '需要 RECEIVE_SMS 才能接收 Android 投遞的入站簡訊。本應用程式不請求讀取簡訊歷史或傳送簡訊的權限。';
+
+  @override
+  String get smsRelayGrantPermission => '授予簡訊權限';
+
+  @override
+  String get smsRelayForwardingEnabled => '轉發收到的簡訊';
+
+  @override
+  String get smsRelayDestination => '投遞目標';
+
+  @override
+  String get smsRelayWebhook => 'HTTPS Webhook';
+
+  @override
+  String get smsRelayTelegram => 'Telegram Bot';
+
+  @override
+  String get smsRelayTelegramSetupHelp =>
+      '透過 @BotFather 建立專用 Bot。私訊可傳送 /start 後點按「尋找私訊」。群組或頻道請加入有發訊權限的 Bot，手動填寫負數 Chat ID，核對並測試後再開啟。遠端控制共用此 Chat ID：選擇群組/頻道後私訊遠控暫停，改回私訊目的地恢復；群內控制仍被禁止。尋找功能使用 getUpdates，不能同時設定 Bot Webhook。';
+
+  @override
+  String get smsRelayBotToken => 'Telegram Bot Token';
+
+  @override
+  String get smsRelayTelegramTokenStored =>
+      'Telegram Bot Token 已使用 Android Keystore 加密儲存。';
+
+  @override
+  String get smsRelayPrivateChat => 'Telegram 目的地 Chat ID（群組/頻道為負數）';
+
+  @override
+  String get smsRelayFindPrivateChat => '尋找私訊';
+
+  @override
+  String get smsRelayConfirmPrivateChat => '確認 Telegram 目的地';
+
+  @override
+  String smsRelayDiscoveredPrivateChat(String displayName, String chatId) {
+    return '發現帳號 $displayName（Chat ID $chatId）。請確認這是您自己的帳號；簡訊內文會轉發至此處。';
+  }
+
+  @override
+  String get smsRelayUsePrivateChat => '使用此私訊';
+
+  @override
+  String get smsRelayPrivateChatNotFound =>
+      '找不到待處理的私訊 /start 訊息。請開啟 Bot 傳送 /start 後重試。';
+
+  @override
+  String get smsRelayInvalidPrivateChat =>
+      '請填寫非零數字 Chat ID，或先尋找私訊；群組和頻道使用負數 ID。';
+
+  @override
+  String get smsRelayBotTokenRequired => '儲存前請輸入 Telegram Bot Token。';
+
+  @override
+  String get smsRelayTelegramRequestFailed =>
+      'Telegram 請求失敗。請檢查 Token、網路、目的地 Chat ID 及 Bot 發訊權限。';
+
+  @override
+  String get smsRelayTestTelegram => '傳送測試訊息';
+
+  @override
+  String get smsRelayTelegramTestSent => 'Telegram 測試訊息已傳送。';
+
+  @override
+  String get smsRelayEndpoint => 'HTTPS Webhook 位址';
+
+  @override
+  String get smsRelayEndpointHint => 'https://your-server.example/api/sms';
+
+  @override
+  String get smsRelayToken => 'Bearer Token';
+
+  @override
+  String get smsRelayTokenHint => '留空代表保留已儲存的 Token';
+
+  @override
+  String get smsRelayTokenStored => 'Bearer Token 使用 Android Keystore 加密儲存。';
+
+  @override
+  String get smsRelayInvalidEndpoint =>
+      '請輸入含主機名稱的絕對 HTTPS URL；URL 中不得包含帳號、密碼或片段。';
+
+  @override
+  String get smsRelayTokenRequired => '儲存前請輸入 Bearer Token。';
+
+  @override
+  String get smsRelaySettingsFailed => '無法讀取或儲存簡訊轉發設定。';
+
+  @override
+  String get smsRelaySaved => '簡訊轉發設定已儲存。';
+
+  @override
+  String get smsRelayClearToken => '刪除已儲存的憑證？';
+
+  @override
+  String get smsRelayClearTokenConfirm =>
+      '這會刪除 Webhook 與 Telegram Bot Token，並關閉簡訊轉發。';
+
+  @override
+  String get smsRelayForgetToken => '刪除憑證';
+
+  @override
+  String get smsRelaySave => '儲存';
+
+  @override
+  String get smsRelayPermissionDenied => '簡訊權限已拒絕。請在應用程式設定中授予權限後再啟用轉發。';
+
+  @override
+  String get smsRelayNoDelivery => '尚未轉發過簡訊。';
+
+  @override
+  String smsRelayDeliveryFailed(String error) {
+    return '上次投遞失敗（$error）。不會自動重試。';
+  }
+
+  @override
+  String smsRelayLastDelivery(String time) {
+    return '最近一次成功投遞：$time';
+  }
 
   @override
   String get settingsTitle => '設定';
@@ -3483,7 +3705,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get omapiReaderSubtitle => '透過Open Mobile API的內建SIM卡槽';
 
   @override
-  String get tmapiReaderTitle => 'Telephony API';
+  String get tmapiReaderTitle => '系統電話通道 (TMAPI)';
 
   @override
   String get tmapiReaderSubtitle => '透過Telephony API的內建eSIM';
@@ -3771,34 +3993,33 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get connectingToReader => '正在連接到讀卡機...';
 
   @override
-  String get waitingForBluetooth => 'Waiting for Bluetooth to turn on...';
+  String get waitingForBluetooth => '正在等待藍牙開啟…';
 
   @override
-  String get connectingOverBluetooth => 'Connecting over Bluetooth...';
+  String get connectingOverBluetooth => '正在透過藍牙連線…';
 
   @override
   String connectingOverBluetoothAttempt(int attempt, int total) {
-    return 'Connecting over Bluetooth (attempt $attempt of $total)...';
+    return '正在透過藍牙連線（第 $attempt/$total 次嘗試）…';
   }
 
   @override
-  String get discoveringReaderServices => 'Discovering reader services...';
+  String get discoveringReaderServices => '正在探索讀卡器服務…';
 
   @override
-  String get settingUpBluetoothLink => 'Setting up the Bluetooth link...';
+  String get settingUpBluetoothLink => '正在建立藍牙通訊鏈路…';
 
   @override
-  String get authenticatingWithReader => 'Authenticating with the reader...';
+  String get authenticatingWithReader => '正在與讀卡器進行身分驗證…';
 
   @override
-  String get initializingReader => 'Initializing the reader...';
+  String get initializingReader => '正在初始化讀卡器…';
 
   @override
-  String get switchingReaderToEuiccMode =>
-      'Switching the reader to eUICC mode...';
+  String get switchingReaderToEuiccMode => '正在將讀卡器切換至 eUICC 模式…';
 
   @override
-  String get waitingForReaderRestart => 'Waiting for the reader to restart...';
+  String get waitingForReaderRestart => '正在等待讀卡器重新啟動…';
 
   @override
   String get moreOptions => '更多選項';
@@ -5344,7 +5565,7 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String get editDeviceImeiInfo => '輸入 16 位數 (8 位元組)。標準 IMEI 以 35 開始。';
 
   @override
-  String get imeiDigits => 'IMEI (Digits)';
+  String get imeiDigits => 'TAC 或 IMEI 數字';
 
   @override
   String get importAction => '匯入';
@@ -5473,784 +5694,738 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   }
 
   @override
-  String get downloadBusyCannotLeave =>
-      'Please wait for the current operation to finish.';
+  String get downloadBusyCannotLeave => '請等待目前操作完成後再離開。';
 
   @override
-  String get qrtrReaderTitle => 'Qualcomm modem (QRTR)';
+  String get qrtrReaderTitle => '高通基頻直通 (QRTR)';
 
   @override
-  String get qrtrReaderSubtitle =>
-      'Qualcomm\'s low-level modem protocol (requires Shizuku)';
+  String get qrtrReaderSubtitle => '透過高通底層基頻協定直連卡片（需 Shizuku 授權）';
 
   @override
-  String get voWifiCallHistory => 'Call history';
+  String get voWifiCallHistory => '通話紀錄';
 
   @override
-  String get voWifiRefreshCallHistory => 'Refresh call history';
+  String get voWifiRefreshCallHistory => '重新整理通話紀錄';
 
   @override
-  String get voWifiKeypad => 'Keypad';
+  String get voWifiKeypad => '撥號盤';
 
   @override
-  String get voWifiAllCalls => 'All calls';
+  String get voWifiAllCalls => '全部通話';
 
   @override
-  String get voWifiMissed => 'Missed';
+  String get voWifiMissed => '未接來電';
 
   @override
-  String get voWifiCouldNotLoadCallHistoryPullDownToRetry =>
-      'Could not load call history. Pull down to retry.';
+  String get voWifiCouldNotLoadCallHistoryPullDownToRetry => '無法載入通話紀錄，請下拉重試。';
 
   @override
-  String get voWifiNoCallHistoryYet => 'No call history yet';
+  String get voWifiNoCallHistoryYet => '尚無通話紀錄';
 
   @override
-  String get voWifiCompleted => 'Completed';
+  String get voWifiCompleted => '已結束';
 
   @override
-  String get voWifiInCall => 'In call';
+  String get voWifiInCall => '通話中';
 
   @override
-  String get voWifiFailed => 'Failed';
+  String get voWifiFailed => '呼叫失敗';
 
   @override
-  String get voWifiDeclinedBusy => 'Declined / busy';
+  String get voWifiDeclinedBusy => '已拒接 / 忙線';
 
   @override
-  String get voWifiNotAnswered => 'Not answered';
+  String get voWifiNotAnswered => '無人接聽';
 
   @override
-  String get voWifiInterruptedFinalStateUnknown =>
-      'Interrupted · final state unknown';
+  String get voWifiInterruptedFinalStateUnknown => '連線中斷 · 最終狀態未知';
 
   @override
-  String get voWifiConnecting => 'Connecting';
+  String get voWifiConnecting => '正在接通';
 
   @override
-  String get voWifiIncoming => 'Incoming';
+  String get voWifiIncoming => '呼入';
 
   @override
-  String get voWifiOutgoing => 'Outgoing';
+  String get voWifiOutgoing => '呼出';
 
   @override
-  String get voWifiUnknownCaller => 'Unknown caller';
+  String get voWifiUnknownCaller => '未知號碼';
 
   @override
-  String get voWifiDuration => 'Duration';
+  String get voWifiDuration => '通話時長';
 
   @override
-  String get voWifiUseNumberInDialer => 'Use number in dialer';
+  String get voWifiUseNumberInDialer => '填入撥號盤';
 
   @override
-  String get voWifiFilterMessages => 'Filter messages';
+  String get voWifiFilterMessages => '篩選簡訊';
 
   @override
-  String get voWifiAll => 'All';
+  String get voWifiAll => '全部';
 
   @override
-  String get voWifiInbox => 'Inbox';
+  String get voWifiInbox => '收件匣';
 
   @override
-  String get voWifiSent => 'Sent';
+  String get voWifiSent => '已傳送';
 
   @override
-  String get voWifiUnhideToSearch => 'Unhide to search';
+  String get voWifiUnhideToSearch => '解除隱私遮罩後可搜尋';
 
   @override
-  String get voWifiSearch => 'Search';
+  String get voWifiSearch => '搜尋簡訊或號碼';
 
   @override
-  String get voWifiNewMessage => 'New message';
+  String get voWifiNewMessage => '新增簡訊';
 
   @override
-  String get voWifiMessages => 'Messages';
+  String get voWifiMessages => '簡訊匣';
 
   @override
-  String get voWifiCouldNotLoadMessagesPullDownToRetry =>
-      'Could not load messages. Pull down to retry.';
+  String get voWifiCouldNotLoadMessagesPullDownToRetry => '無法載入簡訊紀錄，請下拉重試。';
 
   @override
-  String get voWifiNoConversations => 'No conversations';
+  String get voWifiNoConversations => '尚無簡訊會話';
 
   @override
-  String get voWifiNoReceivedMessagesYet => 'No received messages yet';
+  String get voWifiNoReceivedMessagesYet => '尚無收到的簡訊';
 
   @override
-  String get voWifiNoSentMessagesYet => 'No sent messages yet';
+  String get voWifiNoSentMessagesYet => '尚無已傳送的簡訊';
 
   @override
   String get voWifiConnectWiFiCallingAndKeepTheAppIn =>
-      'Connect Wi-Fi calling and keep the app in the foreground to receive calls and SMS.';
+      '連線 Wi-Fi 通話並保持背景常駐或前景在線，即可接收來電與簡訊。';
 
   @override
-  String get voWifiMessageHidden => 'Message hidden';
+  String get voWifiMessageHidden => '簡訊內容已遮罩隱藏';
 
   @override
-  String get voWifiYesterday => 'Yesterday';
+  String get voWifiYesterday => '昨天';
 
   @override
-  String get voWifiConversations => 'Conversations';
+  String get voWifiConversations => '會話檢視';
 
   @override
-  String get voWifiReply => 'Reply';
+  String get voWifiReply => '回覆';
 
   @override
-  String get voWifiReceived => 'Received';
+  String get voWifiReceived => '已接收';
 
   @override
-  String get voWifiSubmittedDeliveryUnconfirmed =>
-      'Submitted, delivery unconfirmed';
+  String get voWifiSubmittedDeliveryUnconfirmed => '已提交至網路，送達回執未確認';
 
   @override
-  String get voWifiSubmitting => 'Submitting';
+  String get voWifiSubmitting => '正在提交…';
 
   @override
-  String get voWifiRecents => 'Recents';
+  String get voWifiRecents => '最近通話';
 
   @override
-  String get voWifiCall => 'Call';
+  String get voWifiCall => '呼叫';
 
   @override
-  String get voWifiDeleteDigit => 'Delete digit';
+  String get voWifiDeleteDigit => '退格刪除';
 
   @override
-  String get voWifiIdle => 'Idle';
+  String get voWifiIdle => '閒置';
 
   @override
-  String get voWifiCalling => 'Calling';
+  String get voWifiCalling => '正在呼叫';
 
   @override
-  String get voWifiRinging => 'Ringing';
+  String get voWifiRinging => '正在響鈴';
 
   @override
-  String get voWifiIncomingCall => 'Incoming call';
+  String get voWifiIncomingCall => '來電呼入';
 
   @override
-  String get voWifiEndingCall => 'Ending call';
+  String get voWifiEndingCall => '正在掛斷';
 
   @override
-  String get voWifiCallEnded => 'Call ended';
+  String get voWifiCallEnded => '通話已結束';
 
   @override
-  String get voWifiDeclined => 'Declined';
+  String get voWifiDeclined => '已拒接';
 
   @override
-  String get voWifiBusy => 'Busy';
+  String get voWifiBusy => '對方忙線';
 
   @override
-  String get voWifiSubmitted => 'Submitted';
+  String get voWifiSubmitted => '已提交';
 
   @override
-  String get voWifiWiFiCalling => 'Wi-Fi calling';
+  String get voWifiWiFiCalling => 'Wi-Fi 通話';
 
   @override
-  String get voWifiDial => 'Dial';
+  String get voWifiDial => '撥號';
 
   @override
-  String get voWifiBack => 'Back';
+  String get voWifiBack => '返回';
 
   @override
-  String get voWifiConnectionSettings => 'Connection settings';
+  String get voWifiConnectionSettings => '連線參數設定';
 
   @override
-  String get voWifiConnectionOverview => 'Connection overview';
+  String get voWifiConnectionOverview => '連線總覽';
 
   @override
-  String get voWifiOverview => 'Overview';
+  String get voWifiOverview => '總覽';
 
   @override
-  String get voWifiRecentCalls => 'Recent calls';
+  String get voWifiRecentCalls => '最近通話';
 
   @override
-  String get voWifiIncomingOutgoingAndMissed => 'Incoming, outgoing and missed';
+  String get voWifiIncomingOutgoingAndMissed => '包含呼入、呼出與未接來電';
 
   @override
-  String get voWifiGroupedBySIMAndNumber => 'Grouped by SIM and number';
+  String get voWifiGroupedBySIMAndNumber => '依 SIM 卡與對方號碼聚合會話';
 
   @override
-  String get voWifiUSBCCIDSmartCardReader => 'USB CCID smart-card reader';
+  String get voWifiUSBCCIDSmartCardReader => 'USB CCID 智慧卡讀卡器';
 
   @override
-  String get voWifiBluetoothSIMReader => 'Bluetooth SIM reader';
+  String get voWifiBluetoothSIMReader => '藍牙 SIM 讀卡器';
 
   @override
-  String get voWifiMyNumber => 'My number';
+  String get voWifiMyNumber => '本機號碼';
 
   @override
-  String get voWifiCopied => 'Copied';
+  String get voWifiCopied => '已複製';
 
   @override
-  String get voWifiCopyMyNumber => 'Copy my number';
+  String get voWifiCopyMyNumber => '複製本機號碼';
 
   @override
-  String get voWifiTheCarrierHasNotSuppliedAPhoneNumber =>
-      'The carrier has not supplied a phone number';
+  String get voWifiTheCarrierHasNotSuppliedAPhoneNumber => '電信商未在卡片中寫入本機號碼';
 
   @override
-  String get voWifiConnectionDetails => 'Connection details';
+  String get voWifiConnectionDetails => '連線詳情';
 
   @override
-  String get voWifiStoppingWiFiCalling => 'Stopping Wi-Fi calling…';
+  String get voWifiStoppingWiFiCalling => '正在中斷 Wi-Fi 通話…';
 
   @override
-  String get voWifiPleaseWait => 'Please wait…';
+  String get voWifiPleaseWait => '請稍候…';
 
   @override
-  String get voWifiStopWiFiCalling => 'Stop Wi-Fi calling';
+  String get voWifiStopWiFiCalling => '中斷 Wi-Fi 通話';
 
   @override
-  String get voWifiConnect => 'Connect';
+  String get voWifiConnect => '連線 Wi-Fi 通話';
 
   @override
   String get voWifiCarrierSettingsAreDetectedFromTheActiveSIM =>
-      'Carrier settings are detected from the active SIM';
+      '已從目前啟用 SIM 卡自動識別電信商參數';
 
   @override
-  String get voWifiEPDGHostOptional => 'ePDG host (optional)';
+  String get voWifiEPDGHostOptional => 'ePDG 伺服器位址（選填）';
 
   @override
-  String get voWifiProxyURLOptional => 'Proxy URL (optional)';
+  String get voWifiProxyURLOptional => '代理位址 URL（選填）';
 
   @override
   String get voWifi127001RefersToThisIPhoneNot =>
-      '127.0.0.1 refers to this iPhone, not your Mac. To use a proxy on your Mac, enter its LAN address.';
+      '127.0.0.1 指向目前手機本機；若需使用電腦上的代理，請填寫該電腦的區域網路 IP 位址。';
 
   @override
-  String get voWifiIMEIOptional => 'IMEI (optional)';
+  String get voWifiIMEIOptional => '自訂 IMEI（選填）';
 
   @override
   String get voWifiStopWiFiCallingBeforeManagingProfilesOrChanging =>
-      'Stop Wi-Fi calling before managing profiles or changing readers.';
+      '管理 eSIM 卡片或切換讀卡器前，請先中斷 Wi-Fi 通話。';
 
   @override
   String get voWifiCallsUseTheIPhoneSystemCallScreenReaderSMS =>
-      'Calls use the iPhone system call screen. Reader SMS is stored separately from Apple Messages. iOS may pause an idle connection after backgrounding or locking. Returning to the foreground or changing networks checks the connection and reconnects when needed; new calls and SMS wait for verification. Force-quitting ends the session, so reconnect manually after reopening.';
+      '語音來電支援系統通話通知與應用程式內接聽；讀卡器簡訊獨立儲存於本機加密庫中，不寫入系統簡訊。網路切換或返回前景時會自動巡檢隧道並按需重連；強行結束程序會中斷會話，重新開啟後請手動重連。';
 
   @override
-  String get voWifiPhoneNumber => 'Phone number';
+  String get voWifiPhoneNumber => '電話號碼';
 
   @override
-  String get voWifiCountryCodeAndNumber => '+ country code and number';
+  String get voWifiCountryCodeAndNumber => '+國碼與電話號碼';
 
   @override
-  String get voWifiHideKeyboard => 'Hide keyboard';
+  String get voWifiHideKeyboard => '收起鍵盤';
 
   @override
-  String get voWifiCalls => 'Calls';
+  String get voWifiCalls => '語音通話';
 
   @override
   String get voWifiReadyForIncomingCallsSystemAnswerDecline =>
-      'Ready for incoming calls · system Answer / Decline';
+      '已就緒可接聽來電 · 支援通知列接聽 / 拒接';
 
   @override
-  String get voWifiConnectWiFiCallingToReceiveCalls =>
-      'Connect Wi-Fi calling to receive calls';
+  String get voWifiConnectWiFiCallingToReceiveCalls => '連線 Wi-Fi 通話後即可接聽來電';
 
   @override
-  String get voWifiCallHistoryCouldNotBeSavedOnThisDevice =>
-      'Call history could not be saved on this device';
+  String get voWifiCallHistoryCouldNotBeSavedOnThisDevice => '無法在此裝置上儲存通話紀錄';
 
   @override
-  String get voWifiIncomingOutgoingAndMissedCalls =>
-      'Incoming, outgoing and missed calls';
+  String get voWifiIncomingOutgoingAndMissedCalls => '呼入、呼出與未接通話紀錄';
 
   @override
-  String get voWifiAllMessages => 'All messages';
+  String get voWifiAllMessages => '全部簡訊';
 
   @override
   String get voWifiYourRecentReaderMessagesWillAppearHere =>
-      'Your recent reader messages will appear here.';
+      '最近透過讀卡器收發的簡訊將顯示於此處。';
 
   @override
   String get voWifiStoredOnThisDeviceSubmittedMessagesAreNotConfirmed =>
-      'Stored on this device. Submitted messages are not confirmed delivered.';
+      '僅儲存於本機；已提交簡訊不保證電信商送達回執。';
 
   @override
-  String get voWifiMessage => 'Message';
+  String get voWifiMessage => '簡訊內容';
 
   @override
-  String get voWifiWriteAMessage => 'Write a message…';
+  String get voWifiWriteAMessage => '輸入簡訊內容…';
 
   @override
-  String get voWifiSending => 'Sending…';
+  String get voWifiSending => '傳送中…';
 
   @override
-  String get voWifiSendSMS => 'Send SMS';
+  String get voWifiSendSMS => '傳送簡訊';
 
   @override
-  String get voWifiTo => 'To';
+  String get voWifiTo => '收件方';
 
   @override
-  String get voWifiFrom => 'From';
+  String get voWifiFrom => '寄件方';
 
   @override
-  String get voWifiAudioConnected => 'Audio connected';
+  String get voWifiAudioConnected => '語音媒體已連通';
 
   @override
-  String get voWifiAnswer => 'Answer';
+  String get voWifiAnswer => '接聽';
 
   @override
-  String get voWifiDecline => 'Decline';
+  String get voWifiDecline => '拒接';
 
   @override
-  String get voWifiHangUp => 'Hang up';
+  String get voWifiHangUp => '掛斷';
 
   @override
-  String get voWifiReader => 'Reader';
+  String get voWifiReader => '讀卡通道';
 
   @override
-  String get voWifiReady => 'Ready';
+  String get voWifiReady => '已就緒';
 
   @override
-  String get voWifiComplete => 'complete';
+  String get voWifiComplete => '已完成';
 
   @override
-  String get voWifiFailed2 => 'failed';
+  String get voWifiFailed2 => '失敗';
 
   @override
-  String get voWifiInProgress => 'in progress';
+  String get voWifiInProgress => '進行中';
 
   @override
-  String get voWifiWaiting => 'waiting';
+  String get voWifiWaiting => '等待中';
 
   @override
-  String get voWifiWiFiCallingConnectionProgress =>
-      'Wi-Fi calling connection progress';
+  String get voWifiWiFiCallingConnectionProgress => 'Wi-Fi 通話交握進度';
 
   @override
-  String get voWifiCheckingConnection => 'Checking connection…';
+  String get voWifiCheckingConnection => '正在檢查連線狀態…';
 
   @override
-  String get voWifiReadingTheActiveSIM => 'Reading the active SIM…';
+  String get voWifiReadingTheActiveSIM => '正在讀取啟用 SIM 卡鑑權資訊…';
 
   @override
-  String get voWifiPreparingEPDGNetworkPath => 'Preparing ePDG network path…';
+  String get voWifiPreparingEPDGNetworkPath => '正在準備 ePDG 網路路由…';
 
   @override
-  String get voWifiWaitingForTheFirstEPDGResponse =>
-      'Waiting for the first ePDG response…';
+  String get voWifiWaitingForTheFirstEPDGResponse => '正在等待 ePDG 首次回應…';
 
   @override
-  String get voWifiWaitingForCarrierAuthentication =>
-      'Waiting for carrier authentication…';
+  String get voWifiWaitingForCarrierAuthentication => '正在等待電信商身分鑑權…';
 
   @override
-  String get voWifiRespondingToCarrierIdentityRequest =>
-      'Responding to carrier identity request…';
+  String get voWifiRespondingToCarrierIdentityRequest => '正在回應電信商身分識別請求…';
 
   @override
-  String get voWifiProcessingSIMAKAAuthentication =>
-      'Processing SIM AKA authentication…';
+  String get voWifiProcessingSIMAKAAuthentication => '正在執行 SIM AKA 雙向鑑權…';
 
   @override
-  String get voWifiWaitingForCarrierAuthenticationResult =>
-      'Waiting for carrier authentication result…';
+  String get voWifiWaitingForCarrierAuthenticationResult => '正在等待電信商鑑權結果…';
 
   @override
-  String get voWifiConfirmingTheAuthenticatedTunnel =>
-      'Confirming the authenticated tunnel…';
+  String get voWifiConfirmingTheAuthenticatedTunnel => '正在確認已驗證的加密隧道…';
 
   @override
-  String get voWifiPreparingTheEncryptedTunnel =>
-      'Preparing the encrypted tunnel…';
+  String get voWifiPreparingTheEncryptedTunnel => '正在初始化 IPSec 加密隧道…';
 
   @override
-  String get voWifiConnectingToTheCarrierEPDG =>
-      'Connecting to the carrier ePDG…';
+  String get voWifiConnectingToTheCarrierEPDG => '正在連線電信商 ePDG 閘道…';
 
   @override
-  String get voWifiRegisteringWithIMS => 'Registering with IMS…';
+  String get voWifiRegisteringWithIMS => '正在向電信商 IMS 核心網註冊…';
 
   @override
-  String get voWifiIMSRegistered => 'IMS registered';
+  String get voWifiIMSRegistered => 'IMS 已註冊在線';
 
   @override
-  String get voWifiWaitingForIMSRegistration => 'Waiting for IMS registration…';
+  String get voWifiWaitingForIMSRegistration => '正在等待 IMS 註冊完成…';
 
   @override
-  String get voWifiConnectionInterruptedRetrying =>
-      'Connection interrupted; retrying…';
+  String get voWifiConnectionInterruptedRetrying => '連線中斷，正在自動重連…';
 
   @override
-  String get voWifiConnectionFailed => 'Connection failed';
+  String get voWifiConnectionFailed => 'Wi-Fi 通話連線失敗';
 
   @override
   String get voWifiSessionStoppedWhileTheAppWasInTheBackground =>
-      'Session stopped while the app was in the background';
+      '應用程式處於背景期間會話已停止';
 
   @override
-  String get voWifiDisconnected => 'Disconnected';
+  String get voWifiDisconnected => '未連線';
 
   @override
-  String get voWifiReadyToConnectWithTheActiveSIM =>
-      'Ready to connect with the active SIM';
+  String get voWifiReadyToConnectWithTheActiveSIM => '已就緒，可使用目前啟用 SIM 卡發起連線';
 
   @override
-  String get voWifiShowSensitiveInformation => 'Show sensitive information';
+  String get voWifiShowSensitiveInformation => '顯示完整號碼與內文';
 
   @override
-  String get voWifiHideSensitiveInformation => 'Hide sensitive information';
+  String get voWifiHideSensitiveInformation => '隱藏敏感號碼與內文';
 
   @override
-  String get voWifiTheActionCouldNotBeCompletedTryAgain =>
-      'The action could not be completed. Try again.';
+  String get voWifiTheActionCouldNotBeCompletedTryAgain => '操作未能完成，請重試。';
 
   @override
-  String get voWifiSpeaker => 'Speaker';
+  String get voWifiSpeaker => '擴音';
 
   @override
-  String get voWifiMute => 'Mute';
+  String get voWifiMute => '靜音';
 
   @override
-  String get voWifiHideKeypad => 'Hide keypad';
+  String get voWifiHideKeypad => '收起撥號盤';
 
   @override
-  String get voWifiEndCall => 'End call';
+  String get voWifiEndCall => '結束通話';
 
   @override
-  String get voWifiDeleteRecords => 'Delete records?';
+  String get voWifiDeleteRecords => '確認刪除紀錄？';
 
   @override
-  String get voWifiCancel => 'Cancel';
+  String get voWifiCancel => '取消';
 
   @override
-  String get voWifiDelete => 'Delete';
+  String get voWifiDelete => '刪除';
 
   @override
-  String get voWifiCouldNotUpdateRecordsTryAgain =>
-      'Could not update records. Try again.';
+  String get voWifiCouldNotUpdateRecordsTryAgain => '無法更新紀錄，請重試。';
 
   @override
-  String get voWifiDone => 'Done';
+  String get voWifiDone => '完成';
 
   @override
-  String get voWifiEdit => 'Edit';
+  String get voWifiEdit => '批次管理';
 
   @override
-  String get voWifiDeselectAll => 'Deselect all';
+  String get voWifiDeselectAll => '取消全選';
 
   @override
-  String get voWifiSelectAll => 'Select all';
+  String get voWifiSelectAll => '全選';
 
   @override
-  String get voWifiDeleteSelected => 'Delete selected';
+  String get voWifiDeleteSelected => '刪除所選';
 
   @override
-  String get voWifiRead => 'Read';
+  String get voWifiRead => '標記已讀';
 
   @override
   String voWifiDeleteRecordCount(int count) {
-    return 'Delete the $count selected records from this device? This cannot be undone.';
+    return '確定從本機刪除所選的 $count 筆紀錄？此操作無法復原。';
   }
 
   @override
   String voWifiSelectedRecordCount(int count) {
-    return '$count records selected';
+    return '已選擇 $count 筆紀錄';
   }
 
   @override
-  String get voWifiIMEIMustContain15Digits => 'IMEI must contain 15 digits';
+  String get voWifiIMEIMustContain15Digits => 'IMEI 必須為 15 位純數字';
 
   @override
   String get voWifiIMEIMustHave15DigitsAndAValidCheck =>
-      'IMEI must have 15 digits and a valid check digit';
+      'IMEI 必須為 15 位數字且通過 Luhn 檢查碼驗證';
 
   @override
-  String get voWifiCouldNotSaveWiFiCallingSettings =>
-      'Could not save Wi-Fi calling settings';
+  String get voWifiCouldNotSaveWiFiCallingSettings => '無法儲存 Wi-Fi 通話設定';
 
   @override
   String get voWifiTheNativeWiFiCallingEngineIsUnavailableIn =>
-      'The native Wi-Fi calling engine is unavailable in this build';
+      '目前建置版本未內建原生 Wi-Fi 通話引擎';
 
   @override
   String get voWifiCallKitRejectedTheTransactionBecauseTheAppNeedsThe =>
-      'CallKit rejected the transaction because the app needs the VoIP background mode.';
+      '系統通話服務拒絕了該請求，請確認背景通話權限已開啟。';
 
   @override
-  String get voWifiAWiFiCallingSessionIsAlreadyActive =>
-      'A Wi-Fi calling session is already active';
+  String get voWifiAWiFiCallingSessionIsAlreadyActive => '已有正在執行的 Wi-Fi 通話會話';
 
   @override
-  String get voWifiThisReaderDoesNotSupportWiFiCalling =>
-      'This reader does not support Wi-Fi calling';
+  String get voWifiThisReaderDoesNotSupportWiFiCalling => '目前讀卡通道不支援 Wi-Fi 通話';
 
   @override
   String get voWifiConnectThisReaderInManageBeforeStartingWiFi =>
-      'Connect this reader in Manage before starting Wi-Fi calling';
+      '請先在卡片管理頁連線此讀卡器，再啟動 Wi-Fi 通話';
 
   @override
-  String get voWifiTheSIMReaderDisconnected => 'The SIM reader disconnected';
+  String get voWifiTheSIMReaderDisconnected => 'SIM 讀卡器連線已中斷';
 
   @override
-  String get voWifiTheActiveSIMDidNotProvideAnIMSI =>
-      'The active SIM did not provide an IMSI';
+  String get voWifiTheActiveSIMDidNotProvideAnIMSI => '目前啟用 SIM 卡未傳回有效的 IMSI';
 
   @override
-  String get voWifiWiFiCallingIsNotReady => 'Wi-Fi calling is not ready';
+  String get voWifiWiFiCallingIsNotReady => 'Wi-Fi 通話尚未就緒';
 
   @override
-  String get voWifiIMSMessagingIsNotRegistered =>
-      'IMS messaging is not registered';
+  String get voWifiIMSMessagingIsNotRegistered => 'IMS 簡訊通道尚未完成註冊';
 
   @override
-  String get voWifiSIMSessionChanged => 'SIM session changed';
+  String get voWifiSIMSessionChanged => 'SIM 卡會話已變更';
 
   @override
-  String get voWifiSIMSessionHasEnded => 'SIM session has ended';
+  String get voWifiSIMSessionHasEnded => 'SIM 卡會話已結束';
 
   @override
-  String get voWifiSIMSessionWasCancelled => 'SIM session was cancelled.';
+  String get voWifiSIMSessionWasCancelled => 'SIM 卡會話已取消。';
 
   @override
-  String get voWifiIncomingSMSCouldNotBeSavedOnThisDevice =>
-      'Incoming SMS could not be saved on this device';
+  String get voWifiIncomingSMSCouldNotBeSavedOnThisDevice => '收到的簡訊無法儲存至本機儲存空間';
 
   @override
   String get voWifiMicrophonePermissionIsRequiredToMakeACall =>
-      'Microphone permission is required to make a call.';
+      '發起語音通話前需要授予麥克風權限。';
 
   @override
-  String get voWifiOpenTheAppToConnectVoWiFi =>
-      'Open the app to connect VoWiFi.';
+  String get voWifiOpenTheAppToConnectVoWiFi => '請開啟應用程式以連線 Wi-Fi 通話。';
 
   @override
   String get voWifiStopTheCurrentVoWiFiSessionBeforeConnecting =>
-      'Stop the current VoWiFi session before connecting.';
+      '發起新連線前，請先中斷目前 Wi-Fi 通話會話。';
 
   @override
-  String get voWifiConnectionCancelled => 'Connection cancelled.';
+  String get voWifiConnectionCancelled => '連線已取消。';
 
   @override
   String get voWifiTheSIMReaderDidNotAnswerWithin30Seconds =>
-      'The SIM reader did not answer within 30 seconds.';
+      'SIM 讀卡器在 30 秒內未回應。';
 
   @override
-  String get voWifiNewWiFiSMS => 'New Wi-Fi SMS';
+  String get voWifiNewWiFiSMS => '收到新 Wi-Fi 簡訊';
 
   @override
-  String get voWifiOpenToReadYourMessage =>
-      'Open the app to read your message.';
+  String get voWifiOpenToReadYourMessage => '點按開啟應用程式查看完整簡訊。';
 
   @override
-  String get voWifiReaderInUse =>
-      'Wi-Fi calling is using the reader. Stop it before managing profiles.';
+  String get voWifiReaderInUse => 'Wi-Fi 通話正在佔用讀卡器，請先中斷後再管理卡片。';
 
   @override
-  String get voWifiCouldNotConfirmConnectionState =>
-      'Could not confirm the current connection state';
+  String get voWifiCouldNotConfirmConnectionState => '無法確認目前 Wi-Fi 通話連線狀態';
 
   @override
-  String get voWifiCannotCorrectSIMCommandLength =>
-      'Cannot correct SIM command length';
+  String get voWifiCannotCorrectSIMCommandLength => '無法自動修正 SIM APDU 指令長度';
 
   @override
-  String get voWifiIncompleteSIMResponse => 'Incomplete SIM response';
+  String get voWifiIncompleteSIMResponse => 'SIM 卡傳回的回應資料不完整';
 
   @override
-  String get voWifiInvalidSIMCommandBatch => 'Invalid SIM command batch';
+  String get voWifiInvalidSIMCommandBatch => '無效的 SIM 批次指令請求';
 
   @override
-  String get voWifiInvalidSIMCommandBatchSize =>
-      'Invalid SIM command batch size';
+  String get voWifiInvalidSIMCommandBatchSize => 'SIM 批次指令數量超出限制';
 
   @override
-  String get voWifiInvalidSIMCommandEncoding => 'Invalid SIM command encoding';
+  String get voWifiInvalidSIMCommandEncoding => '無效的 SIM 指令編碼格式';
 
   @override
-  String get voWifiInvalidWiFiCallingResponse =>
-      'Invalid Wi-Fi calling response';
+  String get voWifiInvalidWiFiCallingResponse => '無效的 Wi-Fi 通話引擎回應';
 
   @override
-  String get voWifiInvalidIncomingSMSSegments =>
-      'Invalid incoming SMS segments';
+  String get voWifiInvalidIncomingSMSSegments => '入站簡訊分片格式無效';
 
   @override
-  String get voWifiSIMResponseExceedsSizeLimit =>
-      'SIM response exceeds size limit';
+  String get voWifiSIMResponseExceedsSizeLimit => 'SIM 卡回應資料超出長度限制';
 
   @override
   String get voWifiTheSIMReaderDidNotReconnectPleaseRetry =>
-      'The SIM reader did not reconnect. Please retry.';
+      'SIM 讀卡器未能自動重連，請手動重試。';
 
   @override
   String get voWifiTheSIMReaderDisconnectedReconnectItAndTryWi =>
-      'The SIM reader disconnected. Reconnect it and try Wi-Fi calling again.';
+      'SIM 讀卡器已中斷，請重新連線讀卡器後再試 Wi-Fi 通話。';
 
   @override
-  String get voWifiTheNativeEngineReportedAnError =>
-      'The native engine reported an error';
+  String get voWifiTheNativeEngineReportedAnError => '原生 Wi-Fi 通話引擎回報異常';
 
   @override
-  String get voWifiTooManySIMResponseContinuations =>
-      'Too many SIM response continuations';
+  String get voWifiTooManySIMResponseContinuations => 'SIM 卡分段回應次數過多';
 
   @override
-  String get voWifiUnknownWiFiCallingCallback =>
-      'Unknown Wi-Fi calling callback';
+  String get voWifiUnknownWiFiCallingCallback => '收到未知的 Wi-Fi 通話回呼事件';
 
   @override
   String voWifiSimStatus(String status) {
-    return 'SIM status $status';
+    return 'SIM 狀態 $status';
   }
 
   @override
-  String get adbBridgeTitle => 'Connect using computer';
+  String get adbBridgeTitle => '透過電腦 ADB 連線';
 
   @override
-  String get adbBridgeSubtitle =>
-      'Reach the card over a one-time ADB session — no root, no Shizuku';
+  String get adbBridgeSubtitle => '透過一次性 ADB 工作階段直連卡片 — 免 Root、免 Shizuku';
 
   @override
   String get adbBridgeDescription =>
-      'Opening a channel to the card needs a caller the system trusts, which the app is not. The shell user is, and a computer can start a helper as shell over ADB.\n\nWith the phone plugged in and USB debugging on, open the connection, copy the command, and run it on the computer while the timer is going. Keep that terminal open — closing it ends the session. Reconnect after a reboot or an app update.';
+      '存取本機 SIM/eUICC 通道需要系統信任的呼叫身分，一般應用程式預設無此權限，而電腦可透過 ADB 以 shell 身分啟動臨時橋接助手。\n\n將手機連接電腦並開啟 USB 偵錯後，點選開始連線，複製下方指令並在倒數時間內於電腦終端機執行。請保持該終端機視窗開啟（關閉即結束工作階段）；重新啟動手機或更新應用程式後需重新連線。';
 
   @override
-  String get adbBridgeStart => 'Start connection';
+  String get adbBridgeStart => '開始連線';
 
   @override
-  String get adbBridgeRestart => 'Start connection again';
+  String get adbBridgeRestart => '重新開始連線';
 
   @override
-  String get adbBridgeDisconnect => 'Disconnect';
+  String get adbBridgeDisconnect => '中斷連線';
 
   @override
-  String get adbBridgeCopy => 'Copy ADB command';
+  String get adbBridgeCopy => '複製 ADB 指令';
 
   @override
-  String get adbBridgeCopied => 'Command copied';
+  String get adbBridgeCopied => '指令已複製';
 
   @override
-  String get adbBridgeConnected => 'Connected';
+  String get adbBridgeConnected => '已連線';
 
   @override
-  String get adbBridgeWaiting => 'Waiting for the computer…';
+  String get adbBridgeWaiting => '正在等待電腦端執行…';
 
   @override
-  String get adbBridgeDisconnected => 'Not connected';
+  String get adbBridgeDisconnected => '未連線';
 
   @override
   String adbBridgeWindow(int seconds) {
-    return 'Run the command within ${seconds}s.';
+    return '請在 $seconds 秒內於電腦終端機執行該指令。';
   }
 
   @override
-  String get seHalReaderTitle => 'SE HAL (direct access)';
+  String get seHalReaderTitle => 'SE HAL（底層直通）';
 
   @override
-  String get seHalReaderSubtitle =>
-      'SIM cards and built-in eSIMs through the Secure Element HAL (requires Shizuku)';
+  String get seHalReaderSubtitle => '透過安全元件 HAL 直連 SIM 卡與內建 eSIM（需 Shizuku 授權）';
 
   @override
-  String get seHalAdvancedSettings => 'SE HAL advanced settings';
+  String get seHalAdvancedSettings => 'SE HAL 進階設定';
 
   @override
   String seHalBorrowSlot(int slot) {
-    return 'SIM$slot: borrow channel 1';
+    return 'SIM$slot：借用通道 1';
   }
 
   @override
-  String get seHalBorrowHint =>
-      'Off opens a new channel. Turn on only if channel 1 already has ISD-R selected.';
+  String get seHalBorrowHint => '關閉時將新建邏輯通道；僅當通道 1 已選中 ISD-R 時才可開啟。';
 
   @override
-  String get seHalBorrowTitle => 'Borrow channel 1?';
+  String get seHalBorrowTitle => '借用通道 1？';
 
   @override
   String seHalBorrowWarning(int slot) {
-    return 'Turn this on only if channel 1 on SIM$slot has ISD-R selected right now; commands sent to another application can have unpredictable effects. Turn it off again after changing the card.';
+    return '僅當 SIM$slot 的通道 1 目前已處於 ISD-R 選中態時才可開啟；向其他應用傳送指令可能導致異常。操作完成後請及時關閉。';
   }
 
   @override
-  String get seHalBorrowConfirm => 'Borrow';
+  String get seHalBorrowConfirm => '確認借用';
 
   @override
-  String get seHalDownloadTitle => 'SE HAL: experimental download';
+  String get seHalDownloadTitle => 'SE HAL：實驗性下載寫卡';
 
   @override
   String get seHalInstallWarning =>
-      'This installs the profile and keeps the existing ones. Do not use another LPA or remove the SIM until it finishes. If it fails, check the profile list before using the activation code again.';
+      '此操作將寫入新設定檔並保留現有卡片。完成前請勿使用其他 LPA 或拔出 SIM 卡；若失敗請先重新整理列表核對後再重試啟用碼。';
 
   @override
   String get seHalPreviewWarning =>
-      'The preview talks to the server and the card but installs nothing; you confirm again before installing. Do not use another LPA meanwhile.';
+      '預覽僅與伺服器及卡片握手核驗，不會實際寫入；正式安裝前會再次確認。期間請勿同時使用其他 LPA。';
 
   @override
-  String get seHalAcceptInstall => 'Install';
+  String get seHalAcceptInstall => '立即安裝';
 
   @override
-  String get seHalContinuePreview => 'Continue to preview';
+  String get seHalContinuePreview => '繼續預覽';
 
   @override
-  String get seHalDownloadUnusedQr => 'Download (unused QR only)';
+  String get seHalDownloadUnusedQr => '下載（僅限未使用的 QR Code）';
 
   @override
-  String get seHalReturnToEnable => 'Return to profiles to enable';
+  String get seHalReturnToEnable => '返回卡片列表啟用';
 
   @override
-  String get seHalSwitchTitle => 'SE HAL: enable profile';
+  String get seHalSwitchTitle => 'SE HAL：啟用設定檔';
 
   @override
-  String get seHalDisableTitle => 'SE HAL: disable profile';
+  String get seHalDisableTitle => 'SE HAL：停用設定檔';
 
   @override
   String get seHalEnableWarning =>
-      'The currently enabled profile will be disabled, and the connection may drop for a moment. If the result is unclear, restart the device and check before trying again.';
+      '目前已啟用的設定檔將被停用，行動網路會短暫重新連線。若狀態未更新，請先重新啟動手機核對後再試。';
 
   @override
-  String get seHalDisableWarning =>
-      'Calls and data through this profile will stop. If the result is unclear, restart the device and check before trying again.';
+  String get seHalDisableWarning => '停用後該設定檔的通話與數據將中斷。若狀態未更新，請先重新啟動手機核對後再試。';
 
   @override
-  String get seHalAcceptSwitch => 'Enable';
+  String get seHalAcceptSwitch => '啟用';
 
   @override
-  String get seHalAcceptDisable => 'Disable';
+  String get seHalAcceptDisable => '停用';
 
   @override
-  String get seHalStateChanged =>
-      'Profile state changed. Restart the device if the connection does not come back.';
+  String get seHalStateChanged => '設定檔狀態已變更；若訊號未自動恢復，請重新啟動裝置。';
 
   @override
   String seHalStateUnknown(String error) {
-    return 'SE HAL: $error\nThe result is unknown. Refresh to check the profile state before trying again.';
+    return 'SE HAL：$error\n目前執行結果未知，請先重新整理列表核對卡片狀態後再重試。';
   }
 
   @override
   String get seHalInstallNotVerified =>
-      'SE HAL: the installation could not be confirmed. Check the profile list before using the activation code again.';
+      'SE HAL：無法確認寫入狀態，請先重新整理卡片列表核對後再決定是否重試啟用碼。';
 
   @override
   String seHalDeleteUnknown(String error) {
-    return 'The deletion could not be confirmed: $error\nRefresh the profile list to check.';
+    return '無法確認刪除狀態：$error\n請重新整理卡片列表核對。';
   }
 
   @override
-  String get pluginEsimCcRewards => 'eSIM.cc Rewards';
+  String get pluginEsimCcRewards => 'eSIM.cc 積分獎勵';
 
   @override
-  String get pluginEsimCcPortal => 'eSIM.cc Portal';
+  String get pluginEsimCcPortal => 'eSIM.cc 控制台';
 
   @override
-  String get pluginEsimGgProfile => 'eSIM.gg Profile';
+  String get pluginEsimGgProfile => 'eSIM.gg 帳戶資料';
 
   @override
-  String get pluginEsimGgPortal => 'eSIM.gg Portal';
+  String get pluginEsimGgPortal => 'eSIM.gg 控制台';
 
   @override
-  String get pluginEsimGgWelcome => 'Welcome to eSIM.gg Portal';
+  String get pluginEsimGgWelcome => '歡迎造訪 eSIM.gg 控制台';
 
   @override
-  String get pluginVisitWebsite => 'Visit Website';
+  String get pluginVisitWebsite => '造訪官網';
 
   @override
-  String get omapiEuiccDetectedTitle => 'Keep this eUICC available';
+  String get omapiEuiccDetectedTitle => '保持此 eUICC 卡槽處於開啟狀態';
 
   @override
   String get omapiEuiccSystemDisableWarning =>
-      'Disabling this SIM/eSIM slot in Android system settings may stop OMAPI from detecting it. Enable or switch profiles in this app instead. If the slot is already disabled, re-enable it in system settings and refresh the reader list.';
+      '在 Android 系統設定中停用該 SIM/eSIM 卡槽可能導致 OMAPI 無法偵測到晶片；請直接在本應用內切換或停用卡片設定檔。若系統卡槽已關閉，請先在系統設定中重新開啟後再重新整理讀卡機列表。';
 
   @override
-  String get deleteNotificationHistoryEntry => 'Delete local history entry';
+  String get deleteNotificationHistoryEntry => '刪除本機通知歷史紀錄';
 }

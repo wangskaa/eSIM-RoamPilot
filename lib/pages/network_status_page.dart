@@ -10,11 +10,11 @@ import '../services/network_status_service.dart';
 import '../services/remote_profile_controller.dart';
 import '../settings/app_settings.dart';
 import '../theme/pilot_theme_tokens.dart';
+import '../vowifi/vowifi_console_page.dart';
+import '../widgets/common/loading_spinner.dart';
 import '../widgets/common/pilot_visuals.dart';
-import '../widgets/glass/glass_surface.dart';
 import '../widgets/styled_header_scaffold.dart';
 import '../widgets/vowifi_control_card.dart';
-import '../vowifi/vowifi_console_page.dart';
 
 class NetworkStatusPage extends StatefulWidget {
   const NetworkStatusPage({
@@ -48,6 +48,15 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
   String? _error;
   final Map<int, List<int>> _signalHistoryBySlot = <int, List<int>>{};
   MockLocationStatus? _mockStatus;
+  bool _tabActive = true;
+  bool _appForeground = _isLifecycleForeground(
+    WidgetsBinding.instance.lifecycleState,
+  );
+
+  static bool _isLifecycleForeground(AppLifecycleState? state) =>
+      state == null ||
+      state == AppLifecycleState.resumed ||
+      state == AppLifecycleState.inactive;
 
   @override
   void initState() {
@@ -72,10 +81,33 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextTabActive = TickerMode.valuesOf(context).enabled;
+    if (_tabActive == nextTabActive) return;
+    _tabActive = nextTabActive;
+    if (!_tabActive) {
+      unawaited(_stopListening());
+    } else if (_appForeground && _supported) {
+      if (_permissionGranted) {
+        _startListening();
+      } else if (!_checkingPermission) {
+        unawaited(_checkPermission());
+      }
+      unawaited(_refreshMockLocationSnapshot());
+    }
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _supported) {
+    final nextForeground = _isLifecycleForeground(state);
+    _appForeground = nextForeground;
+    if (state == AppLifecycleState.resumed && _supported && _tabActive) {
       _checkPermission();
-    } else if (state == AppLifecycleState.paused) {
+      unawaited(_refreshMockLocationSnapshot());
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
       unawaited(_stopListening());
     }
   }
@@ -153,7 +185,12 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
   }
 
   void _startListening() {
-    if (_updates != null || !_permissionGranted) return;
+    if (_updates != null ||
+        !_permissionGranted ||
+        !_tabActive ||
+        !_appForeground) {
+      return;
+    }
     setState(() {
       _loadingStatus = true;
       _error = null;
@@ -175,8 +212,6 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
     if (!_permissionGranted || _updates == null) return;
     setState(() => _loadingStatus = true);
     try {
-      // The method call answers with the live state, so the page does not
-      // depend on the event stream having been wired up yet.
       final update = await _service.refresh();
       if (update != null) _handleUpdate(update);
     } on PlatformException catch (error) {
@@ -185,17 +220,13 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
     }
   }
 
-  /// One quiet retry for the case where the stream subscription was not yet
-  /// live when the first refresh ran.
   Future<void> _retryWithSnapshot() async {
     await Future<void>.delayed(const Duration(milliseconds: 400));
     if (!mounted || _updates == null) return;
     try {
       final update = await _service.snapshot();
       if (update != null) _handleUpdate(update);
-    } catch (_) {
-      // The original error is already on screen.
-    }
+    } catch (_) {}
   }
 
   void _handleUpdate(NetworkStatusUpdate update) {
@@ -248,28 +279,20 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
     VoiceRegistrationState.unknown => l10n.unknown,
   };
 
-  Widget _buildCardContainer({required Widget child}) {
+  Widget _buildCardContainer({required Widget child, bool subtle = false}) {
     final tokens = PilotThemeTokens.of(context);
-    final glass = AppSettings().enableGlassUi || tokens.isGlass;
-    if (glass) {
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: GlassSurface(
-          radius: tokens.cardRadius,
-          padding: const EdgeInsets.all(16),
-          child: child,
-        ),
-      );
-    }
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: tokens.surface,
+        color: subtle ? tokens.cockpitSurface : tokens.surface,
         borderRadius: BorderRadius.circular(tokens.cardRadius),
         border: Border.all(color: tokens.border),
       ),
-      child: child,
+      child: Material(
+        type: MaterialType.transparency,
+        child: child,
+      ),
     );
   }
 
@@ -294,7 +317,7 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
           decoration: BoxDecoration(
             color: active
                 ? tokens.secondary.withValues(alpha: 0.12)
-                : tokens.surfaceElevated,
+                : tokens.cockpitSurface,
             borderRadius: BorderRadius.circular(tokens.smallRadius),
             border: Border.all(
               color: active
@@ -305,7 +328,7 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 15, color: color),
+              Icon(icon, size: 14.5, color: color),
               const SizedBox(width: 5),
               Flexible(
                 child: Text(
@@ -360,7 +383,7 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
                           : '切卡时可自动同步移动数据防护、FlClash 节点与代表城市坐标',
                       style: TextStyle(
                         fontSize: 12,
-                        height: 1.35,
+                        height: 1.38,
                         color: tokens.textSecondary,
                       ),
                     ),
@@ -397,28 +420,64 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
   }
 
   Widget _buildPermissionCard(AppLocalizations l10n) {
+    final tokens = PilotThemeTokens.of(context);
     return _buildCardContainer(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            l10n.networkStatusPermissionRequired,
-            style: Theme.of(context).textTheme.titleMedium,
+          Row(
+            children: [
+              PilotIconBox(
+                icon: Icons.phonelink_lock_outlined,
+                tone: tokens.warning,
+                size: 36,
+                iconSize: 18,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  l10n.networkStatusPermissionRequired,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
-          Text(l10n.networkStatusPermissionMessage),
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: _checkingPermission
-                ? null
-                : _permissionPermanentlyDenied
-                ? _openSettings
-                : _requestPermission,
-            icon: const Icon(Icons.phonelink_lock_outlined),
-            label: Text(
-              _permissionPermanentlyDenied
-                  ? l10n.openSettings
-                  : l10n.networkStatusGrantPermission,
+          const SizedBox(height: 10),
+          Text(
+            l10n.networkStatusPermissionMessage,
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.45,
+              color: tokens.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            height: 44,
+            child: FilledButton.icon(
+              onPressed: _checkingPermission
+                  ? null
+                  : _permissionPermanentlyDenied
+                  ? _openSettings
+                  : _requestPermission,
+              style: FilledButton.styleFrom(
+                backgroundColor: tokens.primarySolid,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(tokens.smallRadius),
+                ),
+              ),
+              icon: const Icon(Icons.phonelink_lock_outlined, size: 18),
+              label: Text(
+                _permissionPermanentlyDenied
+                    ? l10n.openSettings
+                    : l10n.networkStatusGrantPermission,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
             ),
           ),
         ],
@@ -427,16 +486,29 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
   }
 
   Widget _buildMessageCard(String message) {
+    final tokens = PilotThemeTokens.of(context);
     return _buildCardContainer(
+      subtle: true,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            Icons.info_outline,
-            color: Theme.of(context).colorScheme.primary,
+          PilotIconBox(
+            icon: Icons.info_outline_rounded,
+            tone: tokens.primary,
+            size: 34,
+            iconSize: 17,
           ),
           const SizedBox(width: 12),
-          Expanded(child: Text(message)),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.45,
+                color: tokens.textSecondary,
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -446,6 +518,7 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
     AppLocalizations l10n,
     NetworkStatusSubscription subscription,
   ) {
+    final tokens = PilotThemeTokens.of(context);
     final displayName = subscription.displayName?.trim();
     final carrierName = subscription.carrierName?.trim();
     final title = displayName != null && displayName.isNotEmpty
@@ -464,103 +537,181 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
       signalParts.add('${subscription.signalLevel}/4');
     }
     final signal = signalParts.isEmpty ? l10n.unknown : signalParts.join(' · ');
+    final inService =
+        subscription.voiceRegistrationState == VoiceRegistrationState.inService;
+    final regTone = inService
+        ? tokens.success
+        : (subscription.voiceRegistrationState ==
+                  VoiceRegistrationState.emergencyOnly
+              ? tokens.warning
+              : tokens.textSecondary);
+    final regLabel = subscription.error == null
+        ? _registrationLabel(l10n, subscription.voiceRegistrationState)
+        : _errorMessage(l10n, subscription.error);
 
     return _buildCardContainer(
       child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.sim_card_outlined,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: Theme.of(context).textTheme.titleMedium,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              PilotIconBox(
+                icon: Icons.sim_card_outlined,
+                tone: inService ? tokens.primary : tokens.textSecondary,
+                size: 38,
+                iconSize: 19,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.textPrimary,
                       ),
-                      Text(slot, style: Theme.of(context).textTheme.bodySmall),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      slot,
+                      style: tokens.tabularStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            if (carrierName != null && carrierName.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              _NetworkStatusRow(
-                label: l10n.networkStatusCarrier,
-                value: carrierName,
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: inService
+                    ? tokens.semanticPillDecoration(regTone, radius: 6)
+                    : tokens.neutralPillDecoration(radius: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: regTone,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      regLabel,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: inService ? regTone : tokens.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
-            const Divider(height: 24),
+          ),
+          const SizedBox(height: 12),
+          Divider(height: 1, color: tokens.borderSubtle),
+          const SizedBox(height: 8),
+          if (carrierName != null && carrierName.isNotEmpty)
             _NetworkStatusRow(
-              label: l10n.networkStatusVoiceRegistration,
-              value: subscription.error == null
-                  ? _registrationLabel(
-                      l10n,
-                      subscription.voiceRegistrationState,
-                    )
-                  : _errorMessage(l10n, subscription.error),
+              label: l10n.networkStatusCarrier,
+              value: carrierName,
             ),
-            _NetworkStatusRow(
-              label: l10n.networkStatusRoaming,
-              value: subscription.roaming == null
-                  ? l10n.unknown
-                  : subscription.roaming!
-                  ? l10n.networkStatusYes
-                  : l10n.networkStatusNo,
-            ),
-            _NetworkStatusRow(
-              label: l10n.networkStatusSignal,
-              value: signal,
-              tabular: true,
-            ),
-            if ((_signalHistoryBySlot[subscription.slotIndex] ?? const <int>[])
-                .isNotEmpty) ...[
-              const SizedBox(height: 10),
-              SignalAreaSparkline(
+          _NetworkStatusRow(
+            label: l10n.networkStatusVoiceRegistration,
+            value: regLabel,
+          ),
+          _NetworkStatusRow(
+            label: l10n.networkStatusRoaming,
+            value: subscription.roaming == null
+                ? l10n.unknown
+                : subscription.roaming!
+                ? l10n.networkStatusYes
+                : l10n.networkStatusNo,
+          ),
+          _NetworkStatusRow(
+            label: l10n.networkStatusSignal,
+            value: signal,
+            tabular: true,
+          ),
+          if ((_signalHistoryBySlot[subscription.slotIndex] ?? const <int>[])
+              .isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+              decoration: BoxDecoration(
+                color: tokens.cockpitSurface,
+                borderRadius: BorderRadius.circular(tokens.smallRadius),
+                border: Border.all(color: tokens.borderSubtle),
+              ),
+              child: SignalAreaSparkline(
                 samplesDbm:
                     _signalHistoryBySlot[subscription.slotIndex] ??
                     const <int>[],
               ),
-            ],
+            ),
           ],
-        ),
+        ],
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
+    final isMobileDock =
+        widget.embeddedInHub && MediaQuery.sizeOf(context).width < 840;
+    final bottomPad =
+        (isMobileDock ? 96.0 : 28.0) + MediaQuery.paddingOf(context).bottom;
+
     final listBody = RefreshIndicator(
+      color: tokens.primary,
+      backgroundColor: tokens.surface,
       onRefresh: _refreshStatus,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(16, 12, 16, bottomPad),
         children: [
           _buildThreeDConsistencyCard(),
           _buildCardContainer(
+            subtle: true,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(
-                  Icons.privacy_tip_outlined,
-                  color: Theme.of(context).colorScheme.primary,
+                PilotIconBox(
+                  icon: Icons.privacy_tip_outlined,
+                  tone: tokens.primary,
+                  size: 34,
+                  iconSize: 17,
                 ),
                 const SizedBox(width: 12),
-                Expanded(child: Text(l10n.networkStatusPrivacy)),
+                Expanded(
+                  child: Text(
+                    l10n.networkStatusPrivacy,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.45,
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
           if (_checkingAvailability || _checkingPermission)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 20),
-              child: Center(child: CircularProgressIndicator()),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 20),
+              child: Center(child: LoadingSpinner(color: tokens.primary)),
             )
           else if (!_supported)
             _buildMessageCard(l10n.networkStatusUnsupported)
@@ -584,46 +735,84 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
               children: [
                 Row(
                   children: [
-                    Icon(
-                      Icons.wifi_calling_3,
-                      color: PilotThemeTokens.of(context).secondary,
+                    PilotIconBox(
+                      icon: Icons.wifi_calling_3_rounded,
+                      tone: tokens.secondary,
+                      size: 38,
+                      iconSize: 19,
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 12),
                     Expanded(
-                      child: Text(
-                        '内置 Wi-Fi 通话控制台（免 Root）',
-                        style: Theme.of(context).textTheme.titleMedium,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '内置 Wi-Fi 通话控制台（免 Root）',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'IKEv2 / IPsec / IMS 直连引擎 · 短信与语音双栈',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: tokens.textSecondary,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 10),
                 Text(
                   '无需 Root 修改系统 IMS 开关：通过内置 IKEv2/IPsec/IMS 引擎直连拉起海外卡 Wi-Fi 通话，支持实时连接日志、查看/修改配置、收发信息与 12 键拨号键盘。',
-                  style: Theme.of(context).textTheme.bodySmall,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.45,
+                    color: tokens.textSecondary,
+                  ),
                 ),
-                const SizedBox(height: 10),
-                FilledButton.tonalIcon(
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const VoWifiConsolePage(),
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 44,
+                  child: FilledButton.tonalIcon(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const VoWifiConsolePage(),
+                        ),
+                      );
+                    },
+                    style: FilledButton.styleFrom(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(tokens.smallRadius),
                       ),
-                    );
-                  },
-                  icon: const Icon(Icons.wifi_calling_3),
-                  label: const Text('打开 Wi-Fi 通话控制台'),
+                    ),
+                    icon: const Icon(Icons.wifi_calling_3_rounded, size: 18),
+                    label: const Text(
+                      '打开 Wi-Fi 通话控制台',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
                 ),
               ],
             ),
           ),
           if (_supported && _permissionGranted) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Text(
                 l10n.networkStatusLimits,
-                style: Theme.of(context).textTheme.bodySmall,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.4,
+                  color: tokens.textTertiary,
+                ),
               ),
             ),
           ],
@@ -641,11 +830,16 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
       showBackButton: ModalRoute.of(context)?.canPop ?? false,
       actions: [
         IconButton(
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
           onPressed: _permissionGranted && !_loadingStatus
               ? _refreshStatus
               : null,
           tooltip: l10n.refresh,
-          icon: const Icon(Icons.refresh),
+          icon: Icon(
+            Icons.refresh_rounded,
+            color: tokens.textPrimary,
+            size: 20,
+          ),
         ),
       ],
       body: listBody,
@@ -666,13 +860,17 @@ class _NetworkStatusRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final tokens = PilotThemeTokens.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
         children: [
-          Expanded(child: Text(label, style: theme.textTheme.bodyMedium)),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 13, color: tokens.textSecondary),
+            ),
+          ),
           const SizedBox(width: 16),
           Flexible(
             child: Text(
@@ -680,12 +878,14 @@ class _NetworkStatusRow extends StatelessWidget {
               textAlign: TextAlign.end,
               style: tabular
                   ? tokens.tabularStyle(
-                      fontSize: 13.5,
+                      fontSize: 13,
                       fontWeight: FontWeight.w700,
                       color: tokens.textPrimary,
                     )
-                  : theme.textTheme.bodyMedium?.copyWith(
+                  : TextStyle(
+                      fontSize: 13,
                       fontWeight: FontWeight.w600,
+                      color: tokens.textPrimary,
                     ),
             ),
           ),

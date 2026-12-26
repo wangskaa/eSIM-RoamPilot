@@ -6,6 +6,8 @@ import '../services/database_service.dart';
 import '../services/remote_gateway_service.dart';
 import '../theme/pilot_theme_tokens.dart';
 import '../widgets/common/pilot_visuals.dart';
+import '../widgets/common/simple_dialog_container.dart';
+import '../widgets/styled_header_scaffold.dart';
 
 /// Lightweight descriptor passed from ProfilesScreen so the ledger can offer
 /// 1-tap selection of currently connected SIM/eSIM profiles.
@@ -256,16 +258,92 @@ class _CardLedgerPageState extends State<CardLedgerPage>
     final saved = await showDialog<bool>(
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
-        builder: (context, setModal) => AlertDialog(
-          insetPadding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 20,
-          ),
-          contentPadding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
-          title: Text(existing == null ? '新增号码/卡账本' : '编辑卡账本'),
-          content: SizedBox(
-            width: 460,
-            child: SingleChildScrollView(
+        builder: (context, setModal) {
+          final tokens = PilotThemeTokens.of(context);
+          return SimpleDialogContainer(
+            title: existing == null ? '新增号码 / 卡账本' : '编辑卡账本',
+            secondaryActionLabel: '取消',
+            onSecondaryAction: () => Navigator.of(dialogCtx).pop(false),
+            primaryActionLabel: '保存',
+            onPrimaryAction: () async {
+              final iccid = CardLedgerService.normalizeIccid(iccidCtrl.text);
+              if (iccid.isEmpty) {
+                setModal(() => error = '请填写 ICCID');
+                return;
+              }
+              final now = DateTime.now().millisecondsSinceEpoch;
+              final cycleDays = int.tryParse(daysCtrl.text.trim());
+              final effectiveExpiry =
+                  nextExpiry ??
+                  (cycleDays != null && cycleDays > 0
+                      ? CardLedgerService.computeNextExpiry(
+                          cycleDays: cycleDays,
+                          fromToday: true,
+                          now: lastKeepaliveDate,
+                        )
+                      : null);
+              await _ledger.upsertLedger(
+                ProfileLedgerEntry(
+                  iccid: iccid,
+                  displayLabel: labelCtrl.text.trim().isEmpty
+                      ? null
+                      : labelCtrl.text.trim(),
+                  phoneNumber: phoneCtrl.text.trim().isEmpty
+                      ? null
+                      : phoneCtrl.text.trim(),
+                  secondaryPhoneNumber: phone2Ctrl.text.trim().isEmpty
+                      ? null
+                      : phone2Ctrl.text.trim(),
+                  balance: double.tryParse(balanceCtrl.text.trim()),
+                  currency: currencyCtrl.text.trim().isEmpty
+                      ? 'GBP'
+                      : currencyCtrl.text.trim().toUpperCase(),
+                  cycleCost: double.tryParse(costCtrl.text.trim()),
+                  cycleDays: cycleDays,
+                  lastKeepaliveMs:
+                      lastKeepaliveDate?.millisecondsSinceEpoch ??
+                      existing?.lastKeepaliveMs,
+                  nextExpiryMs: effectiveExpiry?.millisecondsSinceEpoch,
+                  keepaliveMethod: methodCtrl.text.trim().isEmpty
+                      ? null
+                      : methodCtrl.text.trim(),
+                  keepaliveSmsPeer: smsPeerCtrl.text.trim().isEmpty
+                      ? null
+                      : smsPeerCtrl.text.trim(),
+                  keepaliveSmsBody: smsBodyCtrl.text.trim().isEmpty
+                      ? null
+                      : smsBodyCtrl.text.trim(),
+                  notes: notesCtrl.text.trim().isEmpty
+                      ? null
+                      : notesCtrl.text.trim(),
+                  updatedAtMs: now,
+                ),
+              );
+              if (enableAutoCron) {
+                final clampedDays = (cycleDays ?? 90).clamp(1, 365);
+                final cronAnchorMs = effectiveExpiry != null
+                    ? CardLedgerService.cronAnchorMsForExpiry(
+                        effectiveExpiry,
+                        clampedDays,
+                      )
+                    : (existing?.lastKeepaliveMs ?? now);
+                await RemoteGatewayService.instance
+                    .upsertCronKeepAliveRuleFromLedger(
+                      iccid: iccid,
+                      alias: labelCtrl.text.trim().isEmpty
+                          ? iccid
+                          : labelCtrl.text.trim(),
+                      intervalDays: clampedDays,
+                      lastRunEpochMillis: cronAnchorMs,
+                    );
+              } else {
+                await RemoteGatewayService.instance
+                    .removeCronKeepAliveRuleByIccid(iccid);
+              }
+              if (dialogCtx.mounted) Navigator.of(dialogCtx).pop(true);
+            },
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -273,7 +351,11 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                   if (existing == null && widget.connectedCards.isNotEmpty) ...[
                     Text(
                       '快速填入当前读卡器中的卡片：',
-                      style: Theme.of(context).textTheme.labelMedium,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.textSecondary,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     Wrap(
@@ -304,45 +386,59 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                     ),
                     const SizedBox(height: 10),
                   ],
-                  TextField(
-                    controller: iccidCtrl,
-                    enabled: existing == null,
-                    decoration: const InputDecoration(
-                      labelText: 'ICCID *',
-                      hintText: '8944...',
-                      border: OutlineInputBorder(),
+                  PilotLabeledField(
+                    label: 'ICCID *',
+                    child: TextField(
+                      controller: iccidCtrl,
+                      enabled: existing == null,
+                      style: tokens.tabularStyle(
+                        fontSize: 13,
+                        color: tokens.textPrimary,
+                      ),
+                      decoration: const InputDecoration(hintText: '8944...'),
                     ),
                   ),
                   const SizedBox(height: 10),
-                  TextField(
-                    controller: labelCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '卡片名称',
-                      hintText: '如：英国 VOXI / 3HK / Ultra Paygo',
-                      border: OutlineInputBorder(),
+                  PilotLabeledField(
+                    label: '卡片名称',
+                    child: TextField(
+                      controller: labelCtrl,
+                      decoration: const InputDecoration(
+                        hintText: '如：英国 VOXI / 3HK / Ultra Paygo',
+                      ),
                     ),
                   ),
                   const SizedBox(height: 10),
                   Row(
                     children: [
                       Expanded(
-                        child: TextField(
-                          controller: phoneCtrl,
-                          decoration: const InputDecoration(
-                            labelText: '主手机号',
-                            hintText: '+44 7...',
-                            border: OutlineInputBorder(),
+                        child: PilotLabeledField(
+                          label: '主手机号',
+                          child: TextField(
+                            controller: phoneCtrl,
+                            style: tokens.tabularStyle(
+                              fontSize: 13,
+                              color: tokens.textPrimary,
+                            ),
+                            decoration: const InputDecoration(
+                              hintText: '+44 7...',
+                            ),
                           ),
                         ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: TextField(
-                          controller: phone2Ctrl,
-                          decoration: const InputDecoration(
-                            labelText: '副号',
-                            hintText: '一卡双号可选',
-                            border: OutlineInputBorder(),
+                        child: PilotLabeledField(
+                          label: '副号（可选）',
+                          child: TextField(
+                            controller: phone2Ctrl,
+                            style: tokens.tabularStyle(
+                              fontSize: 13,
+                              color: tokens.textPrimary,
+                            ),
+                            decoration: const InputDecoration(
+                              hintText: '一卡双号可选',
+                            ),
                           ),
                         ),
                       ),
@@ -352,27 +448,72 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                   Row(
                     children: [
                       Expanded(
-                        flex: 3,
-                        child: TextField(
-                          controller: balanceCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          decoration: const InputDecoration(
-                            labelText: '当前余额',
-                            border: OutlineInputBorder(),
+                        flex: 24,
+                        child: PilotLabeledField(
+                          label: '币种',
+                          child: TextField(
+                            controller: currencyCtrl,
+                            textCapitalization: TextCapitalization.characters,
+                            style: tokens.tabularStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.textPrimary,
+                            ),
+                            decoration: const InputDecoration(
+                              hintText: 'GBP',
+                            ),
                           ),
                         ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
-                        flex: 2,
-                        child: TextField(
-                          controller: currencyCtrl,
-                          decoration: const InputDecoration(
-                            labelText: '币种',
-                            hintText: 'GBP/USD',
-                            border: OutlineInputBorder(),
+                        flex: 38,
+                        child: PilotLabeledField(
+                          label: '当前余额',
+                          child: TextField(
+                            controller: balanceCtrl,
+                            keyboardType:
+                                const TextInputType.numberWithOptions(
+                                  decimal: true,
+                                ),
+                            style: tokens.tabularStyle(
+                              fontSize: 13,
+                              color: tokens.textPrimary,
+                            ),
+                            decoration: const InputDecoration(hintText: '0.00'),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 38,
+                        child: PilotLabeledField(
+                          label: '周期(天)',
+                          child: TextField(
+                            controller: daysCtrl,
+                            keyboardType: TextInputType.number,
+                            style: tokens.tabularStyle(
+                              fontSize: 13,
+                              color: tokens.textPrimary,
+                            ),
+                            decoration: const InputDecoration(
+                              hintText: '180 / 90',
+                            ),
+                            onChanged: (v) {
+                              final d = int.tryParse(v.trim());
+                              if (d != null &&
+                                  d > 0 &&
+                                  lastKeepaliveDate != null) {
+                                setModal(() {
+                                  nextExpiry =
+                                      CardLedgerService.computeNextExpiry(
+                                        cycleDays: d,
+                                        fromToday: true,
+                                        now: lastKeepaliveDate,
+                                      );
+                                });
+                              }
+                            },
                           ),
                         ),
                       ),
@@ -382,70 +523,73 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                   Row(
                     children: [
                       Expanded(
-                        child: TextField(
-                          controller: costCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          decoration: const InputDecoration(
-                            labelText: '单次成本',
-                            hintText: '如 0.15',
-                            border: OutlineInputBorder(),
+                        flex: 38,
+                        child: PilotLabeledField(
+                          label: '单次成本',
+                          child: TextField(
+                            controller: costCtrl,
+                            keyboardType:
+                                const TextInputType.numberWithOptions(
+                                  decimal: true,
+                                ),
+                            style: tokens.tabularStyle(
+                              fontSize: 13,
+                              color: tokens.textPrimary,
+                            ),
+                            decoration: const InputDecoration(
+                              hintText: '如 0.15',
+                            ),
                           ),
                         ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: TextField(
-                          controller: daysCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: '周期(天)',
-                            hintText: '180 / 90',
-                            border: OutlineInputBorder(),
+                        flex: 62,
+                        child: PilotLabeledField(
+                          label: '保号方式',
+                          child: TextField(
+                            controller: methodCtrl,
+                            decoration: const InputDecoration(
+                              hintText: '每 180 天发短信 / 充值',
+                            ),
                           ),
-                          onChanged: (v) {
-                            final d = int.tryParse(v.trim());
-                            if (d != null && d > 0 && lastKeepaliveDate != null) {
-                              setModal(() {
-                                nextExpiry = CardLedgerService.computeNextExpiry(
-                                  cycleDays: d,
-                                  fromToday: true,
-                                  now: lastKeepaliveDate,
-                                );
-                              });
-                            }
-                          },
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 10),
-                  TextField(
-                    controller: methodCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '保号方式',
-                      hintText: '如：每 180 天发短信 / 充值 10 镑',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: smsPeerCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '保号短信接收号',
-                      hintText: '可选，如 +44... 或 150',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: smsBodyCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '保号短信模板',
-                      hintText: '可选，如 Hi / BAL',
-                      border: OutlineInputBorder(),
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 44,
+                        child: PilotLabeledField(
+                          label: '保号短信接收号',
+                          child: TextField(
+                            controller: smsPeerCtrl,
+                            style: tokens.tabularStyle(
+                              fontSize: 13,
+                              color: tokens.textPrimary,
+                            ),
+                            decoration: const InputDecoration(
+                              hintText: '+44... 或 150',
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 56,
+                        child: PilotLabeledField(
+                          label: '保号短信模板',
+                          child: TextField(
+                            controller: smsBodyCtrl,
+                            decoration: const InputDecoration(
+                              hintText: '可选，如 Hi / BAL',
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 10),
                   Row(
@@ -464,11 +608,12 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                                   int.tryParse(daysCtrl.text.trim()) ?? 180;
                               setModal(() {
                                 lastKeepaliveDate = picked;
-                                nextExpiry = CardLedgerService.computeNextExpiry(
-                                  cycleDays: cycle,
-                                  fromToday: true,
-                                  now: picked,
-                                );
+                                nextExpiry =
+                                    CardLedgerService.computeNextExpiry(
+                                      cycleDays: cycle,
+                                      fromToday: true,
+                                      now: picked,
+                                    );
                               });
                             }
                           },
@@ -484,7 +629,7 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                         IconButton(
                           onPressed: () =>
                               setModal(() => lastKeepaliveDate = null),
-                          icon: const Icon(Icons.clear),
+                          icon: const Icon(Icons.clear, size: 18),
                         ),
                     ],
                   ),
@@ -523,133 +668,73 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                       if (nextExpiry != null)
                         IconButton(
                           onPressed: () => setModal(() => nextExpiry = null),
-                          icon: const Icon(Icons.clear),
+                          icon: const Icon(Icons.clear, size: 18),
                         ),
                     ],
                   ),
                   const SizedBox(height: 10),
-                  TextField(
-                    controller: notesCtrl,
-                    maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: '备注',
-                      border: OutlineInputBorder(),
+                  PilotLabeledField(
+                    label: '备注',
+                    child: TextField(
+                      controller: notesCtrl,
+                      maxLines: 2,
+                      decoration: const InputDecoration(hintText: '套餐与实名备注…'),
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text(
-                      '同步开启定时自动切卡保号',
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                  const SizedBox(height: 10),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(tokens.smallRadius),
+                    onTap: () => setModal(() => enableAutoCron = !enableAutoCron),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '同步开启定时自动切卡保号',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: tokens.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '与 Telegram /keepalive 实时双向同步：到期后自动切卡驻网 3 分钟并切回主卡',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: tokens.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          PilotSwitch(
+                            value: enableAutoCron,
+                            onChanged: (v) =>
+                                setModal(() => enableAutoCron = v),
+                            semanticLabel: '同步开启定时自动切卡保号',
+                          ),
+                        ],
+                      ),
                     ),
-                    subtitle: const Text(
-                      '与 Telegram /keepalive 实时双向同步：到期后自动切卡驻网 3 分钟并自动切回主卡',
-                      style: TextStyle(fontSize: 12),
-                    ),
-                    value: enableAutoCron,
-                    onChanged: (v) => setModal(() => enableAutoCron = v),
                   ),
                   if (error != null) ...[
                     const SizedBox(height: 8),
                     Text(
                       error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
+                      style: TextStyle(color: tokens.danger, fontSize: 12.5),
                     ),
                   ],
                 ],
               ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final iccid = CardLedgerService.normalizeIccid(iccidCtrl.text);
-                if (iccid.isEmpty) {
-                  setModal(() => error = '请填写 ICCID');
-                  return;
-                }
-                final now = DateTime.now().millisecondsSinceEpoch;
-                final cycleDays = int.tryParse(daysCtrl.text.trim());
-                final effectiveExpiry =
-                    nextExpiry ??
-                    (cycleDays != null && cycleDays > 0
-                        ? CardLedgerService.computeNextExpiry(
-                            cycleDays: cycleDays,
-                            fromToday: true,
-                            now: lastKeepaliveDate,
-                          )
-                        : null);
-                await _ledger.upsertLedger(
-                  ProfileLedgerEntry(
-                    iccid: iccid,
-                    displayLabel: labelCtrl.text.trim().isEmpty
-                        ? null
-                        : labelCtrl.text.trim(),
-                    phoneNumber: phoneCtrl.text.trim().isEmpty
-                        ? null
-                        : phoneCtrl.text.trim(),
-                    secondaryPhoneNumber: phone2Ctrl.text.trim().isEmpty
-                        ? null
-                        : phone2Ctrl.text.trim(),
-                    balance: double.tryParse(balanceCtrl.text.trim()),
-                    currency: currencyCtrl.text.trim().isEmpty
-                        ? 'GBP'
-                        : currencyCtrl.text.trim().toUpperCase(),
-                    cycleCost: double.tryParse(costCtrl.text.trim()),
-                    cycleDays: cycleDays,
-                    lastKeepaliveMs:
-                        lastKeepaliveDate?.millisecondsSinceEpoch ??
-                        existing?.lastKeepaliveMs,
-                    nextExpiryMs: effectiveExpiry?.millisecondsSinceEpoch,
-                    keepaliveMethod: methodCtrl.text.trim().isEmpty
-                        ? null
-                        : methodCtrl.text.trim(),
-                    keepaliveSmsPeer: smsPeerCtrl.text.trim().isEmpty
-                        ? null
-                        : smsPeerCtrl.text.trim(),
-                    keepaliveSmsBody: smsBodyCtrl.text.trim().isEmpty
-                        ? null
-                        : smsBodyCtrl.text.trim(),
-                    notes: notesCtrl.text.trim().isEmpty
-                        ? null
-                        : notesCtrl.text.trim(),
-                    updatedAtMs: now,
-                  ),
-                );
-                if (enableAutoCron) {
-                  final clampedDays = (cycleDays ?? 90).clamp(1, 365);
-                  final cronAnchorMs = effectiveExpiry != null
-                      ? CardLedgerService.cronAnchorMsForExpiry(
-                          effectiveExpiry,
-                          clampedDays,
-                        )
-                      : (existing?.lastKeepaliveMs ?? now);
-                  await RemoteGatewayService.instance
-                      .upsertCronKeepAliveRuleFromLedger(
-                        iccid: iccid,
-                        alias: labelCtrl.text.trim().isEmpty
-                            ? iccid
-                            : labelCtrl.text.trim(),
-                        intervalDays: clampedDays,
-                        lastRunEpochMillis: cronAnchorMs,
-                      );
-                } else {
-                  await RemoteGatewayService.instance
-                      .removeCronKeepAliveRuleByIccid(iccid);
-                }
-                if (dialogCtx.mounted) Navigator.of(dialogCtx).pop(true);
-              },
-              child: const Text('保存'),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
 
@@ -677,24 +762,33 @@ class _CardLedgerPageState extends State<CardLedgerPage>
     if (launcher == null) return;
     await launcher(entry);
     if (!mounted) return;
-    final markNow = await showDialog<bool>(
+    final markNow = await showGeneralDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('保号短信已发送？'),
-        content: Text(
-          '是否立即将「${entry.displayLabel ?? entry.iccid}」标记为已完成本次保号并顺延到期日？',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('稍后再说'),
+      barrierDismissible: true,
+      barrierLabel: '稍后再说',
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (ctx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(ctx);
+        return SimpleDialogContainer(
+          title: '保号短信已发送？',
+          secondaryActionLabel: '稍后再说',
+          onSecondaryAction: () => Navigator.of(ctx).pop(false),
+          primaryActionLabel: '立即标记已保号',
+          onPrimaryAction: () => Navigator.of(ctx).pop(true),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Text(
+              '是否立即将「${entry.displayLabel ?? entry.iccid}」标记为已完成本次保号并顺延到期日？',
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.5,
+                color: tokens.textSecondary,
+              ),
+            ),
           ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('立即标记已保号'),
-          ),
-        ],
-      ),
+        );
+      },
     );
     if (markNow == true && mounted) {
       await _confirmKeepAlive(entry);
@@ -710,10 +804,15 @@ class _CardLedgerPageState extends State<CardLedgerPage>
         entry.balance != null;
     final cycle = entry.cycleDays ?? 180;
 
-    final ok = await showDialog<bool>(
+    final ok = await showGeneralDialog<bool>(
       context: context,
-      builder: (dialogCtx) => StatefulBuilder(
+      barrierDismissible: true,
+      barrierLabel: '取消',
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (dialogCtx, anim1, anim2) => StatefulBuilder(
         builder: (context, setModal) {
+          final tokens = PilotThemeTokens.of(context);
           final previewDate = CardLedgerService.computeNextExpiry(
             currentExpiry: entry.nextExpiry,
             cycleDays: cycle,
@@ -736,21 +835,29 @@ class _CardLedgerPageState extends State<CardLedgerPage>
               ? ''
               : (deltaDays > 0
                     ? '（较原截止日顺延 +$deltaDays 天）'
-                    : (deltaDays < 0 ? '（较原截止日提前 ${-deltaDays} 天）' : '（与原截止日相同）'));
-          return AlertDialog(
-            insetPadding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 20,
-            ),
-            title: const Text('确认已完成本次保号'),
-            content: SingleChildScrollView(
+                    : (deltaDays < 0
+                          ? '（较原截止日提前 ${-deltaDays} 天）'
+                          : '（与原截止日相同）'));
+          return SimpleDialogContainer(
+            title: '确认已完成本次保号',
+            maxWidth: 440,
+            secondaryActionLabel: '取消',
+            onSecondaryAction: () => Navigator.of(dialogCtx).pop(false),
+            primaryActionLabel: '确认已保号',
+            onPrimaryAction: () => Navigator.of(dialogCtx).pop(true),
+            child: Padding(
+              padding: const EdgeInsets.all(18),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
                     '卡片：${entry.displayLabel ?? entry.iccid}（周期 $cycle 天）',
-                    style: Theme.of(context).textTheme.bodyMedium,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.textPrimary,
+                    ),
                   ),
                   const SizedBox(height: 10),
                   OutlinedButton.icon(
@@ -768,72 +875,86 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                     icon: const Icon(Icons.event_available_outlined, size: 18),
                     label: Text(
                       '实际完成日期：${DateFormat('yyyy-MM-dd').format(completedAt)}',
+                      style: tokens.tabularStyle(fontSize: 13),
                     ),
                   ),
-                  const SizedBox(height: 6),
-                  RadioGroup<bool>(
-                    groupValue: fromToday,
-                    onChanged: (v) => setModal(() => fromToday = v ?? true),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        RadioListTile<bool>(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('按实际完成日重新起算（推荐）'),
-                          subtitle: Text(
-                            '完成日 + $cycle 天，提前完成会自动向后顺延（如 12/20 完成 + 180 天 → 次年 6/18）',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                          value: true,
-                        ),
-                        if (entry.nextExpiry != null)
-                          RadioListTile<bool>(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('按原到期日叠加顺延'),
-                            subtitle: Text(
-                              '在原截止日基础上直接 + $cycle 天（适合按月/年叠加续期套餐）',
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                            value: false,
-                          ),
+                  const SizedBox(height: 10),
+                  if (entry.nextExpiry != null)
+                    PilotSegmentedBar(
+                      compact: true,
+                      selectedIndex: fromToday ? 0 : 1,
+                      onChanged: (idx) =>
+                          setModal(() => fromToday = idx == 0),
+                      items: const [
+                        PilotSegmentItem(label: '按完成日重新起算'),
+                        PilotSegmentItem(label: '按原到期日叠加'),
                       ],
+                    ),
+                  const SizedBox(height: 6),
+                  Text(
+                    fromToday
+                        ? '完成日 + $cycle 天，提前完成会自动向后顺延'
+                        : '在原截止日基础上直接 + $cycle 天（适合按月/年叠加续期套餐）',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: tokens.textSecondary,
                     ),
                   ),
                   if (entry.cycleCost != null &&
                       entry.cycleCost! > 0 &&
-                      entry.balance != null)
-                    CheckboxListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        '从余额中扣除本次费用 (${entry.currency} ${entry.cycleCost!.toStringAsFixed(2)})',
+                      entry.balance != null) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
                       ),
-                      value: deductCost,
-                      onChanged: (v) => setModal(() => deductCost = v ?? false),
+                      decoration: BoxDecoration(
+                        color: tokens.cockpitSurface,
+                        borderRadius: BorderRadius.circular(tokens.smallRadius),
+                        border: Border.all(color: tokens.borderSubtle),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '从余额中扣除本次费用 (${entry.currency} ${entry.cycleCost!.toStringAsFixed(2)})',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: tokens.textPrimary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          PilotSwitch(
+                            value: deductCost,
+                            semanticLabel: '扣除本次保号费用',
+                            onChanged: (v) => setModal(() => deductCost = v),
+                          ),
+                        ],
+                      ),
                     ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '更新后下次到期日：${DateFormat('yyyy-MM-dd').format(previewDate)}$deltaText',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.primary,
+                  ],
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: tokens.semanticPillDecoration(
+                      tokens.primary,
+                      radius: tokens.smallRadius + 1,
+                    ),
+                    child: Text(
+                      '更新后下次到期日：${DateFormat('yyyy-MM-dd').format(previewDate)}$deltaText',
+                      style: tokens.tabularStyle(
+                        fontSize: 12.5,
+                        weight: FontWeight.w700,
+                        color: tokens.primary,
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogCtx).pop(false),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(dialogCtx).pop(true),
-                child: const Text('确认已保号'),
-              ),
-            ],
           );
         },
       ),
@@ -897,19 +1018,70 @@ class _CardLedgerPageState extends State<CardLedgerPage>
     var category = existing?.category ?? 'other';
     String? error;
 
-    final saved = await showDialog<bool>(
+    final saved = await showGeneralDialog<bool>(
       context: context,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (context, setModal) => AlertDialog(
-          insetPadding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 20,
-          ),
-          contentPadding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
-          title: Text(existing == null ? '登记服务绑定' : '编辑服务绑定'),
-          content: SizedBox(
-            width: 460,
-            child: SingleChildScrollView(
+      barrierDismissible: true,
+      barrierLabel: '取消',
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (dialogCtx, anim1, anim2) => StatefulBuilder(
+        builder: (context, setModal) {
+          final tokens = PilotThemeTokens.of(context);
+          return SimpleDialogContainer(
+            title: existing == null ? '登记服务绑定' : '编辑服务绑定',
+            maxWidth: 460,
+            secondaryActionLabel: '取消',
+            onSecondaryAction: () => Navigator.of(dialogCtx).pop(false),
+            primaryActionLabel: '保存',
+            onPrimaryAction: () async {
+              final svc = serviceCtrl.text.trim();
+              final iccid = CardLedgerService.normalizeIccid(iccidCtrl.text);
+              if (svc.isEmpty || iccid.isEmpty) {
+                setModal(() => error = '请填写服务名称和绑定卡 ICCID');
+                return;
+              }
+              final now = DateTime.now().millisecondsSinceEpoch;
+              if (existing == null) {
+                await _ledger.addBinding(
+                  BoundServiceEntry(
+                    iccid: iccid,
+                    phoneNumber: phoneCtrl.text.trim().isEmpty
+                        ? null
+                        : phoneCtrl.text.trim(),
+                    serviceName: svc,
+                    accountHint: accountCtrl.text.trim().isEmpty
+                        ? null
+                        : accountCtrl.text.trim(),
+                    category: category,
+                    notes: notesCtrl.text.trim().isEmpty
+                        ? null
+                        : notesCtrl.text.trim(),
+                    createdAtMs: now,
+                    updatedAtMs: now,
+                  ),
+                );
+              } else {
+                await _ledger.updateBinding(
+                  existing.copyWith(
+                    iccid: iccid,
+                    phoneNumber: phoneCtrl.text.trim().isEmpty
+                        ? null
+                        : phoneCtrl.text.trim(),
+                    serviceName: svc,
+                    accountHint: accountCtrl.text.trim().isEmpty
+                        ? null
+                        : accountCtrl.text.trim(),
+                    category: category,
+                    notes: notesCtrl.text.trim().isEmpty
+                        ? null
+                        : notesCtrl.text.trim(),
+                  ),
+                );
+              }
+              if (dialogCtx.mounted) Navigator.of(dialogCtx).pop(true);
+            },
+            child: Padding(
+              padding: const EdgeInsets.all(18),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -929,27 +1101,30 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                           ),
                       ],
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 12),
                   ],
-                  TextField(
-                    controller: serviceCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '服务 / App 名称 *',
-                      hintText: '如 Telegram / Wise / OpenAI',
-                      border: OutlineInputBorder(),
+                  PilotLabeledField(
+                    label: '服务 / App 名称 *',
+                    child: TextField(
+                      controller: serviceCtrl,
+                      decoration: const InputDecoration(
+                        hintText: '如 Telegram / Wise / OpenAI',
+                      ),
                     ),
                   ),
                   const SizedBox(height: 10),
-                  TextField(
-                    controller: accountCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '账号标识',
-                      hintText: '邮箱 / 用户名（可选）',
-                      border: OutlineInputBorder(),
+                  PilotLabeledField(
+                    label: '账号标识',
+                    child: TextField(
+                      controller: accountCtrl,
+                      decoration: const InputDecoration(
+                        hintText: '邮箱 / 用户名（可选）',
+                      ),
                     ),
                   ),
                   const SizedBox(height: 10),
-                  if (_ledgers.isNotEmpty || widget.connectedCards.isNotEmpty) ...[
+                  if (_ledgers.isNotEmpty ||
+                      widget.connectedCards.isNotEmpty) ...[
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,
@@ -980,115 +1155,70 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                     ),
                     const SizedBox(height: 8),
                   ],
-                  TextField(
-                    controller: iccidCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '绑定卡 ICCID *',
-                      border: OutlineInputBorder(),
+                  PilotLabeledField(
+                    label: '绑定卡 ICCID *',
+                    child: TextField(
+                      controller: iccidCtrl,
+                      style: tokens.monoStyle(fontSize: 13),
                     ),
                   ),
                   const SizedBox(height: 10),
-                  TextField(
-                    controller: phoneCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '绑定号码',
-                      hintText: '可选',
-                      border: OutlineInputBorder(),
+                  PilotLabeledField(
+                    label: '绑定号码',
+                    child: TextField(
+                      controller: phoneCtrl,
+                      style: tokens.tabularStyle(fontSize: 13.5),
+                      decoration: const InputDecoration(hintText: '可选'),
                     ),
                   ),
                   const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    initialValue: category,
-                    decoration: const InputDecoration(
-                      labelText: '服务分类',
-                      border: OutlineInputBorder(),
+                  PilotLabeledField(
+                    label: '服务分类',
+                    child: DropdownButtonFormField<String>(
+                      initialValue: category,
+                      isExpanded: true,
+                      dropdownColor: tokens.surface,
+                      items: [
+                        for (final e in _categoryLabels.entries)
+                          DropdownMenuItem(value: e.key, child: Text(e.value)),
+                      ],
+                      onChanged: (v) => setModal(() => category = v ?? 'other'),
                     ),
-                    items: [
-                      for (final e in _categoryLabels.entries)
-                        DropdownMenuItem(value: e.key, child: Text(e.value)),
-                    ],
-                    onChanged: (v) => setModal(() => category = v ?? 'other'),
                   ),
                   const SizedBox(height: 10),
-                  TextField(
-                    controller: notesCtrl,
-                    maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: '备注',
-                      hintText: '如 2FA 恢复码存放位置',
-                      border: OutlineInputBorder(),
+                  PilotLabeledField(
+                    label: '备注',
+                    child: TextField(
+                      controller: notesCtrl,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        hintText: '如 2FA 恢复码存放位置',
+                      ),
                     ),
                   ),
                   if (error != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(9),
+                      decoration: tokens.semanticPillDecoration(
+                        tokens.danger,
+                        radius: tokens.smallRadius,
+                      ),
+                      child: Text(
+                        error!,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: tokens.danger,
+                        ),
                       ),
                     ),
                   ],
                 ],
               ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final svc = serviceCtrl.text.trim();
-                final iccid = CardLedgerService.normalizeIccid(iccidCtrl.text);
-                if (svc.isEmpty || iccid.isEmpty) {
-                  setModal(() => error = '请填写服务名称和绑定卡 ICCID');
-                  return;
-                }
-                final now = DateTime.now().millisecondsSinceEpoch;
-                if (existing == null) {
-                  await _ledger.addBinding(
-                    BoundServiceEntry(
-                      iccid: iccid,
-                      phoneNumber: phoneCtrl.text.trim().isEmpty
-                          ? null
-                          : phoneCtrl.text.trim(),
-                      serviceName: svc,
-                      accountHint: accountCtrl.text.trim().isEmpty
-                          ? null
-                          : accountCtrl.text.trim(),
-                      category: category,
-                      notes: notesCtrl.text.trim().isEmpty
-                          ? null
-                          : notesCtrl.text.trim(),
-                      createdAtMs: now,
-                      updatedAtMs: now,
-                    ),
-                  );
-                } else {
-                  await _ledger.updateBinding(
-                    existing.copyWith(
-                      iccid: iccid,
-                      phoneNumber: phoneCtrl.text.trim().isEmpty
-                          ? null
-                          : phoneCtrl.text.trim(),
-                      serviceName: svc,
-                      accountHint: accountCtrl.text.trim().isEmpty
-                          ? null
-                          : accountCtrl.text.trim(),
-                      category: category,
-                      notes: notesCtrl.text.trim().isEmpty
-                          ? null
-                          : notesCtrl.text.trim(),
-                    ),
-                  );
-                }
-                if (dialogCtx.mounted) Navigator.of(dialogCtx).pop(true);
-              },
-              child: const Text('保存'),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
 
@@ -1104,95 +1234,98 @@ class _CardLedgerPageState extends State<CardLedgerPage>
     final toPhoneCtrl = TextEditingController();
     final noteCtrl = TextEditingController();
 
-    final ok = await showDialog<bool>(
+    final ok = await showGeneralDialog<bool>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        insetPadding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 20,
-        ),
-        contentPadding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
-        title: Text('换绑「${entry.serviceName}」'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('原卡：${_labelForIccid(entry.iccid)}'),
-              const SizedBox(height: 10),
-              if (_ledgers.isNotEmpty) ...[
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final l in _ledgers)
-                      if (l.iccid != entry.iccid)
-                        ActionChip(
-                          label: Text(l.displayLabel ?? l.iccid),
-                          onPressed: () {
-                            toIccidCtrl.text = l.iccid;
-                            if (l.phoneNumber != null) {
-                              toPhoneCtrl.text = l.phoneNumber!;
-                            }
-                          },
-                        ),
-                  ],
+      barrierDismissible: true,
+      barrierLabel: '取消',
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (dialogCtx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(dialogCtx);
+        return SimpleDialogContainer(
+          title: '换绑「${entry.serviceName}」',
+          maxWidth: 420,
+          secondaryActionLabel: '取消',
+          onSecondaryAction: () => Navigator.of(dialogCtx).pop(false),
+          primaryActionLabel: '确认换绑',
+          onPrimaryAction: () async {
+            final target = CardLedgerService.normalizeIccid(toIccidCtrl.text);
+            if (target.isEmpty) return;
+            await _ledger.migrateBinding(
+              bindingId: entry.id!,
+              toIccid: target,
+              toPhoneNumber: toPhoneCtrl.text.trim().isEmpty
+                  ? null
+                  : toPhoneCtrl.text.trim(),
+              note: noteCtrl.text.trim().isEmpty ? null : noteCtrl.text.trim(),
+            );
+            if (dialogCtx.mounted) Navigator.of(dialogCtx).pop(true);
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '原卡：${_labelForIccid(entry.iccid)}',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.textSecondary,
+                  ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
+                if (_ledgers.isNotEmpty) ...[
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final l in _ledgers)
+                        if (l.iccid != entry.iccid)
+                          ActionChip(
+                            label: Text(l.displayLabel ?? l.iccid),
+                            onPressed: () {
+                              toIccidCtrl.text = l.iccid;
+                              if (l.phoneNumber != null) {
+                                toPhoneCtrl.text = l.phoneNumber!;
+                              }
+                            },
+                          ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                PilotLabeledField(
+                  label: '目标卡 ICCID *',
+                  child: TextField(
+                    controller: toIccidCtrl,
+                    style: tokens.monoStyle(fontSize: 13),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                PilotLabeledField(
+                  label: '目标号码（可选）',
+                  child: TextField(
+                    controller: toPhoneCtrl,
+                    style: tokens.tabularStyle(fontSize: 13.5),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                PilotLabeledField(
+                  label: '换绑原因备注',
+                  child: TextField(
+                    controller: noteCtrl,
+                    decoration: const InputDecoration(
+                      hintText: '如：旧卡停机前迁移 2FA',
+                    ),
+                  ),
+                ),
               ],
-              TextField(
-                controller: toIccidCtrl,
-                decoration: const InputDecoration(
-                  labelText: '目标卡 ICCID *',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: toPhoneCtrl,
-                decoration: const InputDecoration(
-                  labelText: '目标号码（可选）',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: noteCtrl,
-                decoration: const InputDecoration(
-                  labelText: '换绑原因备注',
-                  hintText: '如：旧卡停机前迁移 2FA',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final target = CardLedgerService.normalizeIccid(toIccidCtrl.text);
-              if (target.isEmpty) return;
-              await _ledger.migrateBinding(
-                bindingId: entry.id!,
-                toIccid: target,
-                toPhoneNumber: toPhoneCtrl.text.trim().isEmpty
-                    ? null
-                    : toPhoneCtrl.text.trim(),
-                note: noteCtrl.text.trim().isEmpty
-                    ? null
-                    : noteCtrl.text.trim(),
-              );
-              if (dialogCtx.mounted) Navigator.of(dialogCtx).pop(true);
-            },
-            child: const Text('确认换绑'),
-          ),
-        ],
-      ),
+        );
+      },
     );
 
     toIccidCtrl.dispose();
@@ -1205,52 +1338,106 @@ class _CardLedgerPageState extends State<CardLedgerPage>
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              '服务换绑审计记录',
-              style: Theme.of(ctx).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 10),
-            if (_history.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 24),
-                child: Text('暂无换绑历史', textAlign: TextAlign.center),
-              )
-            else
-              Flexible(
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: _history.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
-                  itemBuilder: (_, idx) {
-                    final h = _history[idx];
-                    final dt = DateTime.fromMillisecondsSinceEpoch(
-                      h.changedAtMs,
-                    );
-                    return ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(h.serviceName),
-                      subtitle: Text(
-                        '${_labelForIccid(h.fromIccid)} → ${_labelForIccid(h.toIccid)}'
-                        '${h.note != null ? '\n${h.note}' : ''}',
-                      ),
-                      trailing: Text(
-                        DateFormat('MM-dd HH:mm').format(dt),
-                        style: Theme.of(ctx).textTheme.bodySmall,
-                      ),
-                    );
-                  },
-                ),
-              ),
-          ],
-        ),
+      backgroundColor: PilotThemeTokens.of(context).surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
+      builder: (ctx) {
+        final tokens = PilotThemeTokens.of(ctx);
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            18,
+            0,
+            18,
+            20 + MediaQuery.paddingOf(ctx).bottom,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  PilotIconBox(
+                    icon: Icons.history_edu_rounded,
+                    tone: tokens.primary,
+                    size: 34,
+                    iconSize: 17,
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    '服务换绑审计记录',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (_history.isEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 28),
+                  decoration: BoxDecoration(
+                    color: tokens.cockpitSurface,
+                    borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                    border: Border.all(color: tokens.borderSubtle),
+                  ),
+                  child: Text(
+                    '暂无换绑历史',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: _history.length,
+                    separatorBuilder: (_, _) =>
+                        Divider(height: 1, color: tokens.borderSubtle),
+                    itemBuilder: (_, idx) {
+                      final h = _history[idx];
+                      final dt = DateTime.fromMillisecondsSinceEpoch(
+                        h.changedAtMs,
+                      );
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          h.serviceName,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                        subtitle: Text(
+                          '${_labelForIccid(h.fromIccid)} → ${_labelForIccid(h.toIccid)}'
+                          '${h.note != null ? '\n${h.note}' : ''}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                        trailing: Text(
+                          DateFormat('MM-dd HH:mm').format(dt),
+                          style: tokens.tabularStyle(
+                            fontSize: 11.5,
+                            color: tokens.textTertiary,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -1284,159 +1471,225 @@ class _CardLedgerPageState extends State<CardLedgerPage>
     var startDate = DateTime.now();
     var enableCron = true;
 
-    final importedCount = await showDialog<int>(
+    final importedCount = await showGeneralDialog<int>(
       context: context,
-      builder: (dialogCtx) => StatefulBuilder(
+      barrierDismissible: true,
+      barrierLabel: '取消',
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (dialogCtx, anim1, anim2) => StatefulBuilder(
         builder: (context, setModal) {
+          final tokens = PilotThemeTokens.of(context);
           final previewNext = CardLedgerService.computeNextExpiry(
             cycleDays: cycleDays,
             fromToday: true,
             now: startDate,
           );
-          return AlertDialog(
-            insetPadding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 20,
-            ),
-            contentPadding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
-            title: const Text('一键导入当前芯片卡片'),
-            content: SizedBox(
-              width: 460,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      '勾选要加入保号账本的卡片（共 ${candidates.length} 张未录入）：',
-                      style: Theme.of(context).textTheme.bodySmall,
+          return SimpleDialogContainer(
+            title: '一键导入当前芯片卡片',
+            maxWidth: 460,
+            secondaryActionLabel: '取消',
+            onSecondaryAction: () => Navigator.of(dialogCtx).pop(0),
+            primaryActionLabel: '导入 (${selected.length} 张)',
+            onPrimaryAction: selected.isEmpty
+                ? null
+                : () async {
+                    var count = 0;
+                    final now = DateTime.now().millisecondsSinceEpoch;
+                    final nextExp = CardLedgerService.computeNextExpiry(
+                      cycleDays: cycleDays,
+                      fromToday: true,
+                      now: startDate,
+                    );
+                    final cronAnchor = CardLedgerService.cronAnchorMsForExpiry(
+                      nextExp,
+                      cycleDays,
+                    );
+                    for (final c in candidates) {
+                      if (!selected.contains(c.iccid)) continue;
+                      String? msisdn;
+                      try {
+                        msisdn = await DatabaseService().getMsisdn(c.iccid);
+                      } catch (_) {}
+                      await _ledger.upsertLedger(
+                        ProfileLedgerEntry(
+                          iccid: c.iccid,
+                          displayLabel: c.label,
+                          phoneNumber: (msisdn?.isNotEmpty ?? false)
+                              ? msisdn
+                              : null,
+                          currency: 'GBP',
+                          cycleDays: cycleDays,
+                          lastKeepaliveMs: startDate.millisecondsSinceEpoch,
+                          nextExpiryMs: nextExp.millisecondsSinceEpoch,
+                          keepaliveMethod: enableCron
+                              ? '自动切卡驻网 3 分钟 (TG 定时保号)'
+                              : 'VoWiFi 发一条短信',
+                          updatedAtMs: now,
+                        ),
+                      );
+                      if (enableCron) {
+                        await RemoteGatewayService.instance
+                            .upsertCronKeepAliveRuleFromLedger(
+                              iccid: c.iccid,
+                              alias: c.label,
+                              intervalDays: cycleDays,
+                              lastRunEpochMillis: cronAnchor,
+                            );
+                      }
+                      count++;
+                    }
+                    if (dialogCtx.mounted) {
+                      Navigator.of(dialogCtx).pop(count);
+                    }
+                  },
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '勾选要加入保号账本的卡片（共 ${candidates.length} 张未录入）：',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: tokens.textSecondary,
                     ),
-                    const SizedBox(height: 6),
-                    for (final c in candidates)
-                      CheckboxListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        value: selected.contains(c.iccid),
-                        onChanged: (v) => setModal(() {
-                          if (v == true) {
-                            selected.add(c.iccid);
-                          } else {
-                            selected.remove(c.iccid);
-                          }
-                        }),
-                        title: Text(c.label),
-                        subtitle: Text(
-                          c.iccid,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontFamily: 'monospace',
+                  ),
+                  const SizedBox(height: 8),
+                  for (final c in candidates)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: tokens.cockpitSurface,
+                          borderRadius: BorderRadius.circular(
+                            tokens.smallRadius,
+                          ),
+                          border: Border.all(
+                            color: selected.contains(c.iccid)
+                                ? tokens.primary.withValues(alpha: 0.35)
+                                : tokens.borderSubtle,
                           ),
                         ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    c.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: tokens.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    c.iccid,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: tokens.monoStyle(
+                                      fontSize: 11,
+                                      color: tokens.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            PilotSwitch(
+                              value: selected.contains(c.iccid),
+                              semanticLabel: c.label,
+                              onChanged: (v) => setModal(() {
+                                if (v) {
+                                  selected.add(c.iccid);
+                                } else {
+                                  selected.remove(c.iccid);
+                                }
+                              }),
+                            ),
+                          ],
+                        ),
                       ),
-                    const Divider(height: 16),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
+                    ),
+                  Divider(height: 20, color: tokens.borderSubtle),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      for (final d in const [30, 90, 180])
+                        ChoiceChip(
+                          label: Text('每 $d 天'),
+                          selected: cycleDays == d,
+                          onSelected: (_) => setModal(() => cycleDays = d),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: startDate,
+                        firstDate: DateTime(2020),
+                        lastDate: DateTime(2040),
+                      );
+                      if (picked != null) setModal(() => startDate = picked);
+                    },
+                    icon: const Icon(Icons.history_rounded, size: 16),
+                    label: Flexible(
+                      child: Text(
+                        '起始日：${DateFormat('yyyy-MM-dd').format(startDate)} → 下次 ${DateFormat('yyyy-MM-dd').format(previewNext)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: tokens.tabularStyle(fontSize: 12),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tokens.cockpitSurface,
+                      borderRadius: BorderRadius.circular(tokens.smallRadius),
+                      border: Border.all(color: tokens.borderSubtle),
+                    ),
+                    child: Row(
                       children: [
-                        for (final d in const [30, 90, 180])
-                          ChoiceChip(
-                            label: Text('每 $d 天'),
-                            selected: cycleDays == d,
-                            onSelected: (_) => setModal(() => cycleDays = d),
+                        Expanded(
+                          child: Text(
+                            '同时开启 TG 定时自动切卡保号',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: tokens.textPrimary,
+                            ),
                           ),
+                        ),
+                        const SizedBox(width: 10),
+                        PilotSwitch(
+                          value: enableCron,
+                          semanticLabel: '同时开启 TG 定时自动切卡保号',
+                          onChanged: (v) => setModal(() => enableCron = v),
+                        ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      onPressed: () async {
-                        final picked = await showDatePicker(
-                          context: context,
-                          initialDate: startDate,
-                          firstDate: DateTime(2020),
-                          lastDate: DateTime(2040),
-                        );
-                        if (picked != null) setModal(() => startDate = picked);
-                      },
-                      icon: const Icon(Icons.history_rounded, size: 16),
-                      label: Text(
-                        '起始/上次保号日：${DateFormat('yyyy-MM-dd').format(startDate)} → 下次 ${DateFormat('yyyy-MM-dd').format(previewNext)}',
-                      ),
-                    ),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text(
-                        '同时开启 TG 定时自动切卡保号',
-                        style: TextStyle(fontSize: 13),
-                      ),
-                      value: enableCron,
-                      onChanged: (v) => setModal(() => enableCron = v),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogCtx).pop(0),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: selected.isEmpty
-                    ? null
-                    : () async {
-                        var count = 0;
-                        final now = DateTime.now().millisecondsSinceEpoch;
-                        final nextExp = CardLedgerService.computeNextExpiry(
-                          cycleDays: cycleDays,
-                          fromToday: true,
-                          now: startDate,
-                        );
-                        final cronAnchor =
-                            CardLedgerService.cronAnchorMsForExpiry(
-                              nextExp,
-                              cycleDays,
-                            );
-                        for (final c in candidates) {
-                          if (!selected.contains(c.iccid)) continue;
-                          String? msisdn;
-                          try {
-                            msisdn = await DatabaseService().getMsisdn(c.iccid);
-                          } catch (_) {}
-                          await _ledger.upsertLedger(
-                            ProfileLedgerEntry(
-                              iccid: c.iccid,
-                              displayLabel: c.label,
-                              phoneNumber: (msisdn?.isNotEmpty ?? false)
-                                  ? msisdn
-                                  : null,
-                              currency: 'GBP',
-                              cycleDays: cycleDays,
-                              lastKeepaliveMs: startDate.millisecondsSinceEpoch,
-                              nextExpiryMs: nextExp.millisecondsSinceEpoch,
-                              keepaliveMethod: enableCron
-                                  ? '自动切卡驻网 3 分钟 (TG 定时保号)'
-                                  : 'VoWiFi 发一条短信',
-                              updatedAtMs: now,
-                            ),
-                          );
-                          if (enableCron) {
-                            await RemoteGatewayService.instance
-                                .upsertCronKeepAliveRuleFromLedger(
-                                  iccid: c.iccid,
-                                  alias: c.label,
-                                  intervalDays: cycleDays,
-                                  lastRunEpochMillis: cronAnchor,
-                                );
-                          }
-                          count++;
-                        }
-                        if (dialogCtx.mounted) {
-                          Navigator.of(dialogCtx).pop(count);
-                        }
-                      },
-                child: Text('导入 (${selected.length} 张)'),
-              ),
-            ],
           );
         },
       ),
@@ -1457,133 +1710,205 @@ class _CardLedgerPageState extends State<CardLedgerPage>
 
   @override
   Widget build(BuildContext context) {
+    final tokens = PilotThemeTokens.of(context);
     final summary = CardLedgerService.summarize(_ledgers, _bindings);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('保号账本与服务绑定'),
-        actions: [
-          if (_tabs.index != 2 && widget.connectedCards.isNotEmpty)
-            IconButton(
-              tooltip: '一键导入当前芯片卡片',
-              icon: const Icon(Icons.playlist_add_check_rounded),
-              onPressed: _openBatchImportDialog,
+    return StyledHeaderScaffold(
+      title: '保号账本',
+      subtitle: '在管 ${summary.totalCards} 张 · 绑定 ${summary.totalBindings} 项',
+      actions: [
+        if (_tabs.index != 2 && widget.connectedCards.isNotEmpty)
+          IconButton(
+            tooltip: '一键导入当前芯片卡片',
+            icon: Icon(
+              Icons.playlist_add_check_rounded,
+              color: tokens.textSecondary,
+              size: 20,
             ),
-          if (_tabs.index == 2)
-            IconButton(
-              tooltip: '换绑记录',
-              icon: const Icon(Icons.history_rounded),
-              onPressed: _showHistorySheet,
+            onPressed: _openBatchImportDialog,
+          ),
+        if (_tabs.index == 2)
+          IconButton(
+            tooltip: '换绑记录',
+            icon: Icon(
+              Icons.history_rounded,
+              color: tokens.textSecondary,
+              size: 20,
             ),
-        ],
-        bottom: TabBar(
-          controller: _tabs,
-          tabs: const [
-            Tab(icon: Icon(Icons.account_balance_wallet_outlined), text: '账本资产'),
-            Tab(icon: Icon(Icons.calendar_month_outlined), text: '保号日历'),
-            Tab(icon: Icon(Icons.link_rounded), text: '服务绑定'),
-          ],
+            onPressed: _showHistorySheet,
+          ),
+        const SizedBox(width: 4),
+        SizedBox(
+          height: 36,
+          child: FilledButton.icon(
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+            ),
+            onPressed: _tabs.index == 2 ? _openBindingDialog : _openLedgerDialog,
+            icon: const Icon(Icons.add_rounded, size: 17),
+            label: Text(
+              _tabs.index == 2 ? '新绑定' : '新账本',
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+            ),
+          ),
         ),
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _tabs.index == 2 ? _openBindingDialog : _openLedgerDialog,
-        icon: const Icon(Icons.add),
-        label: Text(_tabs.index == 2 ? '登记绑定' : '新增卡账本'),
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : TabBarView(
-              controller: _tabs,
-              children: [
-                _buildAssetsTab(summary),
-                _buildCalendarTab(),
-                _buildBindingsTab(),
+      ],
+      body: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+            decoration: BoxDecoration(
+              color: tokens.surface,
+              border: Border(
+                bottom: BorderSide(color: tokens.borderSubtle, width: 1),
+              ),
+            ),
+            child: PilotSegmentedBar(
+              selectedIndex: _tabs.index,
+              onChanged: _tabs.animateTo,
+              items: const [
+                PilotSegmentItem(
+                  label: '账本资产',
+                  icon: Icons.account_balance_wallet_outlined,
+                ),
+                PilotSegmentItem(
+                  label: '保号日历',
+                  icon: Icons.calendar_month_outlined,
+                ),
+                PilotSegmentItem(
+                  label: '服务绑定',
+                  icon: Icons.link_rounded,
+                ),
               ],
             ),
+          ),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : TabBarView(
+                    controller: _tabs,
+                    children: [
+                      _buildAssetsTab(summary),
+                      _buildCalendarTab(),
+                      _buildBindingsTab(),
+                    ],
+                  ),
+          ),
+        ],
+      ),
     );
   }
 
   Widget _buildAssetsTab(LedgerSummary summary) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        12,
+        16,
+        24 + MediaQuery.paddingOf(context).bottom,
+      ),
       children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '资产与保号总览',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(tokens.cardRadius),
+            border: Border.all(color: tokens.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '资产与保号总览',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
                 ),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _metricChip('在管卡数', '${summary.totalCards} 张', null),
+                  _metricChip(
+                    'TG 定时切卡',
+                    '${_cronRules.length} 张',
+                    _cronRules.isNotEmpty ? tokens.success : null,
+                  ),
+                  _metricChip('已绑定服务', '${summary.totalBindings} 项', null),
+                  if (summary.expiredCount > 0)
+                    _metricChip(
+                      '已过期',
+                      '${summary.expiredCount} 张',
+                      tokens.danger,
+                    ),
+                  _metricChip(
+                    '7 天内到期',
+                    '${summary.expiring7DaysCount} 张',
+                    summary.expiring7DaysCount > 0 ? tokens.warning : null,
+                  ),
+                  _metricChip(
+                    '30 天内到期',
+                    '${summary.expiring30DaysCount} 张',
+                    null,
+                  ),
+                ],
+              ),
+              if (summary.balanceByCurrency.isNotEmpty) ...[
                 const SizedBox(height: 10),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 8,
-                  children: [
-                    _metricChip('在管卡数', '${summary.totalCards} 张', null),
-                    _metricChip(
-                      'TG 定时切卡',
-                      '${_cronRules.length} 张',
-                      _cronRules.isNotEmpty ? Colors.teal : null,
-                    ),
-                    _metricChip('已绑定服务', '${summary.totalBindings} 项', null),
-                    if (summary.expiredCount > 0)
-                      _metricChip(
-                        '已过期',
-                        '${summary.expiredCount} 张',
-                        theme.colorScheme.error,
-                      ),
-                    _metricChip(
-                      '7 天内到期',
-                      '${summary.expiring7DaysCount} 张',
-                      summary.expiring7DaysCount > 0 ? Colors.orange : null,
-                    ),
-                    _metricChip('30 天内到期', '${summary.expiring30DaysCount} 张', null),
-                  ],
+                Text(
+                  '总余额：${summary.balanceByCurrency.entries.map((e) => '${e.key} ${e.value.toStringAsFixed(2)}').join('  ·  ')}',
+                  style: tokens.tabularStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.textPrimary,
+                  ),
                 ),
-                if (summary.balanceByCurrency.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    '总余额：${summary.balanceByCurrency.entries.map((e) => '${e.key} ${e.value.toStringAsFixed(2)}').join('  ·  ')}',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
-                if (summary.estimatedMonthlyCostByCurrency.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    '月均保号成本估算：${summary.estimatedMonthlyCostByCurrency.entries.map((e) => '${e.key} ${e.value.toStringAsFixed(2)}/月').join('  ·  ')}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
               ],
-            ),
+              if (summary.estimatedMonthlyCostByCurrency.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  '月均保号成本估算：${summary.estimatedMonthlyCostByCurrency.entries.map((e) => '${e.key} ${e.value.toStringAsFixed(2)}/月').join('  ·  ')}',
+                  style: tokens.tabularStyle(
+                    fontSize: 12,
+                    color: tokens.textSecondary,
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         if (_ledgers.isEmpty)
-          Padding(
+          Container(
             padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: tokens.surface,
+              borderRadius: BorderRadius.circular(tokens.cardRadius),
+              border: Border.all(color: tokens.borderSubtle),
+            ),
             child: Column(
               children: [
-                const Text(
-                  '还没有记录任何保号账本。\n点击右下角「新增卡账本」单独录入，或一键导入当前芯片上的全部卡片。',
+                Text(
+                  '还没有记录任何保号账本。\n点击右上角「新增卡账本」单独录入，或一键导入当前芯片上的全部卡片。',
                   textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.5,
+                    color: tokens.textSecondary,
+                  ),
                 ),
                 if (widget.connectedCards.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   FilledButton.tonalIcon(
                     onPressed: _openBatchImportDialog,
                     icon: const Icon(Icons.playlist_add_check_rounded),
-                    label: Text('一键导入当前芯片卡片 (${widget.connectedCards.length})'),
+                    label: Text(
+                      '一键导入当前芯片卡片 (${widget.connectedCards.length})',
+                    ),
                   ),
                 ],
               ],
@@ -1596,7 +1921,6 @@ class _CardLedgerPageState extends State<CardLedgerPage>
   }
 
   Widget _buildLedgerCard(ProfileLedgerEntry entry) {
-    final theme = Theme.of(context);
     final tokens = PilotThemeTokens.of(context);
     final days = entry.daysUntilExpiry();
     final cycle = (entry.cycleDays ?? 180).clamp(1, 3650);
@@ -1605,189 +1929,238 @@ class _CardLedgerPageState extends State<CardLedgerPage>
         : (days <= 0 ? 0.0 : (days / cycle).clamp(0.03, 1.0));
     final cronRule = _cronRuleFor(entry.iccid);
     final boundCount = _bindings.where((b) => b.iccid == entry.iccid).length;
+    // 90-8-2 Dark-Cockpit discipline: healthy (>7d) stays calm monochrome/cobalt;
+    // reserve amber/red strictly for <=7d or expired anomalies.
+    final isUrgent = days != null && days <= 7;
     final urgencyColor = days == null
         ? null
         : (days < 0
               ? tokens.danger
-              : (days <= 7 ? tokens.warning : tokens.secondary));
+              : (days <= 7 ? tokens.warning : tokens.textSecondary));
 
-    return Card(
+    return Container(
       margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                if (days != null) ...[
-                  KeepAliveRingDial(
-                    progress: ringProgress,
-                    centerText: days < 0 ? '-${-days}d' : '${days}d',
-                    subText: days < 0 ? '过期' : '余量',
-                    size: 48,
-                    accentColor: urgencyColor,
-                  ),
-                  const SizedBox(width: 12),
-                ],
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          IsoCountryBadge(
-                            iccid: entry.iccid,
-                            carrierHint: entry.displayLabel,
-                            compact: true,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(
+          color: isUrgent
+              ? urgencyColor!.withValues(alpha: 0.48)
+              : tokens.border,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (days != null) ...[
+                KeepAliveRingDial(
+                  progress: ringProgress,
+                  centerText: days < 0 ? '-${-days}d' : '${days}d',
+                  subText: days < 0 ? '过期' : '余量',
+                  size: 52,
+                  accentColor: isUrgent ? urgencyColor : tokens.primary,
+                ),
+                const SizedBox(width: 12),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        IsoCountryBadge(
+                          iccid: entry.iccid,
+                          carrierHint: entry.displayLabel,
+                          compact: true,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            entry.displayLabel ?? entry.iccid,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.textPrimary,
+                            ),
                           ),
+                        ),
+                        if (days != null) ...[
                           const SizedBox(width: 6),
-                          Expanded(
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2.5,
+                            ),
+                            decoration: isUrgent
+                                ? tokens.semanticPillDecoration(urgencyColor!)
+                                : tokens.neutralPillDecoration(),
                             child: Text(
-                              entry.displayLabel ?? entry.iccid,
-                              style: theme.textTheme.titleMedium?.copyWith(
+                              days < 0
+                                  ? '过期 ${-days}天'
+                                  : (days == 0 ? '今日到期' : '剩 $days天'),
+                              style: tokens.tabularStyle(
+                                fontSize: 10.5,
+                                color: urgencyColor,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
                           ),
                         ],
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'ICCID: ${entry.iccid}'
-                        '${entry.phoneNumber != null ? '  ·  ${entry.phoneNumber}' : ''}'
-                        '${entry.secondaryPhoneNumber != null ? ' / ${entry.secondaryPhoneNumber}' : ''}',
-                        style: tokens.tabularStyle(
-                          fontSize: 11.5,
-                          color: tokens.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (days != null)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
+                      ],
                     ),
-                    decoration: BoxDecoration(
-                      color: urgencyColor!.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      days < 0
-                          ? '已过期 ${-days} 天'
-                          : (days == 0 ? '今日到期' : '剩余 $days 天'),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${entry.iccid}'
+                      '${entry.phoneNumber != null ? '  ·  ${entry.phoneNumber}' : ''}'
+                      '${entry.secondaryPhoneNumber != null ? ' / ${entry.secondaryPhoneNumber}' : ''}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: tokens.tabularStyle(
                         fontSize: 11,
-                        color: urgencyColor,
-                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.15,
+                        color: tokens.textSecondary,
                       ),
                     ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                if (entry.balance != null)
-                  _metricChip(
-                    '余额',
-                    '${entry.currency} ${entry.balance!.toStringAsFixed(2)}',
-                    null,
-                  ),
-                if (entry.cycleDays != null)
-                  _metricChip(
-                    '周期',
-                    '${entry.cycleDays} 天${entry.cycleCost != null ? ' / ${entry.currency} ${entry.cycleCost!.toStringAsFixed(2)}' : ''}',
-                    null,
-                  ),
-                if (entry.nextExpiry != null)
-                  _metricChip(
-                    '下次截止',
-                    DateFormat('yyyy-MM-dd').format(entry.nextExpiry!),
-                    urgencyColor,
-                  ),
-                if (boundCount > 0)
-                  _metricChip('已绑服务', '$boundCount 项', theme.colorScheme.primary),
-                _metricChip(
-                  'TG 自动切卡',
-                  cronRule != null ? '已开 · 每 ${cronRule.intervalDays} 天' : '未开启',
-                  cronRule != null ? Colors.teal : null,
+                  ],
                 ),
-              ],
-            ),
-            if (entry.keepaliveMethod != null &&
-                entry.keepaliveMethod!.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(
-                '保号方式：${entry.keepaliveMethod}',
-                style: theme.textTheme.bodySmall,
               ),
             ],
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                if (widget.onLaunchKeepAliveVoWifi != null)
-                  FilledButton.icon(
-                    onPressed: () => _launchKeepAliveVoWifi(entry),
-                    icon: const Icon(Icons.wifi_calling_3, size: 16),
-                    label: const Text('VoWiFi 保号'),
-                  ),
-                FilledButton.tonalIcon(
-                  onPressed: () => _confirmKeepAlive(entry),
-                  icon: const Icon(Icons.check_circle_outline, size: 18),
-                  label: const Text('标记已保号'),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              if (entry.balance != null)
+                _metricChip(
+                  '余额',
+                  '${entry.currency} ${entry.balance!.toStringAsFixed(2)}',
+                  null,
                 ),
-                OutlinedButton.icon(
-                  onPressed: _runningKeepAliveNow
-                      ? null
-                      : () => _runCronKeepAliveNow(entry),
-                  icon: const Icon(Icons.bolt_rounded, size: 16),
-                  label: const Text('立即切卡保号'),
+              if (entry.cycleDays != null)
+                _metricChip(
+                  '周期',
+                  '${entry.cycleDays} 天${entry.cycleCost != null ? ' / ${entry.currency} ${entry.cycleCost!.toStringAsFixed(2)}' : ''}',
+                  null,
                 ),
-                OutlinedButton.icon(
-                  onPressed: () => _toggleAutoCronForEntry(entry),
-                  icon: Icon(
-                    cronRule != null
-                        ? Icons.schedule_rounded
-                        : Icons.add_alarm_rounded,
-                    size: 16,
-                  ),
-                  label: Text(cronRule != null ? '关闭自动切卡' : '开启自动切卡'),
+              if (entry.nextExpiry != null)
+                _metricChip(
+                  '下次截止',
+                  DateFormat('yyyy-MM-dd').format(entry.nextExpiry!),
+                  isUrgent ? urgencyColor : null,
                 ),
-                OutlinedButton.icon(
-                  onPressed: () => _openLedgerDialog(existing: entry),
-                  icon: const Icon(Icons.edit_outlined, size: 16),
-                  label: const Text('编辑'),
-                ),
-                TextButton(
-                  style: TextButton.styleFrom(
-                    foregroundColor: theme.colorScheme.error,
-                  ),
-                  onPressed: () async {
-                    await _ledger.deleteLedger(entry.iccid);
-                    await RemoteGatewayService.instance
-                        .removeCronKeepAliveRuleByIccid(entry.iccid);
-                    await _reload();
-                  },
-                  child: const Text('删除'),
-                ),
-              ],
+              if (boundCount > 0)
+                _metricChip('已绑服务', '$boundCount 项', null),
+              _metricChip(
+                'TG 自动切卡',
+                cronRule != null ? '已开 · 每 ${cronRule.intervalDays} 天' : '未开启',
+                cronRule != null ? tokens.success : null,
+              ),
+            ],
+          ),
+          if (entry.keepaliveMethod != null &&
+              entry.keepaliveMethod!.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              '保号方式：${entry.keepaliveMethod}',
+              style: TextStyle(fontSize: 12, color: tokens.textSecondary),
             ),
           ],
-        ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              if (widget.onLaunchKeepAliveVoWifi != null)
+                FilledButton.icon(
+                  onPressed: () => _launchKeepAliveVoWifi(entry),
+                  icon: const Icon(Icons.wifi_calling_3, size: 16),
+                  label: const Text('VoWiFi 保号'),
+                ),
+              FilledButton.tonalIcon(
+                onPressed: () => _confirmKeepAlive(entry),
+                icon: const Icon(Icons.check_circle_outline, size: 18),
+                label: const Text('标记已保号'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _runningKeepAliveNow
+                    ? null
+                    : () => _runCronKeepAliveNow(entry),
+                icon: const Icon(Icons.bolt_rounded, size: 16),
+                label: const Text('立即切卡保号'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => _toggleAutoCronForEntry(entry),
+                icon: Icon(
+                  cronRule != null
+                      ? Icons.schedule_rounded
+                      : Icons.add_alarm_rounded,
+                  size: 16,
+                ),
+                label: Text(cronRule != null ? '关闭自动切卡' : '开启自动切卡'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => _openLedgerDialog(existing: entry),
+                icon: const Icon(Icons.edit_outlined, size: 16),
+                label: const Text('编辑'),
+              ),
+              TextButton(
+                style: TextButton.styleFrom(foregroundColor: tokens.danger),
+                onPressed: () async {
+                  final confirmed = await showGeneralDialog<bool>(
+                    context: context,
+                    barrierDismissible: true,
+                    barrierLabel: '取消',
+                    barrierColor: Colors.black.withValues(alpha: 0.62),
+                    transitionDuration: const Duration(milliseconds: 180),
+                    pageBuilder: (dialogCtx, anim1, anim2) {
+                      final dTokens = PilotThemeTokens.of(dialogCtx);
+                      return SimpleDialogContainer(
+                        title: '移除保号账本记录？',
+                        secondaryActionLabel: '取消',
+                        onSecondaryAction: () =>
+                            Navigator.of(dialogCtx).pop(false),
+                        primaryActionLabel: '确认移除',
+                        isPrimaryDestructive: true,
+                        onPrimaryAction: () =>
+                            Navigator.of(dialogCtx).pop(true),
+                        child: Padding(
+                          padding: const EdgeInsets.all(18),
+                          child: Text(
+                            '确定从保号账本中移除「${entry.displayLabel ?? entry.iccid}」并同步关闭 TG 定时保号规则吗？（不会删除芯片上的 eSIM 卡片）',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              height: 1.5,
+                              color: dTokens.textSecondary,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  );
+                  if (confirmed != true) return;
+                  await _ledger.deleteLedger(entry.iccid);
+                  await RemoteGatewayService.instance
+                      .removeCronKeepAliveRuleByIccid(entry.iccid);
+                  await _reload();
+                },
+                child: const Text('删除'),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildCalendarTab() {
+    final tokens = PilotThemeTokens.of(context);
     final buckets = <String, List<ProfileLedgerEntry>>{
       '已过期（请立即处理）': [],
       '7 天内到期': [],
@@ -1812,30 +2185,59 @@ class _CardLedgerPageState extends State<CardLedgerPage>
 
     final nonEmpty = buckets.entries.where((e) => e.value.isNotEmpty).toList();
     if (nonEmpty.isEmpty) {
-      return const Center(child: Text('暂无保号排期，请先在「账本资产」中添加卡片。'));
+      return Center(
+        child: Text(
+          '暂无保号排期，请先在「账本资产」中添加卡片。',
+          style: TextStyle(color: tokens.textSecondary),
+        ),
+      );
     }
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        12,
+        16,
+        24 + MediaQuery.paddingOf(context).bottom,
+      ),
       children: [
         for (final section in nonEmpty) ...[
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Text(
               '${section.key} (${section.value.length})',
-              style: Theme.of(
-                context,
-              ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: tokens.textPrimary,
+              ),
             ),
           ),
           for (final entry in section.value)
-            Card(
+            Container(
               margin: const EdgeInsets.only(bottom: 8),
-              child: ListTile(
-                title: Text(entry.displayLabel ?? entry.iccid),
+              decoration: BoxDecoration(
+                color: tokens.surface,
+                borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                border: Border.all(color: tokens.border),
+              ),
+              child: Material(
+                type: MaterialType.transparency,
+                child: ListTile(
+                title: Text(
+                  entry.displayLabel ?? entry.iccid,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: tokens.textPrimary,
+                  ),
+                ),
                 subtitle: Text(
                   '${entry.nextExpiry != null ? DateFormat('yyyy-MM-dd').format(entry.nextExpiry!) : '无截止日'}'
                   '${entry.keepaliveMethod != null ? '  ·  ${entry.keepaliveMethod}' : ''}',
+                  style: tokens.tabularStyle(
+                    fontSize: 12,
+                    color: tokens.textSecondary,
+                  ),
                 ),
                 trailing: Wrap(
                   spacing: 6,
@@ -1852,6 +2254,7 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                     ),
                   ],
                 ),
+                ),
               ),
             ),
         ],
@@ -1860,6 +2263,7 @@ class _CardLedgerPageState extends State<CardLedgerPage>
   }
 
   Widget _buildBindingsTab() {
+    final tokens = PilotThemeTokens.of(context);
     final query = _bindingSearch.text.trim().toLowerCase();
     final visible = _bindings.where((b) {
       if (query.isEmpty) return true;
@@ -1874,45 +2278,66 @@ class _CardLedgerPageState extends State<CardLedgerPage>
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-          child: TextField(
-            controller: _bindingSearch,
-            decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.search),
-              hintText: '搜索服务、号码或 ICCID',
-              isDense: true,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
+          child: SizedBox(
+            height: 40,
+            child: TextField(
+              controller: _bindingSearch,
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search, size: 19),
+                hintText: '搜索服务、号码或 ICCID',
+                contentPadding: EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
               ),
+              onChanged: (_) => setState(() {}),
             ),
-            onChanged: (_) => setState(() {}),
           ),
         ),
         Expanded(
           child: visible.isEmpty
-              ? const Center(
+              ? Center(
                   child: Padding(
-                    padding: EdgeInsets.all(24),
+                    padding: const EdgeInsets.all(24),
                     child: Text(
                       '暂无服务绑定记录。\n登记 Telegram / PayPal / Wise / OpenAI 等账号对应的 ICCID 后，删除 eSIM 时会自动弹出防误删提醒。',
                       textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.5,
+                        color: tokens.textSecondary,
+                      ),
                     ),
                   ),
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 88),
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    4,
+                    16,
+                    24 + MediaQuery.paddingOf(context).bottom,
+                  ),
                   itemCount: visible.length,
                   itemBuilder: (_, idx) {
                     final b = visible[idx];
-                    return Card(
+                    return Container(
                       margin: const EdgeInsets.only(bottom: 10),
-                      child: ListTile(
+                      decoration: BoxDecoration(
+                        color: tokens.surface,
+                        borderRadius: BorderRadius.circular(tokens.cardRadius),
+                        border: Border.all(color: tokens.border),
+                      ),
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: ListTile(
                         title: Row(
                           children: [
                             Expanded(
                               child: Text(
                                 b.serviceName,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: tokens.textPrimary,
                                 ),
                               ),
                             ),
@@ -1921,15 +2346,16 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                                 horizontal: 8,
                                 vertical: 2,
                               ),
-                              decoration: BoxDecoration(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.secondaryContainer,
-                                borderRadius: BorderRadius.circular(8),
+                              decoration: tokens.neutralPillDecoration(
+                                radius: 8,
                               ),
                               child: Text(
                                 _categoryLabels[b.category] ?? '其他',
-                                style: Theme.of(context).textTheme.labelSmall,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: tokens.textSecondary,
+                                ),
                               ),
                             ),
                           ],
@@ -1939,6 +2365,11 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                           '${b.phoneNumber != null ? ' (${b.phoneNumber})' : ''}'
                           '${b.accountHint != null ? '\n账号：${b.accountHint}' : ''}'
                           '${b.notes != null ? '\n备注：${b.notes}' : ''}',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            height: 1.4,
+                            color: tokens.textSecondary,
+                          ),
                         ),
                         isThreeLine: true,
                         trailing: PopupMenuButton<String>(
@@ -1948,18 +2379,99 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                             } else if (action == 'migrate') {
                               await _openMigrateDialog(b);
                             } else if (action == 'delete' && b.id != null) {
+                              final confirmed = await showGeneralDialog<bool>(
+                                context: context,
+                                barrierDismissible: true,
+                                barrierLabel: '取消',
+                                barrierColor: Colors.black.withValues(
+                                  alpha: 0.62,
+                                ),
+                                transitionDuration: const Duration(
+                                  milliseconds: 180,
+                                ),
+                                pageBuilder: (dialogCtx, anim1, anim2) {
+                                  final dTokens = PilotThemeTokens.of(
+                                    dialogCtx,
+                                  );
+                                  return SimpleDialogContainer(
+                                    title: '删除服务绑定记录？',
+                                    secondaryActionLabel: '取消',
+                                    onSecondaryAction: () =>
+                                        Navigator.of(dialogCtx).pop(false),
+                                    primaryActionLabel: '确认删除',
+                                    isPrimaryDestructive: true,
+                                    onPrimaryAction: () =>
+                                        Navigator.of(dialogCtx).pop(true),
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(18),
+                                      child: Text(
+                                        '确定要移除「${b.serviceName}」与卡片 ${_labelForIccid(b.iccid)} 的绑定台账记录吗？',
+                                        style: TextStyle(
+                                          fontSize: 13.5,
+                                          height: 1.5,
+                                          color: dTokens.textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              );
+                              if (confirmed != true) return;
                               await _ledger.deleteBinding(b.id!);
                               await _reload();
                             }
                           },
-                          itemBuilder: (_) => const [
+                          itemBuilder: (_) => [
                             PopupMenuItem(
                               value: 'migrate',
-                              child: Text('换绑到另一张卡'),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.swap_horiz_rounded,
+                                    size: 17,
+                                    color: tokens.primary,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  const Text('换绑到另一张卡'),
+                                ],
+                              ),
                             ),
-                            PopupMenuItem(value: 'edit', child: Text('编辑')),
-                            PopupMenuItem(value: 'delete', child: Text('删除')),
+                            PopupMenuItem(
+                              value: 'edit',
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.edit_outlined,
+                                    size: 17,
+                                    color: tokens.textSecondary,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  const Text('编辑'),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: 'delete',
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 17,
+                                    color: tokens.danger,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Text(
+                                    '删除',
+                                    style: TextStyle(
+                                      color: tokens.danger,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ],
+                        ),
                         ),
                       ),
                     );
@@ -1971,17 +2483,17 @@ class _CardLedgerPageState extends State<CardLedgerPage>
   }
 
   Widget _metricChip(String label, String value, Color? color) {
-    final theme = Theme.of(context);
-    final fg = color ?? theme.colorScheme.onSurfaceVariant;
+    final tokens = PilotThemeTokens.of(context);
+    final fg = color ?? tokens.textSecondary;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: fg.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(10),
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
+      decoration: color != null
+          ? tokens.semanticPillDecoration(color, radius: 9)
+          : tokens.neutralPillDecoration(radius: 9),
       child: Text(
         '$label: $value',
-        style: theme.textTheme.labelSmall?.copyWith(
+        style: tokens.tabularStyle(
+          fontSize: 11.5,
           color: fg,
           fontWeight: FontWeight.w600,
         ),

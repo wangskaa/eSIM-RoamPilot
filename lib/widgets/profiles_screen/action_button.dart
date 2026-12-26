@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
+
 import '../../theme/app_theme.dart';
 import '../common/loading_spinner.dart';
-import '../../settings/app_settings.dart';
 
+/// Compact Titanium Cockpit command button (`38dp` visual height inside
+/// `>=44dp` touch target; supports primary CTA pill with optional short label).
 class ActionButton extends StatelessWidget {
   final IconData icon;
   final Widget? iconWidget;
   final VoidCallback? onPressed;
   final VoidCallback? onLongPress;
   final String label;
+  final String? inlineText;
   final bool isPrimary;
   final bool isDestructive;
   final bool isLoading;
@@ -21,6 +24,7 @@ class ActionButton extends StatelessWidget {
     this.onPressed,
     this.onLongPress,
     required this.label,
+    this.inlineText,
     this.isPrimary = false,
     this.isDestructive = false,
     this.isLoading = false,
@@ -30,104 +34,147 @@ class ActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = PilotThemeTokens.of(context);
-    final isSmall = MediaQuery.of(context).size.width < 300;
-    final buttonSize = isSmall ? 44.0 : 54.0;
-    final glass = AppSettings().enableGlassUi || tokens.isGlass;
-    final radius = tokens.smallRadius + 2;
+    final isSmall = MediaQuery.of(context).size.width < 340;
+    final boxHeight = isSmall ? 36.0 : 38.0;
+    final radius = tokens.smallRadius;
+    final enabled = !isLoading && onPressed != null;
 
     Color bgColor;
     Color borderColor;
-    Color iconColor;
+    Color fgColor;
     if (isDestructive) {
-      bgColor = tokens.danger.withValues(alpha: tokens.isDark ? 0.16 : 0.08);
+      bgColor = tokens.danger.withValues(alpha: tokens.isDark ? 0.15 : 0.09);
       borderColor = tokens.danger.withValues(alpha: 0.35);
-      iconColor = tokens.danger;
+      fgColor = tokens.danger;
     } else if (isPrimary) {
-      bgColor = glass
-          ? tokens.primary.withValues(alpha: 0.88)
-          : tokens.primary;
-      borderColor = tokens.primary;
-      iconColor = tokens.onPrimary;
+      bgColor = enabled
+          ? tokens.primarySolid
+          : tokens.primarySolid.withValues(alpha: 0.42);
+      borderColor = enabled ? tokens.primarySolid : Colors.transparent;
+      fgColor = Colors.white;
     } else {
-      bgColor = glass
-          ? Colors.white.withValues(alpha: tokens.isDark ? 0.06 : 0.65)
-          : tokens.surface;
+      bgColor = tokens.surface;
       borderColor = tokens.border;
-      iconColor = tokens.textPrimary;
+      fgColor = tokens.textPrimary;
     }
 
-    return SizedBox(
-      width: buttonSize,
-      height: buttonSize,
-      child: Container(
-        decoration: BoxDecoration(
-          color: bgColor,
-          borderRadius: BorderRadius.circular(radius),
-          border: Border.all(color: borderColor),
-        ),
-        child: Tooltip(
-          message: label,
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(radius),
-              onTap: isLoading ? null : onPressed,
-              onLongPress: isLoading ? null : onLongPress,
-              child: Center(
-                child: Stack(
-                  alignment: Alignment.center,
-                  clipBehavior: Clip.none,
-                  children: [
-                    isLoading
-                        ? LoadingSpinner(
-                            size: 19,
-                            strokeWidth: 2,
-                            color: iconColor,
-                          )
-                        : (iconWidget ??
-                              Icon(
-                                icon,
-                                color: onPressed == null
-                                    ? tokens.textSecondary.withValues(
-                                        alpha: 0.45,
-                                      )
-                                    : iconColor,
-                                size: 20,
-                              )),
-                    if (badgeCount > 0 && !isLoading)
-                      Positioned(
-                        top: -5,
-                        right: -5,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 1.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: tokens.danger,
-                            borderRadius: BorderRadius.circular(99),
-                            border: Border.all(
-                              color: tokens.surface,
-                              width: 1.5,
+    final showInlineLabel =
+        inlineText != null && inlineText!.isNotEmpty && !isSmall;
+
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: label,
+      child: Tooltip(
+        message: label,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 42, minHeight: 44),
+          child: Center(
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(radius),
+                onTap: isLoading ? null : onPressed,
+                onLongPress: isLoading ? null : onLongPress,
+                child: Ink(
+                  height: boxHeight,
+                  width: showInlineLabel ? null : boxHeight,
+                  padding: showInlineLabel
+                      ? const EdgeInsets.symmetric(horizontal: 11)
+                      : EdgeInsets.zero,
+                  decoration: BoxDecoration(
+                    color: bgColor,
+                    borderRadius: BorderRadius.circular(radius),
+                    border: Border.all(color: borderColor),
+                    boxShadow: (isPrimary && enabled)
+                        ? [
+                            BoxShadow(
+                              color: tokens.primarySolid.withValues(
+                                alpha: tokens.isDark ? 0.32 : 0.22,
+                              ),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
                             ),
-                          ),
-                          constraints: const BoxConstraints(
-                            minWidth: 16,
-                            minHeight: 16,
-                          ),
-                          child: Center(
-                            child: Text(
-                              badgeCount > 99 ? '99+' : '$badgeCount',
-                              style: tokens.tabularStyle(
-                                color: Colors.white,
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w700,
+                          ]
+                        : null,
+                  ),
+                  child: Stack(
+                    alignment: Alignment.center,
+                    clipBehavior: Clip.none,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          isLoading
+                              ? LoadingSpinner(
+                                  size: 16,
+                                  strokeWidth: 2,
+                                  color: fgColor,
+                                )
+                              : (iconWidget ??
+                                    Icon(
+                                      icon,
+                                      color: onPressed == null
+                                          ? tokens.textDisabled
+                                          : fgColor,
+                                      size: 18,
+                                    )),
+                          if (showInlineLabel) ...[
+                            const SizedBox(width: 4),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 88),
+                              child: Text(
+                                inlineText!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: onPressed == null
+                                      ? Colors.white70
+                                      : fgColor,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (badgeCount > 0 && !isLoading)
+                        Positioned(
+                          top: -5,
+                          right: showInlineLabel ? -8 : -5,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: tokens.danger,
+                              borderRadius: BorderRadius.circular(99),
+                              border: Border.all(
+                                color: tokens.cockpitSurface,
+                                width: 1.5,
+                              ),
+                            ),
+                            constraints: const BoxConstraints(
+                              minWidth: 16,
+                              minHeight: 16,
+                            ),
+                            child: Center(
+                              child: Text(
+                                badgeCount > 99 ? '99+' : '$badgeCount',
+                                style: tokens.tabularStyle(
+                                  color: Colors.white,
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

@@ -56,7 +56,10 @@ class CompositeAdapter extends BaseAdapter {
 
   Future<Reader?> scanScrp() => _scrpAdapter.scanScrp();
 
+  bool _appInBackground = false;
+
   Future<void> setAppInBackground(bool value) async {
+    _appInBackground = value;
     if (PlatformX.isAndroid) await _omapiAdapter.setAppInBackground(value);
   }
 
@@ -1003,9 +1006,11 @@ class CompositeAdapter extends BaseAdapter {
     // ACTION_SIM_STATE_CHANGED values: ABSENT, PIN_REQUIRED, PUK_REQUIRED, NETWORK_LOCKED, READY, NOT_READY, PERM_DISABLED, CARD_IO_ERROR, CARD_RESTRICTED, LOADED, UNKNOWN.
     // We are mostly interested in cases where a card might have been swapped or initialized.
 
-    // 1. Reload currently connected OMAPI and TMAPI devices
-    if (_connectedAdapter == _omapiAdapter ||
-        _connectedAdapter == _telephonyAdapter) {
+    // 1. Reload currently connected OMAPI and TMAPI devices when in foreground
+    // (in standby/background, skip waking SIM/OMAPI for UI refreshes).
+    if (!_appInBackground &&
+        (_connectedAdapter == _omapiAdapter ||
+            _connectedAdapter == _telephonyAdapter)) {
       _log.info('SIM change while connected, requesting reconnect...');
       // Small delay to let system stabilize
       Future.delayed(const Duration(milliseconds: 1500), () {

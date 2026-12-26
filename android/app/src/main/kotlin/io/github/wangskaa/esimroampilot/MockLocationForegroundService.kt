@@ -130,8 +130,9 @@ internal class MockLocationForegroundService : Service() {
             Notification.Builder(this)
         }
         return builder
-            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-            .setContentTitle("正在虚拟定位 · $where")
+            .setSmallIcon(R.drawable.ic_launcher_mono_vec)
+            .setColor(0xFF4F46E5.toInt())
+            .setContentTitle("SimPilot · 正在虚拟定位 ($where)")
             .setContentText(coordinates)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setOngoing(true)

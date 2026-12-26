@@ -1,92 +1,21 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:flutter/foundation.dart';
-import '../../l10n/app_localizations.dart';
-import '../../theme/app_theme.dart';
-import '../../settings/app_settings.dart';
+
 import '../../adapter/ble/ble_manager.dart';
+import '../../adapter/composite_adapter.dart';
+import '../../l10n/app_localizations.dart';
+import '../../settings/app_settings.dart';
+import '../../theme/pilot_theme_tokens.dart';
 import '../../utils/platform_adapter.dart';
 import '../common/loading_spinner.dart';
 import 'ble_scan_dialog.dart';
-import '../../adapter/composite_adapter.dart';
+import 'error_state.dart' show ColumnStateMessage;
 import 'reader_diagnostics_view.dart';
 
-/// Base widget for displaying state messages in the profiles screen.
-class ColumnStateMessage extends StatelessWidget {
-  final Widget icon;
-  final String title;
-  final String? subtitle;
-  final List<Widget>? actions;
-  final Color? iconContainerColor;
-
-  const ColumnStateMessage({
-    super.key,
-    required this.icon,
-    required this.title,
-    this.subtitle,
-    this.actions,
-    this.iconContainerColor,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 48, vertical: 24),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color:
-                    iconContainerColor ??
-                    theme.colorScheme.primary.withValues(alpha: 0.05),
-                shape: BoxShape.circle,
-              ),
-              child: icon,
-            ),
-            const SizedBox(height: 24),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                color: theme.colorScheme.onSurface,
-                letterSpacing: -0.5,
-              ),
-            ),
-            if (subtitle != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                subtitle!,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: AppTheme.onSurfaceSubtle(context),
-                  height: 1.4,
-                ),
-              ),
-            ],
-            if (actions != null && actions!.isNotEmpty) ...[
-              const SizedBox(height: 32),
-              Wrap(
-                spacing: 16,
-                runSpacing: 16,
-                alignment: WrapAlignment.center,
-                children: actions!,
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
+export 'error_state.dart' show ColumnStateMessage;
 
 class BluetoothConnectionErrorState extends StatelessWidget {
   final String? error;
@@ -102,22 +31,19 @@ class BluetoothConnectionErrorState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final l10n = AppLocalizations.of(context)!;
+    final tone = error == null ? tokens.primary : tokens.danger;
 
     return ColumnStateMessage(
       icon: Icon(
         error == null
             ? Icons.bluetooth_rounded
             : Icons.bluetooth_disabled_rounded,
-        size: 64,
-        color: error == null
-            ? theme.colorScheme.primary
-            : theme.colorScheme.error,
+        size: 44,
+        color: tone,
       ),
-      iconContainerColor:
-          (error == null ? theme.colorScheme.primary : theme.colorScheme.error)
-              .withValues(alpha: 0.1),
+      iconContainerColor: tone.withValues(alpha: 0.12),
       title: error == null
           ? l10n.bluetoothNotConnected
           : l10n.bluetoothConnectionFailed,
@@ -127,23 +53,17 @@ class BluetoothConnectionErrorState extends StatelessWidget {
       actions: [
         OutlinedButton.icon(
           onPressed: onRemove,
-          icon: const Icon(Icons.delete_outline),
+          icon: const Icon(Icons.delete_outline_rounded, size: 18),
           label: Text(l10n.removeDevice),
           style: OutlinedButton.styleFrom(
-            foregroundColor: theme.colorScheme.error,
-            side: BorderSide(
-              color: theme.colorScheme.error.withValues(alpha: 0.5),
-            ),
+            foregroundColor: tokens.danger,
+            side: BorderSide(color: tokens.danger.withValues(alpha: 0.45)),
           ),
         ),
-        ElevatedButton.icon(
+        FilledButton.icon(
           onPressed: onRetry,
-          icon: const Icon(Icons.refresh),
+          icon: const Icon(Icons.refresh_rounded, size: 18),
           label: Text(l10n.retryConnection),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: theme.colorScheme.primary,
-            foregroundColor: Colors.white,
-          ),
         ),
       ],
     );
@@ -164,16 +84,12 @@ class RemoteConnectionErrorState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final l10n = AppLocalizations.of(context)!;
 
     return ColumnStateMessage(
-      icon: Icon(
-        Icons.cloud_off_rounded,
-        size: 64,
-        color: theme.colorScheme.error,
-      ),
-      iconContainerColor: theme.colorScheme.error.withValues(alpha: 0.1),
+      icon: Icon(Icons.cloud_off_rounded, size: 44, color: tokens.danger),
+      iconContainerColor: tokens.danger.withValues(alpha: 0.12),
       title: l10n.remoteReaderConnectionFailed,
       subtitle: l10n.remoteReaderConnectionFailedSubtitle(
         error ?? 'Unknown error',
@@ -181,23 +97,13 @@ class RemoteConnectionErrorState extends StatelessWidget {
       actions: [
         OutlinedButton.icon(
           onPressed: onChangeSettings,
-          icon: const Icon(Icons.settings_remote_outlined),
+          icon: const Icon(Icons.settings_remote_outlined, size: 18),
           label: Text(l10n.changeSettings),
-          style: OutlinedButton.styleFrom(
-            foregroundColor: theme.colorScheme.primary,
-            side: BorderSide(
-              color: theme.colorScheme.primary.withValues(alpha: 0.5),
-            ),
-          ),
         ),
-        ElevatedButton.icon(
+        FilledButton.icon(
           onPressed: onRetry,
-          icon: const Icon(Icons.refresh),
+          icon: const Icon(Icons.refresh_rounded, size: 18),
           label: Text(l10n.retryConnection),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: theme.colorScheme.primary,
-            foregroundColor: Colors.white,
-          ),
         ),
       ],
     );
@@ -207,10 +113,9 @@ class RemoteConnectionErrorState extends StatelessWidget {
 class NoReadersState extends StatelessWidget {
   final bool isLoading;
   final String? operationLoadingMessage;
-
   final VoidCallback onConnectRemote;
   final Function(String) onReaderSelected;
-  final Future<void> Function() onReadersLoaded; // Changed to Future
+  final Future<void> Function() onReadersLoaded;
   final VoidCallback onScanStarted;
 
   const NoReadersState({
@@ -225,7 +130,7 @@ class NoReadersState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final l10n = AppLocalizations.of(context)!;
 
     if (isLoading) {
@@ -233,178 +138,161 @@ class NoReadersState extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            LoadingSpinner(color: theme.colorScheme.primary),
-            const SizedBox(height: 16),
+            LoadingSpinner(color: tokens.primary),
+            const SizedBox(height: 14),
             Text(
               operationLoadingMessage ?? l10n.initializing,
-              style: TextStyle(color: AppTheme.onSurfaceSubtle(context)),
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                color: tokens.textSecondary,
+              ),
             ),
           ],
         ),
       );
     }
 
+    final bottomPad = MediaQuery.paddingOf(context).bottom + 96;
+
     return LayoutBuilder(
       builder: (context, constraints) {
         return SingleChildScrollView(
-          child: Container(
-            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+          padding: EdgeInsets.fromLTRB(20, 20, 20, bottomPad),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: (constraints.maxHeight - bottomPad - 20).clamp(
+                0.0,
+                double.infinity,
+              ),
+            ),
             child: Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 32,
-                ),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 500),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(24),
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              theme.colorScheme.primary,
-                              theme.colorScheme.primaryContainer,
-                            ],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: theme.colorScheme.primary.withValues(
-                                alpha: 0.3,
-                              ),
-                              blurRadius: 20,
-                              offset: const Offset(0, 10),
-                            ),
-                          ],
-                        ),
-                        child: const Icon(
-                          Icons.cast_connected_rounded,
-                          size: 48,
-                          color: Colors.white,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                      width: 68,
+                      height: 68,
+                      decoration: BoxDecoration(
+                        color: tokens.surfaceActive,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: tokens.primary.withValues(alpha: 0.35),
                         ),
                       ),
-                      const SizedBox(height: 32),
-                      Text(
-                        l10n.connectCompatibleReader,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.w800,
-                          color: theme.colorScheme.onSurface,
-                          letterSpacing: -1.0,
-                        ),
+                      child: Icon(
+                        Icons.sim_card_rounded,
+                        size: 34,
+                        color: tokens.primary,
                       ),
-                      const SizedBox(height: 12),
-                      Text(
-                        PlatformX.supportsBle &&
-                                AppSettings().enableBleConnector
-                            ? l10n.connectReaderSubtitleBle
-                            : l10n.connectReaderSubtitleCcid,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 15,
-                          color: AppTheme.onSurfaceSubtle(context),
-                          height: 1.6,
-                        ),
+                    ),
+                    const SizedBox(height: 18),
+                    Text(
+                      l10n.connectCompatibleReader,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: tokens.textPrimary,
+                        letterSpacing: -0.5,
                       ),
-                      // Detailed Diagnostics Report Card (v1.3)
-                      ReaderDiagnosticsView(
-                        onRescanRequested: onReadersLoaded,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      PlatformX.supportsBle && AppSettings().enableBleConnector
+                          ? l10n.connectReaderSubtitleBle
+                          : l10n.connectReaderSubtitleCcid,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        color: tokens.textSecondary,
+                        height: 1.5,
                       ),
-                      const SizedBox(height: 24),
-                      if (PlatformX.supportsBle &&
-                          AppSettings().enableBleConnector)
-                        _ConnectOptionCard(
-                          icon: Icons.bluetooth_searching_rounded,
-                          title: l10n.scanForBluetooth,
-                          subtitle: kIsWeb
-                              ? 'Web Bluetooth API'
-                              : 'Bluetooth LE',
-                          colors: const [Color(0xFF2196F3), Color(0xFF1976D2)],
-                          onTap: () async {
-                            String? newReaderId;
-                            if (kIsWeb) {
-                              try {
-                                newReaderId = await BleManager()
-                                    .scanAndAddReaderForWeb();
-                                if (newReaderId != null) {
-                                  await onReadersLoaded(); // Use await
-                                  onReaderSelected(newReaderId);
-                                }
-                              } catch (e) {
-                                // user cancelled or error
-                              } finally {
-                                await onReadersLoaded();
-                              }
-                            } else {
-                              newReaderId = await showBluetoothReaderPicker(
-                                context,
-                              );
+                    ),
+                    ReaderDiagnosticsView(onRescanRequested: onReadersLoaded),
+                    const SizedBox(height: 18),
+                    if (PlatformX.supportsBle &&
+                        AppSettings().enableBleConnector)
+                      _ConnectOptionCard(
+                        icon: Icons.bluetooth_searching_rounded,
+                        title: l10n.scanForBluetooth,
+                        subtitle: kIsWeb
+                            ? 'Web Bluetooth API'
+                            : '蓝牙低功耗 (BLE) 智能卡读卡器',
+                        accent: tokens.primary,
+                        onTap: () async {
+                          String? newReaderId;
+                          if (kIsWeb) {
+                            try {
+                              newReaderId = await BleManager()
+                                  .scanAndAddReaderForWeb();
                               if (newReaderId != null) {
                                 await onReadersLoaded();
                                 onReaderSelected(newReaderId);
                               }
-                            }
-                          },
-                        ),
-                      if (kIsWeb) ...[
-                        const SizedBox(height: 16),
-                        _ConnectOptionCard(
-                          icon: Icons.usb_rounded,
-                          title: 'Connect USB Reader',
-                          subtitle: 'WebUSB (SCRP Protocol)',
-                          colors: const [Color(0xFF009688), Color(0xFF00796B)],
-                          onTap: () async {
-                            try {
-                              final reader = await CompositeAdapter()
-                                  .scanScrp();
-                              if (reader != null) {
-                                await onReadersLoaded();
-                                onReaderSelected(reader.id);
-                              }
-                            } catch (e) {
-                              // ignore
+                            } catch (_) {
                             } finally {
-                              // refresh will handle clearing loading if it succeeds,
-                              // but we should ensure it's cleared if cancelled.
                               await onReadersLoaded();
                             }
-                          },
-                        ),
-                        const SizedBox(height: 16),
-                        _ConnectOptionCard(
-                          icon: Icons.extension_rounded,
-                          title: l10n.downloadExtension,
-                          subtitle: 'WebCard Browser Extension',
-                          colors: const [Color(0xFFFF9800), Color(0xFFF57C00)],
-                          onTap: () async {
-                            final uri = Uri.parse(
-                              "https://webcard.cardid.org/",
+                          } else {
+                            newReaderId = await showBluetoothReaderPicker(
+                              context,
                             );
-                            await launchUrl(
-                              uri,
-                              mode: LaunchMode.externalApplication,
-                            );
-                          },
-                        ),
-                      ],
-                      if (AppSettings().remoCardUrls.isNotEmpty) ...[
-                        const SizedBox(height: 16),
-                        _ConnectOptionCard(
-                          icon: Icons.cloud_sync_rounded,
-                          title: l10n.connectRemote,
-                          subtitle: 'Remote Cloud Reader',
-                          colors: const [Color(0xFF9C27B0), Color(0xFF7B1FA2)],
-                          onTap: onConnectRemote,
-                        ),
-                      ],
+                            if (newReaderId != null) {
+                              await onReadersLoaded();
+                              onReaderSelected(newReaderId);
+                            }
+                          }
+                        },
+                      ),
+                    if (kIsWeb) ...[
+                      const SizedBox(height: 12),
+                      _ConnectOptionCard(
+                        icon: Icons.usb_rounded,
+                        title: '连接 USB 读卡器',
+                        subtitle: 'WebUSB (SCRP 协议)',
+                        accent: tokens.secondary,
+                        onTap: () async {
+                          try {
+                            final reader = await CompositeAdapter().scanScrp();
+                            if (reader != null) {
+                              await onReadersLoaded();
+                              onReaderSelected(reader.id);
+                            }
+                          } catch (_) {
+                          } finally {
+                            await onReadersLoaded();
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      _ConnectOptionCard(
+                        icon: Icons.extension_rounded,
+                        title: l10n.downloadExtension,
+                        subtitle: 'WebCard 浏览器扩展',
+                        accent: tokens.warning,
+                        onTap: () async {
+                          final uri = Uri.parse('https://webcard.cardid.org/');
+                          await launchUrl(
+                            uri,
+                            mode: LaunchMode.externalApplication,
+                          );
+                        },
+                      ),
                     ],
-                  ),
+                    if (AppSettings().remoCardUrls.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      _ConnectOptionCard(
+                        icon: Icons.cloud_sync_rounded,
+                        title: l10n.connectRemote,
+                        subtitle: '远程云读卡器通道',
+                        accent: tokens.info,
+                        onTap: onConnectRemote,
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),
@@ -415,114 +303,79 @@ class NoReadersState extends StatelessWidget {
   }
 }
 
-class _ConnectOptionCard extends StatefulWidget {
+class _ConnectOptionCard extends StatelessWidget {
   final IconData icon;
   final String title;
   final String subtitle;
-  final List<Color> colors;
+  final Color accent;
   final VoidCallback onTap;
 
   const _ConnectOptionCard({
     required this.icon,
     required this.title,
     required this.subtitle,
-    required this.colors,
+    required this.accent,
     required this.onTap,
   });
 
   @override
-  State<_ConnectOptionCard> createState() => _ConnectOptionCardState();
-}
-
-class _ConnectOptionCardState extends State<_ConnectOptionCard> {
-  bool _isHovering = false;
-
-  @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return MouseRegion(
-      onEnter: (_) => setState(() => _isHovering = true),
-      onExit: (_) => setState(() => _isHovering = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: _isHovering
-              ? [
-                  BoxShadow(
-                    color: widget.colors[0].withValues(alpha: 0.2),
-                    blurRadius: 15,
-                    offset: const Offset(0, 8),
+    final tokens = PilotThemeTokens.of(context);
+    return Material(
+      color: tokens.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        side: BorderSide(color: tokens.border),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: tokens.isDark ? 0.16 : 0.10),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: accent.withValues(alpha: 0.28),
                   ),
-                ]
-              : [],
-        ),
-        child: Card(
-          elevation: 0,
-          color: theme.colorScheme.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: BorderSide(
-              color: _isHovering
-                  ? widget.colors[0].withValues(alpha: 0.5)
-                  : theme.colorScheme.outline.withValues(alpha: 0.1),
-              width: _isHovering ? 2.0 : 1.0,
-            ),
-          ),
-          margin: EdgeInsets.zero,
-          child: InkWell(
-            onTap: widget.onTap,
-            borderRadius: BorderRadius.circular(20),
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: widget.colors,
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(15),
-                    ),
-                    child: Icon(widget.icon, color: Colors.white, size: 28),
-                  ),
-                  const SizedBox(width: 20),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.title,
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                            color: theme.colorScheme.onSurface,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          widget.subtitle,
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: AppTheme.onSurfaceSubtle(context),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Icon(
-                    Icons.arrow_forward_ios_rounded,
-                    size: 16,
-                    color: _isHovering
-                        ? widget.colors[0]
-                        : AppTheme.onSurfaceVerySubtle(context),
-                  ),
-                ],
+                ),
+                child: Icon(icon, color: accent, size: 22),
               ),
-            ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: tokens.textTertiary,
+              ),
+            ],
           ),
         ),
       ),
@@ -556,7 +409,7 @@ class UnsupportedCardState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final l10n = AppLocalizations.of(context)!;
     final subtitle = <String>[
       l10n.cardUnsupportedSubtitle,
@@ -570,61 +423,46 @@ class UnsupportedCardState extends StatelessWidget {
       icon: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            Icons.sd_card_alert_rounded,
-            size: 52,
-            color: theme.colorScheme.error,
-          ),
+          Icon(Icons.sd_card_alert_rounded, size: 42, color: tokens.warning),
           if (operatorIconBase64 != null && operatorIconBase64!.isNotEmpty) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Container(
-              width: 56,
-              height: 56,
+              width: 52,
+              height: 52,
               decoration: BoxDecoration(
-                color: theme.colorScheme.surface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: theme.colorScheme.outlineVariant.withValues(
-                    alpha: 0.6,
-                  ),
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: theme.colorScheme.shadow.withValues(alpha: 0.08),
-                    blurRadius: 12,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
+                color: tokens.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: tokens.border),
               ),
-              padding: const EdgeInsets.all(8),
+              padding: const EdgeInsets.all(6),
               child: Image.memory(
                 base64Decode(operatorIconBase64!),
                 fit: BoxFit.contain,
                 errorBuilder: (_, error, stackTrace) => Icon(
                   Icons.perm_media_outlined,
-                  color: AppTheme.onSurfaceSubtle(context),
+                  color: tokens.textSecondary,
                 ),
               ),
             ),
           ],
         ],
       ),
-      iconContainerColor: theme.colorScheme.error.withValues(alpha: 0.1),
+      iconContainerColor: tokens.warning.withValues(alpha: 0.12),
       title: l10n.cardUnsupported,
       subtitle: subtitle,
       actions: [
         if (onOpenVoWifi != null)
-          ElevatedButton.icon(
+          FilledButton.icon(
             onPressed: onOpenVoWifi,
-            icon: const Icon(Icons.wifi_calling_3, size: 18),
+            icon: const Icon(Icons.wifi_calling_3_rounded, size: 18),
             label: Text(l10n.voWifiWiFiCalling),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: theme.colorScheme.secondary,
-              foregroundColor: theme.colorScheme.onSecondary,
+            style: FilledButton.styleFrom(
+              backgroundColor: tokens.success,
+              foregroundColor: Colors.white,
             ),
           ),
         if (onInspectPlainSim != null)
-          FilledButton.tonalIcon(
+          OutlinedButton.icon(
             onPressed: onInspectPlainSim,
             icon: const Icon(Icons.sim_card_outlined, size: 18),
             label: const Text('实体卡详情 & 芯片短信'),
@@ -635,28 +473,16 @@ class UnsupportedCardState extends StatelessWidget {
             icon: const Icon(Icons.pin_outlined, size: 18),
             label: const Text('SIM PIN / PUK'),
           ),
-        OutlinedButton.icon(
-          onPressed: () async {
-            final uri = Uri.parse("https://github.com/wangskaa/eSIM-RoamPilot#readme");
-            await launchUrl(uri, mode: LaunchMode.externalApplication);
-          },
-          icon: const Icon(Icons.devices_other_outlined, size: 18),
-          label: Text(l10n.supportedDevices),
-        ),
         if (!isTelephony)
           OutlinedButton.icon(
             onPressed: onAboutAram,
-            icon: const Icon(Icons.info_outline, size: 18),
+            icon: const Icon(Icons.info_outline_rounded, size: 18),
             label: Text(l10n.aboutAram),
           ),
-        ElevatedButton.icon(
+        FilledButton.icon(
           onPressed: onRetry,
-          icon: const Icon(Icons.refresh, size: 18),
+          icon: const Icon(Icons.refresh_rounded, size: 18),
           label: Text(l10n.retry),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: theme.colorScheme.primary,
-            foregroundColor: Colors.white,
-          ),
         ),
       ],
     );
@@ -675,18 +501,24 @@ class AramFailedState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final l10n = AppLocalizations.of(context)!;
 
     return ColumnStateMessage(
-      icon: Icon(Icons.lock_person_outlined, size: 64, color: Colors.orange),
-      iconContainerColor: Colors.orange.withValues(alpha: 0.1),
+      icon: Icon(
+        Icons.lock_person_outlined,
+        size: 44,
+        color: tokens.warning,
+      ),
+      iconContainerColor: tokens.warning.withValues(alpha: 0.12),
       title: l10n.accessDenied,
       subtitle: l10n.accessDeniedSubtitle,
       actions: [
         OutlinedButton.icon(
           onPressed: () async {
-            final uri = Uri.parse("https://github.com/wangskaa/eSIM-RoamPilot#readme");
+            final uri = Uri.parse(
+              'https://github.com/wangskaa/eSIM-RoamPilot#readme',
+            );
             await launchUrl(uri, mode: LaunchMode.externalApplication);
           },
           icon: const Icon(Icons.devices_other_outlined, size: 18),
@@ -694,17 +526,13 @@ class AramFailedState extends StatelessWidget {
         ),
         OutlinedButton.icon(
           onPressed: onAboutAram,
-          icon: const Icon(Icons.info_outline, size: 18),
+          icon: const Icon(Icons.info_outline_rounded, size: 18),
           label: Text(l10n.aboutAram),
         ),
-        ElevatedButton.icon(
+        FilledButton.icon(
           onPressed: onRetry,
-          icon: const Icon(Icons.refresh, size: 18),
+          icon: const Icon(Icons.refresh_rounded, size: 18),
           label: Text(l10n.retry),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: theme.colorScheme.primary,
-            foregroundColor: Colors.white,
-          ),
         ),
       ],
     );
@@ -718,64 +546,80 @@ class NoCardDetectedState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final l10n = AppLocalizations.of(context)!;
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final atrHint = isZh
+        ? '部分系统更换卡片后需重新插拔外置读卡器才能刷新 ATR。'
+        : 'On some systems, unplug and reconnect external readers after swapping cards to refresh ATR.';
 
     return ColumnStateMessage(
       icon: Icon(
         Icons.credit_card_off_rounded,
-        size: 64,
-        color: AppTheme.onSurfaceSubtle(context),
+        size: 44,
+        color: tokens.textSecondary,
       ),
-      iconContainerColor: theme.colorScheme.surfaceContainerHighest.withValues(
-        alpha: 0.5,
-      ),
+      iconContainerColor: tokens.surfaceElevated,
       title: l10n.noCardDetected,
-      subtitle:
-          "${l10n.noCardDetectedSubtitle}\n\nOn some platforms it might be required to re-plug the reader to use a different card",
+      subtitle: '${l10n.noCardDetectedSubtitle}\n\n$atrHint',
       actions: [
-        ElevatedButton.icon(
+        FilledButton.icon(
           onPressed: onRefresh,
-          icon: const Icon(Icons.refresh, size: 18),
+          icon: const Icon(Icons.refresh_rounded, size: 18),
           label: Text(l10n.refresh),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: theme.colorScheme.primary,
-            foregroundColor: Colors.white,
-          ),
         ),
-        const SizedBox(width: 8),
         OutlinedButton.icon(
           onPressed: () {
             showModalBottomSheet(
               context: context,
               isScrollControlled: true,
               backgroundColor: Colors.transparent,
-              builder: (ctx) => DraggableScrollableSheet(
-                initialChildSize: 0.85,
-                maxChildSize: 0.95,
-                minChildSize: 0.5,
-                builder: (_, scroll) => Container(
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).scaffoldBackgroundColor,
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(20),
+              barrierColor: Colors.black.withValues(alpha: 0.62),
+              builder: (ctx) {
+                final sheetTokens = PilotThemeTokens.of(ctx);
+                return DraggableScrollableSheet(
+                  initialChildSize: 0.85,
+                  maxChildSize: 0.95,
+                  minChildSize: 0.5,
+                  builder: (_, scroll) => Container(
+                    decoration: BoxDecoration(
+                      color: sheetTokens.surface,
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(20),
+                      ),
+                      border: Border.all(color: sheetTokens.border),
+                    ),
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+                    child: Column(
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 4,
+                          margin: const EdgeInsets.only(bottom: 12),
+                          decoration: BoxDecoration(
+                            color: sheetTokens.border,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
+                        Expanded(
+                          child: ListView(
+                            controller: scroll,
+                            children: [
+                              ReaderDiagnosticsView(
+                                onRescanRequested: () async => onRefresh(),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  padding: const EdgeInsets.all(16),
-                  child: ListView(
-                    controller: scroll,
-                    children: [
-                      ReaderDiagnosticsView(
-                        onRescanRequested: () async => onRefresh(),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+                );
+              },
             );
           },
           icon: const Icon(Icons.troubleshoot_rounded, size: 18),
-          label: const Text('查看排查报告'),
+          label: Text(isZh ? '查看排查报告' : 'View diagnostics'),
         ),
       ],
     );
@@ -789,11 +633,11 @@ class ConnectingToReaderState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final l10n = AppLocalizations.of(context)!;
 
     return ColumnStateMessage(
-      icon: LoadingSpinner(size: 48, color: theme.colorScheme.primary),
+      icon: LoadingSpinner(size: 40, color: tokens.primary),
       title: message ?? l10n.connectingToReader,
     );
   }
@@ -806,25 +650,17 @@ class NotLoadedState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final l10n = AppLocalizations.of(context)!;
 
     return ColumnStateMessage(
-      icon: Icon(
-        Icons.link_off,
-        size: 80,
-        color: AppTheme.onSurfaceVerySubtle(context),
-      ),
+      icon: Icon(Icons.link_off_rounded, size: 46, color: tokens.textSecondary),
       title: l10n.noDataLoaded,
       actions: [
-        ElevatedButton.icon(
+        FilledButton.icon(
           onPressed: onLoad,
-          icon: const Icon(Icons.link, size: 18),
+          icon: const Icon(Icons.link_rounded, size: 18),
           label: Text(l10n.loadProfiles),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: theme.colorScheme.primary,
-            foregroundColor: Colors.white,
-          ),
         ),
       ],
     );
@@ -838,26 +674,22 @@ class NoProfilesState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final l10n = AppLocalizations.of(context)!;
 
     return ColumnStateMessage(
       icon: Icon(
         Icons.sim_card_alert_outlined,
-        size: 80,
-        color: AppTheme.onSurfaceVerySubtle(context),
+        size: 46,
+        color: tokens.textSecondary,
       ),
       title: l10n.noProfilesInstalled,
       subtitle: l10n.noProfilesInstalledSubtitle,
       actions: [
-        ElevatedButton.icon(
+        OutlinedButton.icon(
           onPressed: onRefresh,
-          icon: const Icon(Icons.refresh, size: 18),
+          icon: const Icon(Icons.refresh_rounded, size: 18),
           label: Text(l10n.refresh),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: theme.colorScheme.surfaceContainerHighest,
-            foregroundColor: theme.colorScheme.onSurface,
-          ),
         ),
       ],
     );

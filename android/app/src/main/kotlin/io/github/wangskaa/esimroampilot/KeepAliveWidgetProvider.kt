@@ -68,6 +68,16 @@ class KeepAliveWidgetProvider : AppWidgetProvider() {
                             row.optString("iccid", "SIM")
                         }
                         val hasDays = row.has("daysLeft") && !row.isNull("daysLeft")
+                        val statusOrb = if (hasDays) {
+                            val d = row.optInt("daysLeft", 0)
+                            when {
+                                d < 0 -> "🔴"
+                                d <= 7 -> "🟡"
+                                else -> "🟢"
+                            }
+                        } else {
+                            "⚪"
+                        }
                         val daysTag = if (hasDays) {
                             val d = row.optInt("daysLeft", 0)
                             when {
@@ -80,9 +90,9 @@ class KeepAliveWidgetProvider : AppWidgetProvider() {
                         }
                         val bal = row.optString("balanceText", "")
                         val line = if (bal.isNotBlank()) {
-                            "• $label  [$daysTag]  $bal"
+                            "$statusOrb $label  [$daysTag]  $bal"
                         } else {
-                            "• $label  [$daysTag]"
+                            "$statusOrb $label  [$daysTag]"
                         }
                         lines.add(line)
                     }
@@ -132,7 +142,10 @@ class KeepAliveWidgetProvider : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_badge, state.badge)
             views.setTextColor(
                 R.id.widget_badge,
-                if (state.urgent) 0xFFFF7B72.toInt() else 0xFF58A6FF.toInt(),
+                context.getColor(
+                    if (state.urgent) R.color.pilot_widget_badge_urgent
+                    else R.color.pilot_widget_badge_ok,
+                ),
             )
             val lineIds = intArrayOf(R.id.widget_line_1, R.id.widget_line_2, R.id.widget_line_3)
             for (i in lineIds.indices) {

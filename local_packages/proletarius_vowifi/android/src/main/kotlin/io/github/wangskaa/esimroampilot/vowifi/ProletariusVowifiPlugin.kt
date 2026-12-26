@@ -148,9 +148,59 @@ private class VowifiRun(
     private var engine: MobilecoreEngineHandle? = null
     private val inFlight = AtomicInteger(0)
     private val drainLock = Object()
+    private var playbackActive = false
+    private var playbackGeneration = 0L
+    private var lastNotificationState: Triple<String, String, Boolean>? = null
 
     val isCancelled: Boolean
         get() = synchronized(lock) { stopped }
+
+    fun shouldUpdateForegroundNotification(
+        title: String,
+        subtitle: String,
+        inCall: Boolean,
+    ): Boolean = synchronized(lock) {
+        val next = Triple(title, subtitle, inCall)
+        if (lastNotificationState == next) return false
+        lastNotificationState = next
+        true
+    }
+
+    fun syncPlaybackLoop(wanted: Boolean, audio: VowifiAndroidAudio?) {
+        val activeEngine: MobilecoreEngineHandle
+        val gen: Long
+        synchronized(lock) {
+            if (stopped || !wanted) {
+                if (playbackActive) {
+                    playbackActive = false
+                    playbackGeneration += 1L
+                }
+                return
+            }
+            val handle = engine ?: return
+            if (playbackActive) return
+            playbackActive = true
+            playbackGeneration += 1L
+            gen = playbackGeneration
+            activeEngine = handle
+        }
+        Thread({
+            while (isPlaybackCurrent(gen)) {
+                val frame = activeEngine.readPCM()
+                if (frame != null && isPlaybackCurrent(gen)) {
+                    audio?.receive(frame)
+                }
+            }
+        }, "vowifi-pcm-playback").apply {
+            priority = Thread.MAX_PRIORITY
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun isPlaybackCurrent(expectedGen: Long): Boolean = synchronized(lock) {
+        !stopped && playbackActive && playbackGeneration == expectedGen
+    }
 
     fun attach(handle: MobilecoreEngineHandle): Boolean = synchronized(lock) {
         if (stopped) return false
@@ -182,7 +232,11 @@ private class VowifiRun(
     }
 
     fun cancel() {
-        synchronized(lock) { stopped = true }
+        synchronized(lock) {
+            stopped = true
+            playbackActive = false
+            playbackGeneration += 1L
+        }
         host.cancel()
     }
 }
@@ -280,7 +334,6 @@ class ProletariusVowifiPlugin :
                 )
             }
         }
-        registerNetworkMonitor()
         VowifiTelecomManager.setActionListener(object : VowifiTelecomManager.ActionListener {
             override fun onSystemCallAction(action: String) {
                 val activeRun = currentRun() ?: return
@@ -631,17 +684,21 @@ class ProletariusVowifiPlugin :
         val mediaReady = callObj?.optBoolean("media_ready", false) ?: false
 
         if (phase == "failed" || phase == "stopped") {
+            currentRun()?.syncPlaybackLoop(false, audio)
             audio?.setMediaReady(false)
             VowifiTelecomManager.clearActiveCall()
             VoWiFiEngineForegroundService.clearIncomingCallNotification(appContext)
             if (phase == "stopped") {
+                unregisterNetworkMonitor()
                 VoWiFiEngineForegroundService.stop(appContext)
             }
             return
         }
 
         val activeAudioState = callState in setOf("early", "connecting", "active")
-        audio?.setMediaReady(mediaReady && activeAudioState)
+        val playReady = mediaReady && activeAudioState
+        audio?.setMediaReady(playReady)
+        currentRun()?.syncPlaybackLoop(playReady, audio)
         VowifiTelecomManager.syncCallState(
             context = appContext,
             direction = callDirection,
@@ -662,23 +719,41 @@ class ProletariusVowifiPlugin :
         val carrier = status.optString("carrier", "")
         val registered = status.optBoolean("registered", false)
         val inCall = callState in setOf("incoming", "ringing", "dialing", "calling", "early", "active", "connecting", "outgoing")
+        val callStateZh = when (callState) {
+            "incoming", "ringing" -> "振铃中"
+            "dialing", "calling", "outgoing", "connecting", "early" -> "呼叫中"
+            "active" -> "通话中"
+            "ending" -> "正在挂断"
+            else -> callState
+        }
+        val phaseZh = when (phase) {
+            "sim", "reading_sim" -> "读取卡片"
+            "epdg", "ike", "authenticating", "tunnel" -> "建立加密隧道"
+            "ims", "registering" -> "注册 IMS"
+            "reconnecting", "checking" -> "检查连接"
+            "starting", "connecting" -> "初始化"
+            "idle" -> "准备就绪"
+            else -> phase
+        }
         val title = when {
-            inCall -> "Wi-Fi 通话中 ($callState)"
-            registered -> "Wi-Fi 通话已就绪"
-            else -> "Wi-Fi 通话连接中 ($phase)"
+            inCall -> "SimPilot · Wi-Fi 通话 ($callStateZh)"
+            registered -> "SimPilot · Wi-Fi 通话已就绪"
+            else -> "SimPilot · Wi-Fi 通话连接中 ($phaseZh)"
         }
         val subtitle = when {
             inCall -> callObj?.optString("peer", "")?.ifBlank { "语音通话进行中" } ?: "语音通话进行中"
             carrier.isNotBlank() -> "$carrier · 短信与语音在线"
             else -> "IMS 会话后台保持在线"
         }
-        VoWiFiEngineForegroundService.startOrUpdate(
-            appContext,
-            title = title,
-            text = subtitle,
-            inCall = inCall,
-            action = VoWiFiEngineForegroundService.ACTION_UPDATE,
-        )
+        if (currentRun()?.shouldUpdateForegroundNotification(title, subtitle, inCall) != false) {
+            VoWiFiEngineForegroundService.startOrUpdate(
+                appContext,
+                title = title,
+                text = subtitle,
+                inCall = inCall,
+                action = VoWiFiEngineForegroundService.ACTION_UPDATE,
+            )
+        }
     }
 
     private fun refreshStatus(result: MethodChannel.Result) {
@@ -715,10 +790,11 @@ class ProletariusVowifiPlugin :
             return
         }
         val generation = config.optLong("generation", 0L)
+        ensureNetworkMonitorRegistered()
         val current = makeRun(generation, cardOnly = false)
         VoWiFiEngineForegroundService.startOrUpdate(
             appContext,
-            title = "Wi-Fi 通话连接中",
+            title = "SimPilot · Wi-Fi 通话连接中",
             text = "正在读取 SIM 并建立 IKEv2 加密隧道…",
             action = VoWiFiEngineForegroundService.ACTION_START,
         )
@@ -746,11 +822,11 @@ class ProletariusVowifiPlugin :
                             engine.writePCM(frame)
                         }
                     }
-                    beginPlaybackLoop(current, engine)
                     recovery.started(current.recoveryId)
                     scheduleRecovery()
                     val obj = parseJsonObject(initialStatus) ?: JSONObject()
                     enrichAndCacheStatus(obj)
+                    handleStatusSideEffects(obj)
                     result.success(cachedStatus)
                 }
             } catch (e: Throwable) {
@@ -761,6 +837,7 @@ class ProletariusVowifiPlugin :
                         recovery.stop()
                         scheduleRecovery()
                         setRun(null)
+                        unregisterNetworkMonitor()
                         VoWiFiEngineForegroundService.stop(appContext)
                         emitStatus("failed", generation, e.message ?: "VoWiFi start failed")
                     }
@@ -853,21 +930,6 @@ class ProletariusVowifiPlugin :
         }
     }
 
-    private fun beginPlaybackLoop(current: VowifiRun, engine: MobilecoreEngineHandle) {
-        Thread({
-            while (!current.isCancelled) {
-                val frame = engine.readPCM()
-                if (frame != null && !current.isCancelled) {
-                    audio?.receive(frame)
-                }
-            }
-        }, "vowifi-pcm-playback").apply {
-            priority = Thread.MAX_PRIORITY
-            isDaemon = true
-            start()
-        }
-    }
-
     private fun stopSession(phase: String, result: MethodChannel.Result?) {
         recovery.stop()
         scheduleRecovery()
@@ -880,6 +942,7 @@ class ProletariusVowifiPlugin :
         stopping = current != null
         current?.cancel()
         audio?.stop()
+        unregisterNetworkMonitor()
         VoWiFiEngineForegroundService.stop(appContext)
         emitStatus(phase, current?.generation ?: 0L)
 
@@ -946,13 +1009,15 @@ class ProletariusVowifiPlugin :
         channel.invokeMethod("event", payload.toString())
     }
 
-    private fun registerNetworkMonitor() {
+    private fun ensureNetworkMonitorRegistered() {
+        if (networkCallback != null) return
         val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return
         connectivityManager = cm
+        sawNetworkLoss = false
         val initialHandle = runCatching { cm.activeNetwork?.networkHandle }.getOrNull()
+        lastNetworkHandle = initialHandle
         if (initialHandle != null) {
-            lastNetworkHandle = initialHandle
             recovery.pathUpdated(changed = false)
         }
         val cb = object : ConnectivityManager.NetworkCallback() {
@@ -994,6 +1059,8 @@ class ProletariusVowifiPlugin :
         }
         networkCallback = null
         connectivityManager = null
+        lastNetworkHandle = null
+        sawNetworkLoss = false
     }
 
     private fun scheduleRecovery() {

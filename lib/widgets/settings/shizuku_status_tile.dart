@@ -2,14 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../services/shizuku_bundle.dart';
-import '../../theme/app_theme.dart';
-import '../../settings/app_settings.dart';
+import '../../theme/pilot_theme_tokens.dart';
+import '../common/pilot_visuals.dart';
+import '../common/simple_dialog_container.dart';
 
 /// Shizuku state plus the one action that is useful right now.
-///
-/// QRTR and SE HAL both go through Shizuku, and on a phone without root its
-/// server has to be started from a computer after every reboot. Users lose that
-/// step, so this row states where they are and shows the exact command.
 class ShizukuStatusTile extends StatefulWidget {
   const ShizukuStatusTile({super.key});
 
@@ -37,7 +34,6 @@ class _ShizukuStatusTileState extends State<ShizukuStatusTile>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Coming back from the installer or from Shizuku's own screen.
     if (state == AppLifecycleState.resumed) _refresh();
   }
 
@@ -92,84 +88,147 @@ class _ShizukuStatusTileState extends State<ShizukuStatusTile>
 
   Future<void> _showStartGuide(ShizukuBundleStatus status) async {
     final command = status.starterCommand;
-    await showDialog<void>(
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    await showGeneralDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('启动 Shizuku'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Shizuku 已安装，但服务端没有运行。手机未 Root 时，'
-              '每次重启后都需要从电脑执行一次下面的命令：',
-              style: TextStyle(height: 1.5),
+      barrierDismissible: true,
+      barrierLabel: '关闭',
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
+      pageBuilder: (dialogCtx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(dialogCtx);
+        return SimpleDialogContainer(
+          title: '启动 Shizuku',
+          secondaryActionLabel: '关闭',
+          onSecondaryAction: () => Navigator.pop(dialogCtx),
+          primaryActionLabel: '打开 Shizuku',
+          onPrimaryAction: () async {
+            Navigator.pop(dialogCtx);
+            await ShizukuBundle.launch();
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Shizuku 已安装，但服务端没有运行。手机未 Root 时，每次重启后都需要从电脑执行一次下面的命令：',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.5,
+                    color: tokens.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(11),
+                  decoration: BoxDecoration(
+                    color: tokens.cockpitSurface,
+                    borderRadius: BorderRadius.circular(tokens.smallRadius),
+                    border: Border.all(color: tokens.borderSubtle),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (command != null) ...[
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'ADB SHELL',
+                              style: tokens.tabularStyle(
+                                fontSize: 10.5,
+                                weight: FontWeight.w700,
+                                color: tokens.textTertiary,
+                              ),
+                            ),
+                            InkWell(
+                              borderRadius: BorderRadius.circular(6),
+                              onTap: () async {
+                                await Clipboard.setData(
+                                  ClipboardData(text: command),
+                                );
+                                _toast('启动命令已复制');
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.copy_rounded,
+                                      size: 13.5,
+                                      color: tokens.primary,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      '复制命令',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: tokens.primary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                      ],
+                      SelectableText(
+                        command ?? '（未找到启动器，请在 Shizuku 应用内按提示启动）',
+                        style: tokens.monoStyle(
+                          fontSize: 11.5,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  '1. 手机开启「USB 调试」并连接电脑\n'
+                  '2. 在电脑终端粘贴上面的命令执行\n'
+                  '3. 回到这里下拉刷新',
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.6,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: SelectableText(
-                command ?? '（未找到启动器，请在 Shizuku 应用内按提示启动）',
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
-              ),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              '1. 手机开启「USB 调试」并连接电脑\n'
-              '2. 在电脑终端粘贴上面的命令执行\n'
-              '3. 回到这里下拉刷新',
-              style: TextStyle(height: 1.6),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('关闭'),
           ),
-          if (command != null)
-            TextButton(
-              onPressed: () async {
-                await Clipboard.setData(ClipboardData(text: command));
-                if (context.mounted) Navigator.pop(context);
-                _toast('启动命令已复制');
-              },
-              child: const Text('复制命令'),
-            ),
-          TextButton(
-            onPressed: () async {
-              Navigator.pop(context);
-              await ShizukuBundle.launch();
-            },
-            child: const Text('打开 Shizuku'),
-          ),
-        ],
-      ),
+        );
+      },
     );
     await _refresh();
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final status = _status;
 
-    final (Color color, String subtitle) = switch (status) {
-      null => (theme.colorScheme.outline, '正在检查…'),
+    final (Color tone, String subtitle) = switch (status) {
+      null => (tokens.textSecondary, '正在检查…'),
       final s when s.ready => (
-        Colors.green,
+        tokens.success,
         '运行中${s.versionName == null ? '' : ' · v${s.versionName}'}',
       ),
       final s when s.installed => (
-        Colors.orange,
+        tokens.warning,
         '已安装${s.versionName == null ? '' : ' v${s.versionName}'}，服务端未运行 · 需要 ADB 启动',
       ),
-      _ => (theme.colorScheme.outline, '未安装 · 点此从 GitHub 下载并安装'),
+      _ => (tokens.textSecondary, '未安装 · 点此从 GitHub 下载并安装'),
     };
 
     final actionLabel = switch (status) {
@@ -179,24 +238,28 @@ class _ShizukuStatusTileState extends State<ShizukuStatusTile>
       _ => '安装',
     };
 
-    final isGlass = AppSettings().enableGlassUi;
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: isGlass
-            ? Colors.white.withValues(alpha: 0.05)
-            : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(14),
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
         border: Border.all(
-          color: isGlass
-              ? color.withValues(alpha: 0.45)
-              : color.withValues(alpha: 0.35),
+          color: status?.ready == true
+              ? tokens.success.withValues(alpha: 0.45)
+              : (status?.installed == true
+                    ? tokens.warning.withValues(alpha: 0.45)
+                    : tokens.border),
         ),
       ),
       child: Row(
         children: [
-          Icon(Icons.developer_mode_rounded, color: color, size: 22),
+          PilotIconBox(
+            icon: Icons.developer_mode_rounded,
+            tone: tone,
+            size: 38,
+            iconSize: 19,
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -204,31 +267,31 @@ class _ShizukuStatusTileState extends State<ShizukuStatusTile>
               children: [
                 Text(
                   'Shizuku（QRTR / SE HAL 必需）',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   subtitle,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: color == theme.colorScheme.outline
-                        ? AppTheme.onSurfaceSubtle(context)
-                        : color,
-                  ),
+                  style: TextStyle(fontSize: 12, color: tone),
                 ),
               ],
             ),
           ),
           if (_busy)
-            const SizedBox(
+            SizedBox(
               width: 18,
               height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: tokens.primary,
+              ),
             )
           else if (actionLabel != null)
-            TextButton(onPressed: _act, child: Text(actionLabel)),
+            OutlinedButton(onPressed: _act, child: Text(actionLabel)),
         ],
       ),
     );

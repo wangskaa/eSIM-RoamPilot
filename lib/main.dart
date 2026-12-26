@@ -127,29 +127,33 @@ class _MyAppState extends State<MyApp> {
       final messenger = scaffoldMessengerKey.currentState;
       final navContext = navigatorKey.currentContext;
       if (messenger != null && navContext != null && navContext.mounted) {
-        final theme = Theme.of(navContext);
+        final tokens = PilotThemeTokens.of(navContext);
         messenger.clearSnackBars();
         messenger.showSnackBar(
           SnackBar(
             behavior: SnackBarBehavior.floating,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(tokens.mediumRadius),
+              side: BorderSide(color: tokens.border),
             ),
-            margin: const EdgeInsets.all(16),
-            backgroundColor: theme.colorScheme.surface,
+            margin: const EdgeInsets.fromLTRB(16, 12, 16, 88),
+            backgroundColor: tokens.isDark
+                ? tokens.surfaceElevated
+                : tokens.surface,
             duration: const Duration(seconds: 4),
             content: Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(8),
+                  width: 34,
+                  height: 34,
                   decoration: BoxDecoration(
-                    color: theme.colorScheme.primary.withValues(alpha: 0.1),
-                    shape: BoxShape.circle,
+                    color: tokens.primary.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                   child: Icon(
                     Icons.notifications_active_rounded,
-                    color: theme.colorScheme.primary,
-                    size: 20,
+                    color: tokens.primary,
+                    size: 18,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -162,8 +166,9 @@ class _MyAppState extends State<MyApp> {
                         Text(
                           notification.title!,
                           style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: theme.colorScheme.onSurface,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.textPrimary,
                           ),
                         ),
                       if (notification.body != null)
@@ -171,7 +176,7 @@ class _MyAppState extends State<MyApp> {
                           notification.body!,
                           style: TextStyle(
                             fontSize: 12,
-                            color: AppTheme.onSurfaceSubtle(navContext),
+                            color: tokens.textSecondary,
                           ),
                         ),
                     ],
@@ -181,7 +186,12 @@ class _MyAppState extends State<MyApp> {
             ),
             action: notification.payload != null
                 ? SnackBarAction(
-                    label: "VIEW",
+                    label:
+                        Localizations.localeOf(
+                          navContext,
+                        ).languageCode.startsWith('zh')
+                        ? "查看"
+                        : "VIEW",
                     onPressed: () {
                       // Reuse the notification tap logic
                       _handleNotificationPayload(notification.payload!);
@@ -371,7 +381,7 @@ class _AppSettingsScopeState extends State<_AppSettingsScope> {
           data: mq.copyWith(
             textScaler: mq.textScaler.clamp(
               minScaleFactor: 0.85,
-              maxScaleFactor: 1.12,
+              maxScaleFactor: 1.20,
             ),
           ),
           child: child ?? const SizedBox.shrink(),

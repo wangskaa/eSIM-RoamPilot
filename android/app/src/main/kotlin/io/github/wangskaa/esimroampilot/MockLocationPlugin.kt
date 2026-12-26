@@ -8,6 +8,7 @@ import android.location.provider.ProviderProperties
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
@@ -30,8 +31,21 @@ class MockLocationPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         private const val METHOD_CHANNEL = "ee.nekoko.mock_location"
         private val PROVIDERS = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, "fused")
 
-        /** `cmd location` forks a process; 5 s keeps the system provider fresh at a sane cost. */
+        /** `cmd location` forks a process; 5 s keeps the system provider fresh at a sane cost when needed. */
         private const val SHIZUKU_PUSH_INTERVAL_MS = 5_000L
+        internal const val ACTIVE_SCREEN_PUSH_INTERVAL_MS = 1_000L
+        internal const val STANDBY_SCREEN_OFF_PUSH_INTERVAL_MS = 2_500L
+
+        internal fun pushIntervalMillis(isScreenInteractive: Boolean): Long =
+            if (isScreenInteractive) ACTIVE_SCREEN_PUSH_INTERVAL_MS else STANDBY_SCREEN_OFF_PUSH_INTERVAL_MS
+
+        internal fun needsShizukuShellFallback(
+            activeMode: String,
+            inProcessProvidersSucceeded: Set<String>,
+        ): Boolean =
+            activeMode == "shizuku" &&
+                (!inProcessProvidersSucceeded.contains(LocationManager.GPS_PROVIDER) ||
+                    !inProcessProvidersSucceeded.contains(LocationManager.NETWORK_PROVIDER))
 
         /**
          * The live plugin, so the foreground service's "停止定位" action can tear
@@ -70,7 +84,9 @@ class MockLocationPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         override fun run() {
             if (!isMocking.get()) return
             pushCurrentLocation()
-            handler.postDelayed(this, 1000)
+            val pm = appContext?.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            val interactive = pm?.isInteractive ?: true
+            handler.postDelayed(this, pushIntervalMillis(interactive))
         }
     }
 
@@ -358,6 +374,7 @@ class MockLocationPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         val now = System.currentTimeMillis()
         val elapsed = SystemClock.elapsedRealtimeNanos()
 
+        val succeededInProcess = HashSet<String>(activeProviders.size)
         for (provider in activeProviders) {
             try {
                 val loc = Location(provider).apply {
@@ -376,12 +393,15 @@ class MockLocationPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     }
                 }
                 lm.setTestProviderLocation(provider, loc)
+                succeededInProcess.add(provider)
             } catch (e: Throwable) {
                 Log.v(TAG, "setTestProviderLocation failed for $provider: ${e.message}")
             }
         }
 
-        if (activeMode == "shizuku") {
+        // Only fork external `cmd location` processes when in-process LocationManager
+        // injection could not cover both gps and network providers directly.
+        if (needsShizukuShellFallback(activeMode, succeededInProcess)) {
             val nowMs = System.currentTimeMillis()
             if (nowMs - lastShizukuPushAt >= SHIZUKU_PUSH_INTERVAL_MS) {
                 lastShizukuPushAt = nowMs

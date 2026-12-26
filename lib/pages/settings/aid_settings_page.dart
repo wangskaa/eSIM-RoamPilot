@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import '../../settings/app_settings.dart';
-import '../../theme/app_theme.dart';
-import '../../widgets/styled_header_scaffold.dart';
+
 import '../../l10n/app_localizations.dart';
+import '../../settings/app_settings.dart';
+import '../../theme/pilot_theme_tokens.dart';
+import '../../widgets/common/pilot_visuals.dart';
+import '../../widgets/styled_header_scaffold.dart';
 
 class AidSettingsPage extends StatefulWidget {
   const AidSettingsPage({super.key});
@@ -21,11 +23,13 @@ class _AidSettingsPageState extends State<AidSettingsPage> {
     super.dispose();
   }
 
+  bool _isZh(BuildContext context) =>
+      Localizations.localeOf(context).languageCode.startsWith('zh');
+
   Future<void> _addAid() async {
     final text = _addController.text.trim();
     if (text.isEmpty) return;
 
-    // Basic validation
     final clean = text.replaceAll(RegExp(r'[^0-9a-fA-F]'), '');
     if (clean.isEmpty || clean.length % 2 != 0) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -37,18 +41,14 @@ class _AidSettingsPageState extends State<AidSettingsPage> {
     final settings = AppSettings();
     final newAids = List<String>.from(settings.aids);
 
-    // Check dupe
-    if (newAids.contains(clean.toUpperCase())) {
-      // Normalize case
-      // Already exists
-    } else {
+    if (!newAids.contains(clean.toUpperCase())) {
       newAids.add(clean.toUpperCase());
       await settings.setAids(newAids);
     }
 
     if (!mounted) return;
     _addController.clear();
-    setState(() {}); // refresh UI
+    setState(() {});
   }
 
   Future<void> _removeAid(int index) async {
@@ -62,141 +62,313 @@ class _AidSettingsPageState extends State<AidSettingsPage> {
 
   Future<void> _resetDefaults() async {
     final settings = AppSettings();
-    final defaults = [
-      "A06573746B6D65FFFF4953442D522030",
-      "A06573746B6D65FFFF4953442D522031",
-      "A0000005591010FFFFFFFF8900000100",
-      "A0000005591010FFFFFFFF8900050500",
-      "A0000005591010000000008900000300",
-      "A0000005591010FFFFFFFF8900000177",
+    const defaults = [
+      'A06573746B6D65FFFF4953442D522030',
+      'A06573746B6D65FFFF4953442D522031',
+      'A0000005591010FFFFFFFF8900000100',
+      'A0000005591010FFFFFFFF8900050500',
+      'A0000005591010000000008900000300',
+      'A0000005591010FFFFFFFF8900000177',
     ];
     await settings.setAids(defaults);
     if (!mounted) return;
     setState(() {});
 
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(AppLocalizations.of(context)!.resetToDefaultsSuccess),
-        ),
-      );
-    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(AppLocalizations.of(context)!.resetToDefaultsSuccess),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final settings = AppSettings();
-    final aids = settings.aids;
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
+    final l10n = AppLocalizations.of(context)!;
+    final isZh = _isZh(context);
+    final bottomPad = MediaQuery.paddingOf(context).bottom + 16;
 
-    return StyledHeaderScaffold(
-      title: AppLocalizations.of(context)!.isdrAids,
-      subtitle: AppLocalizations.of(context)!.configureDefaultAids,
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _addController,
-                    decoration: InputDecoration(
-                      hintText: AppLocalizations.of(context)!.addAidHexHint,
-                      filled: true,
-                      fillColor: theme.colorScheme.surfaceContainerHighest
-                          .withValues(alpha: 0.3),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide.none,
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
-                      ),
-                      isDense: true,
-                    ),
-                    style: AppTheme.mono(const TextStyle()),
-                    onSubmitted: (_) => _addAid(),
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) {
+        final aids = settings.aids;
+
+        return StyledHeaderScaffold(
+          title: l10n.isdrAids,
+          subtitle: l10n.configureDefaultAids,
+          body: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: tokens.surface,
+                    borderRadius: BorderRadius.circular(tokens.cardRadius),
+                    border: Border.all(color: tokens.border),
                   ),
-                ),
-                const SizedBox(width: 8),
-                IconButton(
-                  onPressed: _addAid,
-                  icon: const Icon(Icons.add_circle, size: 28),
-                  color: theme.colorScheme.primary,
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              itemCount: aids.length,
-              separatorBuilder: (c, i) => const SizedBox(height: 8),
-              itemBuilder: (context, index) {
-                final aid = aids[index];
-                return Dismissible(
-                  key: ValueKey(aid),
-                  direction: DismissDirection.endToStart,
-                  onDismissed: (_) => _removeAid(index),
-                  background: Container(
-                    alignment: Alignment.centerRight,
-                    padding: const EdgeInsets.only(right: 20),
-                    decoration: BoxDecoration(
-                      color: Colors.red,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(Icons.delete, color: Colors.white),
-                  ),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.surface,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: AppTheme.surfaceSubtle(context),
+                  child: PilotLabeledField(
+                    label: isZh
+                        ? '新增 ISD-R 应用标识符 (HEX)'
+                        : 'Add ISD-R Application Identifier (HEX)',
+                    trailing: Text(
+                      isZh ? '${aids.length} 项已启用' : '${aids.length} active',
+                      style: tokens.tabularStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.primary,
                       ),
                     ),
-                    child: ListTile(
-                      title: Text(
-                        aid,
-                        style: AppTheme.mono(const TextStyle(fontSize: 12)),
-                      ),
-                      onTap: () {
-                        Clipboard.setData(ClipboardData(text: aid));
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              AppLocalizations.of(context)!.aidCopied,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: SizedBox(
+                            height: 44,
+                            child: TextField(
+                              controller: _addController,
+                              style: tokens.monoStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: l10n.addAidHexHint,
+                                hintStyle: TextStyle(
+                                  fontSize: 12.5,
+                                  color: tokens.textTertiary,
+                                ),
+                                filled: true,
+                                fillColor: tokens.cockpitSurface,
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 12,
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    tokens.smallRadius,
+                                  ),
+                                  borderSide: BorderSide(color: tokens.border),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    tokens.smallRadius,
+                                  ),
+                                  borderSide: BorderSide(
+                                    color: tokens.borderActive,
+                                    width: 1.4,
+                                  ),
+                                ),
+                              ),
+                              onSubmitted: (_) => _addAid(),
                             ),
-                            duration: const Duration(milliseconds: 800),
                           ),
-                        );
-                      },
-                      trailing: IconButton(
-                        icon: const Icon(Icons.delete_outline),
-                        onPressed: () => _removeAid(index),
-                        color: AppTheme.onSurfaceSubtle(context),
+                        ),
+                        const SizedBox(width: 10),
+                        SizedBox(
+                          height: 44,
+                          child: FilledButton.icon(
+                            onPressed: _addAid,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: tokens.primarySolid,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(
+                                  tokens.smallRadius,
+                                ),
+                              ),
+                            ),
+                            icon: const Icon(Icons.add_rounded, size: 18),
+                            label: Text(
+                              isZh ? '添加' : 'Add',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: ListView.separated(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  itemCount: aids.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) {
+                    final aid = aids[index];
+                    final byteCount = aid.length ~/ 2;
+                    return Dismissible(
+                      key: ValueKey(aid),
+                      direction: DismissDirection.endToStart,
+                      onDismissed: (_) => _removeAid(index),
+                      background: Container(
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.only(right: 18),
+                        decoration: BoxDecoration(
+                          color: tokens.danger,
+                          borderRadius: BorderRadius.circular(
+                            tokens.mediumRadius,
+                          ),
+                        ),
+                        child: const Icon(
+                          Icons.delete_outline_rounded,
+                          color: Colors.white,
+                        ),
+                      ),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: tokens.surface,
+                          borderRadius: BorderRadius.circular(
+                            tokens.mediumRadius,
+                          ),
+                          border: Border.all(color: tokens.border),
+                        ),
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(
+                              tokens.mediumRadius,
+                            ),
+                            onTap: () {
+                              Clipboard.setData(ClipboardData(text: aid));
+                              HapticFeedback.lightImpact();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(l10n.aidCopied),
+                                  duration: const Duration(milliseconds: 900),
+                                ),
+                              );
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+                              child: Row(
+                                children: [
+                                  PilotIconBox(
+                                    icon: Icons.memory_rounded,
+                                    tone: tokens.primary,
+                                    size: 34,
+                                    iconSize: 17,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 5,
+                                                    vertical: 1,
+                                                  ),
+                                              decoration: tokens
+                                                  .neutralPillDecoration(
+                                                    radius: 4,
+                                                  ),
+                                              child: Text(
+                                                '#${(index + 1).toString().padLeft(2, '0')}',
+                                                style: tokens.tabularStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: tokens.textSecondary,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Expanded(
+                                              child: Text(
+                                                '$byteCount Bytes · ${isZh ? '点击复制' : 'Tap to copy'}',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: tokens.textTertiary,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          aid,
+                                          style: tokens.monoStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: tokens.textPrimary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  IconButton(
+                                    constraints: const BoxConstraints(
+                                      minWidth: 48,
+                                      minHeight: 48,
+                                    ),
+                                    icon: Icon(
+                                      Icons.delete_outline_rounded,
+                                      size: 19,
+                                      color: tokens.danger,
+                                    ),
+                                    onPressed: () => _removeAid(index),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              Container(
+                padding: EdgeInsets.fromLTRB(16, 12, 16, bottomPad),
+                decoration: BoxDecoration(
+                  color: tokens.surface,
+                  border: Border(top: BorderSide(color: tokens.borderSubtle)),
+                ),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 44,
+                  child: TextButton.icon(
+                    onPressed: _resetDefaults,
+                    style: TextButton.styleFrom(
+                      foregroundColor: tokens.danger,
+                      backgroundColor: tokens.danger.withValues(
+                        alpha: tokens.isDark ? 0.12 : 0.08,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(tokens.smallRadius),
+                        side: BorderSide(
+                          color: tokens.danger.withValues(alpha: 0.28),
+                        ),
+                      ),
+                    ),
+                    icon: const Icon(Icons.restore_rounded, size: 18),
+                    label: Text(
+                      l10n.resetToDefaults,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
-                );
-              },
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: TextButton.icon(
-              onPressed: _resetDefaults,
-              icon: const Icon(Icons.restore),
-              label: Text(AppLocalizations.of(context)!.resetToDefaults),
-              style: TextButton.styleFrom(
-                foregroundColor: theme.colorScheme.error,
+                ),
               ),
-            ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

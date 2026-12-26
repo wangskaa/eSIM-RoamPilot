@@ -6,7 +6,6 @@ import '../services/remote_gateway_service.dart';
 import '../settings/app_settings.dart';
 import '../theme/pilot_theme_tokens.dart';
 import '../widgets/common/pilot_visuals.dart';
-import '../widgets/glass/glass_surface.dart';
 import '../widgets/styled_header_scaffold.dart';
 
 class LocationConsolePage extends StatefulWidget {
@@ -26,22 +25,18 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
   bool _loadingStatus = true;
   bool _injecting = false;
 
-  // Selected mode
   late String _mode;
 
-  // Selected coordinates for injection
   double _selectedLat = 22.3193;
   double _selectedLng = 114.1694;
   String _selectedLabel = '中国香港 · 尖沙咀海旁';
 
-  // Section 4 tabs: true = 常用模板, false = 手动输入
+  // true = 常用模板, false = 手动输入
   bool _isTemplateTab = true;
 
-  // Search filter for templates
   final TextEditingController _searchController = TextEditingController();
   String _searchKeyword = '';
 
-  // Manual input fields
   final TextEditingController _latController = TextEditingController();
   final TextEditingController _lngController = TextEditingController();
   final TextEditingController _nameController = TextEditingController();
@@ -60,7 +55,6 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
       _selectedLng = initial.longitude;
       _selectedLabel = initial.name;
     }
-    // Reopen where the user left off, not on the first built-in template.
     final remembered = _settings.lastMockLocationRule;
     if (remembered != null) {
       final parts = remembered.split(',');
@@ -126,11 +120,7 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              success ? '注入成功' : '注入失败：请检查上面的权限状态',
-            ),
-          ),
+          SnackBar(content: Text(success ? '注入成功' : '注入失败：请检查上面的权限状态')),
         );
       }
       if (success) {
@@ -140,9 +130,9 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('注入失败：请检查上面的权限状态')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('注入失败：请检查上面的权限状态')));
       }
     } finally {
       if (mounted) {
@@ -157,15 +147,15 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
     try {
       await RemoteGatewayService.instance.stopMockLocation();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('已停止注入')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('已停止注入')));
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('停止注入失败')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('停止注入失败')));
       }
     } finally {
       if (mounted) {
@@ -180,8 +170,8 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
     final lngText = _lngController.text.trim();
     final nameText = _nameController.text.trim();
 
-    double? lat = double.tryParse(latText);
-    double? lng = double.tryParse(lngText);
+    final lat = double.tryParse(latText);
+    final lng = double.tryParse(lngText);
 
     String? latErr;
     String? lngErr;
@@ -232,28 +222,44 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
     return true;
   }
 
+  Widget _panel(PilotThemeTokens tokens, {required Widget child}) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(color: tokens.border),
+      ),
+      child: Material(type: MaterialType.transparency, child: child),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
+    final isMobileShell = MediaQuery.sizeOf(context).width < 840;
+    final bottomPad =
+        MediaQuery.paddingOf(context).bottom +
+        (widget.embeddedInHub && isMobileShell ? 96.0 : 28.0);
 
     final scrollBody = RefreshIndicator(
       onRefresh: _loadStatus,
+      color: tokens.primary,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: EdgeInsets.fromLTRB(16, 12, 16, bottomPad),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _buildStatusCard(theme),
-            const SizedBox(height: 16),
-            _buildModeSelector(theme),
-            const SizedBox(height: 16),
-            _buildActionButtons(theme),
-            const SizedBox(height: 16),
-            _buildLocationSelector(theme),
-            const SizedBox(height: 16),
-            _buildLinkageSwitch(theme),
-            const SizedBox(height: 24),
+            _buildStatusCard(tokens),
+            const SizedBox(height: 12),
+            _buildModeSelector(tokens),
+            const SizedBox(height: 12),
+            _buildActionButtons(tokens),
+            const SizedBox(height: 12),
+            _buildLocationSelector(tokens),
+            const SizedBox(height: 12),
+            _buildLinkageSwitch(tokens),
           ],
         ),
       ),
@@ -266,10 +272,10 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
     return StyledHeaderScaffold(
       showBackButton: ModalRoute.of(context)?.canPop ?? false,
       title: '虚拟定位',
-      subtitle: '不切卡也能单独使用',
+      subtitle: '不切卡也能单独使用 · 支持系统通道与 Shizuku 注入',
       actions: [
         IconButton(
-          icon: const Icon(Icons.refresh),
+          icon: Icon(Icons.refresh_rounded, color: tokens.textSecondary),
           tooltip: '刷新状态',
           onPressed: _loadingStatus ? null : _loadStatus,
         ),
@@ -278,7 +284,7 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
     );
   }
 
-  Widget _buildStatusCard(ThemeData theme) {
+  Widget _buildStatusCard(PilotThemeTokens tokens) {
     final status = _status;
     final isMocking = status?.isMocking ?? false;
     final isMockApp = status?.isMockApp ?? false;
@@ -294,30 +300,47 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
 
     final bothUnavailable = !isMockApp && !isShizukuAvailable;
 
-    return GlassCard(
-      padding: const EdgeInsets.all(16),
+    return _panel(
+      tokens,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                '状态',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
+              PilotIconBox(
+                icon: Icons.my_location_rounded,
+                tone: isMocking ? tokens.success : tokens.primary,
+                size: 34,
+                iconSize: 18,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  '状态',
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.textPrimary,
+                  ),
                 ),
               ),
               if (_loadingStatus)
-                const SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: tokens.primary,
+                  ),
                 )
               else if (widget.embeddedInHub)
                 IconButton(
                   visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.refresh, size: 20),
+                  icon: Icon(
+                    Icons.refresh_rounded,
+                    size: 19,
+                    color: tokens.textSecondary,
+                  ),
                   tooltip: '刷新状态',
                   onPressed: _loadStatus,
                 ),
@@ -327,32 +350,34 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
           _buildStatusRow(
             '注入状态',
             isMocking ? '正在注入' : '未注入',
-            theme,
+            tokens,
+            valueColor: isMocking ? tokens.success : tokens.textSecondary,
           ),
-          const SizedBox(height: 8),
-          _buildStatusRow('当前坐标', coordText, theme),
-          const SizedBox(height: 8),
-          _buildStatusRow('生效通道', providerText, theme),
-          const SizedBox(height: 8),
+          const SizedBox(height: 7),
+          _buildStatusRow('当前坐标', coordText, tokens, isMono: true),
+          const SizedBox(height: 7),
+          _buildStatusRow('生效通道', providerText, tokens),
+          const SizedBox(height: 7),
           _buildStatusRow(
             '权限',
             '系统模拟位置：${isMockApp ? '已授权' : '未授权'}\nShizuku：${isShizukuAvailable ? '可用' : '不可用'}',
-            theme,
+            tokens,
           ),
           if (bothUnavailable) ...[
             const SizedBox(height: 12),
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.errorContainer,
-                borderRadius: BorderRadius.circular(12),
+              decoration: tokens.semanticPillDecoration(
+                tokens.danger,
+                radius: tokens.mediumRadius,
               ),
               child: Text(
                 '两种通道都不可用：请到「开发者选项 → 选择模拟位置信息应用」选择本应用，或启动并授权 Shizuku。',
                 style: TextStyle(
-                  color: theme.colorScheme.onErrorContainer,
-                  fontSize: 13,
+                  color: tokens.danger,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
                   height: 1.4,
                 ),
               ),
@@ -363,101 +388,115 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
     );
   }
 
-  Widget _buildStatusRow(String label, String value, ThemeData theme) {
+  Widget _buildStatusRow(
+    String label,
+    String value,
+    PilotThemeTokens tokens, {
+    Color? valueColor,
+    bool isMono = false,
+  }) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
-          width: 80,
+          width: 76,
           child: Text(
             label,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+            style: TextStyle(
+              fontSize: 12.5,
+              color: tokens.textSecondary,
+              fontWeight: FontWeight.w500,
             ),
           ),
         ),
         Expanded(
           child: Text(
             value,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              fontWeight: FontWeight.w500,
-            ),
+            style: isMono
+                ? tokens.tabularStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: valueColor ?? tokens.textPrimary,
+                  )
+                : TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: valueColor ?? tokens.textPrimary,
+                  ),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildModeSelector(ThemeData theme) {
-    return GlassCard(
-      padding: const EdgeInsets.all(16),
+  Widget _buildModeSelector(PilotThemeTokens tokens) {
+    final modeIdx = _mode == 'shizuku' ? 1 : 0;
+
+    return _panel(
+      tokens,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             '通道选择',
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.bold,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: tokens.textPrimary,
             ),
           ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: SegmentedButton<String>(
-              segments: const [
-                ButtonSegment<String>(
-                  value: 'system',
-                  label: Text('系统模拟位置'),
-                ),
-                ButtonSegment<String>(
-                  value: 'shizuku',
-                  label: Text('Shizuku 注入'),
-                ),
-              ],
-              selected: {_mode},
-              onSelectionChanged: (Set<String> newSelection) {
-                final selected = newSelection.first;
-                setState(() => _mode = selected);
-                _settings.setMockLocationMode(selected);
-              },
-            ),
+          const SizedBox(height: 10),
+          PilotSegmentedBar(
+            selectedIndex: modeIdx,
+            onChanged: (idx) {
+              final selected = idx == 1 ? 'shizuku' : 'system';
+              setState(() => _mode = selected);
+              _settings.setMockLocationMode(selected);
+            },
+            items: const [
+              PilotSegmentItem(
+                label: '系统模拟位置',
+                icon: Icons.phone_android_rounded,
+              ),
+              PilotSegmentItem(
+                label: 'Shizuku 注入',
+                icon: Icons.terminal_rounded,
+              ),
+            ],
           ),
           const SizedBox(height: 8),
           Text(
             '系统模式需要开发者选项授权；Shizuku 模式通过 shell 注册测试 Provider，二者可同时开启。',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+            style: TextStyle(fontSize: 12, color: tokens.textSecondary),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildActionButtons(ThemeData theme) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget _buildActionButtons(PilotThemeTokens tokens) {
+    return Row(
       children: [
-        FilledButton.icon(
-          onPressed: _injecting ? null : _applyInjection,
-          icon: const Icon(Icons.gps_fixed),
-          label: Text(_injecting ? '处理中...' : '注入当前坐标'),
-          style: FilledButton.styleFrom(
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+        Expanded(
+          flex: 58,
+          child: SizedBox(
+            height: 46,
+            child: FilledButton.icon(
+              onPressed: _injecting ? null : _applyInjection,
+              icon: const Icon(Icons.gps_fixed_rounded, size: 18),
+              label: Text(_injecting ? '处理中...' : '注入当前坐标'),
             ),
           ),
         ),
-        const SizedBox(height: 10),
-        OutlinedButton.icon(
-          onPressed: _injecting ? null : _stopInjection,
-          icon: const Icon(Icons.gps_off),
-          label: const Text('停止注入'),
-          style: OutlinedButton.styleFrom(
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+        const SizedBox(width: 10),
+        Expanded(
+          flex: 42,
+          child: SizedBox(
+            height: 46,
+            child: OutlinedButton.icon(
+              onPressed: _injecting ? null : _stopInjection,
+              icon: const Icon(Icons.gps_off_rounded, size: 18),
+              label: const Text('停止注入'),
             ),
           ),
         ),
@@ -465,159 +504,123 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
     );
   }
 
-  Widget _buildLocationSelector(ThemeData theme) {
-    return GlassCard(
-      padding: const EdgeInsets.all(16),
+  Widget _buildLocationSelector(PilotThemeTokens tokens) {
+    return _panel(
+      tokens,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             '地点选择',
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.bold,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: tokens.textPrimary,
             ),
           ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment<bool>(
-                  value: true,
-                  label: Text('常用模板'),
-                ),
-                ButtonSegment<bool>(
-                  value: false,
-                  label: Text('手动输入'),
-                ),
-              ],
-              selected: {_isTemplateTab},
-              onSelectionChanged: (Set<bool> newSelection) {
-                setState(() {
-                  _isTemplateTab = newSelection.first;
-                });
-              },
-            ),
+          const SizedBox(height: 10),
+          PilotSegmentedBar(
+            selectedIndex: _isTemplateTab ? 0 : 1,
+            onChanged: (idx) => setState(() => _isTemplateTab = idx == 0),
+            items: const [
+              PilotSegmentItem(
+                label: '常用模板',
+                icon: Icons.public_rounded,
+              ),
+              PilotSegmentItem(
+                label: '手动输入',
+                icon: Icons.pin_drop_outlined,
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           if (_isTemplateTab)
-            _buildTemplateListSection(theme)
+            _buildTemplateListSection(tokens)
           else
-            _buildManualInputSection(theme),
+            _buildManualInputSection(tokens),
         ],
       ),
     );
   }
 
-  Widget _buildTemplateListSection(ThemeData theme) {
+  Widget _buildTemplateListSection(PilotThemeTokens tokens) {
     final allTemplates = _settings.allLocationTemplates;
     final query = _searchKeyword.trim().toLowerCase();
 
     final filtered = allTemplates.where((tpl) {
       if (query.isEmpty) return true;
-      final name = tpl.name.toLowerCase();
-      final cc = tpl.countryCode.toLowerCase();
-      final lat = tpl.latitude.toString();
-      final lng = tpl.longitude.toString();
-      return name.contains(query) ||
-          cc.contains(query) ||
-          lat.contains(query) ||
-          lng.contains(query);
+      return tpl.name.toLowerCase().contains(query) ||
+          tpl.countryCode.toLowerCase().contains(query) ||
+          tpl.latitude.toString().contains(query) ||
+          tpl.longitude.toString().contains(query);
     }).toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        TextField(
-          controller: _searchController,
-          decoration: InputDecoration(
-            hintText: '搜索地名、国家或经纬度…',
-            prefixIcon: const Icon(Icons.search),
-            suffixIcon: _searchKeyword.isNotEmpty
-                ? IconButton(
-                    icon: const Icon(Icons.clear),
-                    onPressed: () {
-                      _searchController.clear();
-                      setState(() => _searchKeyword = '');
-                    },
-                  )
-                : null,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 10,
-            ),
-          ),
-          onChanged: (val) {
-            setState(() => _searchKeyword = val);
-          },
-        ),
-        const SizedBox(height: 12),
         SizedBox(
-          height: 280,
+          height: 40,
+          child: TextField(
+            controller: _searchController,
+            decoration: InputDecoration(
+              hintText: '搜索地名、国家或经纬度…',
+              prefixIcon: Icon(
+                Icons.search_rounded,
+                size: 18,
+                color: tokens.textSecondary,
+              ),
+              suffixIcon: _searchKeyword.isNotEmpty
+                  ? IconButton(
+                      icon: const Icon(Icons.close_rounded, size: 17),
+                      onPressed: () {
+                        _searchController.clear();
+                        setState(() => _searchKeyword = '');
+                      },
+                    )
+                  : null,
+              contentPadding: EdgeInsets.zero,
+            ),
+            onChanged: (val) => setState(() => _searchKeyword = val),
+          ),
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 272,
           child: filtered.isEmpty
               ? Center(
                   child: Text(
                     '无匹配模板',
-                    style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+                    style: TextStyle(color: tokens.textSecondary),
                   ),
                 )
-              : ListView.builder(
+              : ListView.separated(
                   itemCount: filtered.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 6),
                   itemBuilder: (context, index) {
                     final tpl = filtered[index];
-                    final isSelected = (_selectedLat - tpl.latitude).abs() <
-                            0.00001 &&
+                    final isSelected =
+                        (_selectedLat - tpl.latitude).abs() < 0.00001 &&
                         (_selectedLng - tpl.longitude).abs() < 0.00001;
 
-                    return Card(
-                      elevation: 0,
+                    return Material(
                       color: isSelected
-                          ? theme.colorScheme.primaryContainer
-                          : theme.colorScheme.surfaceContainerHighest.withValues(
-                              alpha: 0.4,
-                            ),
+                          ? tokens.surfaceActive
+                          : tokens.cockpitSurface,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(
+                          tokens.mediumRadius,
+                        ),
+                        side: BorderSide(
+                          color: isSelected
+                              ? tokens.borderActive
+                              : tokens.borderSubtle,
+                          width: isSelected ? 1.4 : 1.0,
+                        ),
                       ),
-                      margin: const EdgeInsets.symmetric(vertical: 4),
-                      child: ListTile(
-                        leading: IsoCountryBadge(isoCode: tpl.countryCode),
-                        title: Text(
-                          tpl.name,
-                          style: TextStyle(
-                            fontWeight: isSelected
-                                ? FontWeight.bold
-                                : FontWeight.normal,
-                            color: isSelected
-                                ? theme.colorScheme.onPrimaryContainer
-                                : null,
-                          ),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(
+                          tokens.mediumRadius,
                         ),
-                        subtitle: Text(
-                          '${tpl.latitude}, ${tpl.longitude}',
-                          style: PilotThemeTokens.of(context).tabularStyle(
-                            fontSize: 12,
-                            color: isSelected
-                                ? theme.colorScheme.onPrimaryContainer
-                                    .withValues(alpha: 0.8)
-                                : theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                        trailing: tpl.isCustom
-                            ? IconButton(
-                                icon: const Icon(Icons.delete_outline),
-                                tooltip: '删除自定义模板',
-                                onPressed: () async {
-                                  await _settings
-                                      .deleteUserLocationTemplate(tpl.id);
-                                  if (!mounted) return;
-                                  setState(() {});
-                                },
-                              )
-                            : null,
                         onTap: () {
                           setState(() {
                             _selectedLat = tpl.latitude;
@@ -628,6 +631,65 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
                             _nameController.text = tpl.name;
                           });
                         },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          child: Row(
+                            children: [
+                              IsoCountryBadge(isoCode: tpl.countryCode),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      tpl.name,
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: isSelected
+                                            ? FontWeight.w700
+                                            : FontWeight.w600,
+                                        color: tokens.textPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '${tpl.latitude}, ${tpl.longitude}',
+                                      style: tokens.tabularStyle(
+                                        fontSize: 11.5,
+                                        color: tokens.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (isSelected)
+                                Icon(
+                                  Icons.check_circle_rounded,
+                                  size: 18,
+                                  color: tokens.primary,
+                                ),
+                              if (tpl.isCustom)
+                                IconButton(
+                                  icon: Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 18,
+                                    color: tokens.danger,
+                                  ),
+                                  tooltip: '删除自定义模板',
+                                  onPressed: () async {
+                                    await _settings.deleteUserLocationTemplate(
+                                      tpl.id,
+                                    );
+                                    if (!mounted) return;
+                                    setState(() {});
+                                  },
+                                ),
+                            ],
+                          ),
+                        ),
                       ),
                     );
                   },
@@ -637,94 +699,136 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
     );
   }
 
-  Widget _buildManualInputSection(ThemeData theme) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        TextField(
-          controller: _latController,
-          keyboardType: const TextInputType.numberWithOptions(
-            decimal: true,
-            signed: true,
-          ),
-          decoration: InputDecoration(
-            labelText: '纬度 (-90 ~ 90)',
-            errorText: _latError,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
+  /// 50% : 50% business-proportional Latitude & Longitude grid.
+  /// Preserves `_latController` as `TextField.at(0)` and `_lngController` as
+  /// `TextField.at(1)` for test compatibility.
+  Widget _buildManualInputSection(PilotThemeTokens tokens) {
+    final latField = PilotLabeledField(
+      label: '纬度 (-90 ~ 90)',
+      child: TextField(
+        controller: _latController,
+        style: tokens.tabularStyle(fontSize: 13.5),
+        keyboardType: const TextInputType.numberWithOptions(
+          decimal: true,
+          signed: true,
+        ),
+        decoration: InputDecoration(
+          hintText: '22.3193',
+          errorText: _latError,
+        ),
+        onChanged: (_) {
+          if (_latError != null) {
+            setState(() => _latError = null);
+          }
+        },
+      ),
+    );
+
+    final lngField = PilotLabeledField(
+      label: '经度 (-180 ~ 180)',
+      child: TextField(
+        controller: _lngController,
+        style: tokens.tabularStyle(fontSize: 13.5),
+        keyboardType: const TextInputType.numberWithOptions(
+          decimal: true,
+          signed: true,
+        ),
+        decoration: InputDecoration(
+          hintText: '114.1694',
+          errorText: _lngError,
+        ),
+        onChanged: (_) {
+          if (_lngError != null) {
+            setState(() => _lngError = null);
+          }
+        },
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stackVertically = constraints.maxWidth < 310;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (stackVertically) ...[
+              latField,
+              const SizedBox(height: 10),
+              lngField,
+            ] else
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: latField),
+                  const SizedBox(width: 10),
+                  Expanded(child: lngField),
+                ],
+              ),
+            const SizedBox(height: 12),
+            PilotLabeledField(
+              label: '地点名称',
+              child: TextField(
+                controller: _nameController,
+                decoration: const InputDecoration(hintText: '自定义地点'),
+              ),
             ),
-          ),
-          onChanged: (_) {
-            if (_latError != null) {
-              setState(() => _latError = null);
-            }
-          },
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _lngController,
-          keyboardType: const TextInputType.numberWithOptions(
-            decimal: true,
-            signed: true,
-          ),
-          decoration: InputDecoration(
-            labelText: '经度 (-180 ~ 180)',
-            errorText: _lngError,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
+            const SizedBox(height: 6),
+            CheckboxListTile(
+              title: Text(
+                '保存为常用模板',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.textPrimary,
+                ),
+              ),
+              value: _saveAsTemplate,
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              onChanged: (val) =>
+                  setState(() => _saveAsTemplate = val ?? false),
             ),
-          ),
-          onChanged: (_) {
-            if (_lngError != null) {
-              setState(() => _lngError = null);
-            }
-          },
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _nameController,
-          decoration: InputDecoration(
-            labelText: '地点名称',
-            hintText: '自定义地点',
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        CheckboxListTile(
-          title: const Text('保存为常用模板'),
-          value: _saveAsTemplate,
-          contentPadding: EdgeInsets.zero,
-          controlAffinity: ListTileControlAffinity.leading,
-          onChanged: (val) {
-            setState(() => _saveAsTemplate = val ?? false);
-          },
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 
-  Widget _buildLinkageSwitch(ThemeData theme) {
-    return GlassCard(
-      padding: EdgeInsets.zero,
-      child: SwitchListTile(
-        title: const Text(
-          '切卡时自动注入对应国家定位',
-          style: TextStyle(fontWeight: FontWeight.w600),
-        ),
-        subtitle: Text(
-          '关闭时本页仍可手动注入；开启后切卡会自动按卡国别注入。',
-          style: TextStyle(
-            color: theme.colorScheme.onSurfaceVariant,
-            fontSize: 13,
+  Widget _buildLinkageSwitch(PilotThemeTokens tokens) {
+    return _panel(
+      tokens,
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '切卡时自动注入对应国家定位',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '关闭时本页仍可手动注入；开启后切卡会自动按卡国别注入。',
+                  style: TextStyle(fontSize: 12, color: tokens.textSecondary),
+                ),
+              ],
+            ),
           ),
-        ),
-        value: _settings.mockLocationLinkageEnabled,
-        onChanged: (val) async {
-          await _settings.setMockLocationLinkageEnabled(val);
-          if (mounted) setState(() {});
-        },
+          const SizedBox(width: 10),
+          PilotSwitch(
+            value: _settings.mockLocationLinkageEnabled,
+            onChanged: (val) async {
+              await _settings.setMockLocationLinkageEnabled(val);
+              if (mounted) setState(() {});
+            },
+          ),
+        ],
       ),
     );
   }

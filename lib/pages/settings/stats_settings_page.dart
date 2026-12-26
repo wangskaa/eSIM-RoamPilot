@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
-import '../../settings/app_settings.dart';
-import '../../theme/app_theme.dart';
-import '../../widgets/styled_header_scaffold.dart';
+
 import '../../services/database_service.dart';
 import '../../services/operator_icon_service.dart';
+import '../../settings/app_settings.dart';
+import '../../theme/pilot_theme_tokens.dart';
+import '../../widgets/common/pilot_visuals.dart';
+import '../../widgets/common/simple_dialog_container.dart';
+import '../../widgets/styled_header_scaffold.dart';
 
 class StatsSettingsPage extends StatefulWidget {
   const StatsSettingsPage({super.key});
@@ -13,31 +16,47 @@ class StatsSettingsPage extends StatefulWidget {
 }
 
 class _StatsSettingsPageState extends State<StatsSettingsPage> {
+  bool _isZh(BuildContext context) =>
+      Localizations.localeOf(context).languageCode.startsWith('zh');
+
   @override
   Widget build(BuildContext context) {
+    final isZh = _isZh(context);
+    final bottomPad = MediaQuery.paddingOf(context).bottom + 28;
+
     return ListenableBuilder(
       listenable: AppSettings(),
       builder: (context, _) {
         final settings = AppSettings();
         return StyledHeaderScaffold(
-          title: 'Data & Cache',
-          subtitle: 'Local size estimation, icon cache, and optional telemetry',
+          title: isZh ? '数据与缓存' : 'Data & Cache',
+          subtitle: isZh
+              ? '本地芯片容量估算、运营商图标缓存与可选匿名遥测'
+              : 'Local size estimation, icon cache, and optional telemetry',
           body: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
+            padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPad),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildSectionHeader(context, "OPTIONAL TELEMETRY"),
-                const SizedBox(height: 16),
-                _buildMainToggle(context, settings),
-                const SizedBox(height: 16),
-                _buildSectionHeader(context, "LOCAL FEATURES & CACHE"),
+                _buildSectionHeader(
+                  context,
+                  isZh ? '可选兼容性遥测' : 'OPTIONAL TELEMETRY',
+                ),
                 const SizedBox(height: 8),
-                _buildSecondaryOptions(context, settings),
-                const SizedBox(height: 24),
+                _buildMainToggle(context, settings, isZh),
+                const SizedBox(height: 20),
+                _buildSectionHeader(
+                  context,
+                  isZh ? '本地估算与图标缓存' : 'LOCAL FEATURES & CACHE',
+                ),
+                const SizedBox(height: 8),
+                _buildSecondaryOptions(context, settings, isZh),
+                const SizedBox(height: 18),
                 _buildInfoBox(
                   context,
-                  "Anonymous installation telemetry is disabled by default. Local profile size estimation and operator icon cache work independently even when telemetry is turned off.",
+                  isZh
+                      ? '匿名安装兼容性遥测默认处于关闭状态。即便完全关闭遥测，本地 eSIM Profile 占用容量估算与运营商图标离线缓存仍可独立工作。'
+                      : 'Anonymous installation telemetry is disabled by default. Local profile size estimation and operator icon cache work independently even when telemetry is turned off.',
                 ),
               ],
             ),
@@ -48,175 +67,234 @@ class _StatsSettingsPageState extends State<StatsSettingsPage> {
   }
 
   Widget _buildSectionHeader(BuildContext context, String title) {
+    final tokens = PilotThemeTokens.of(context);
     return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 8),
+      padding: const EdgeInsets.only(left: 6),
       child: Text(
-        title,
+        title.toUpperCase(),
         style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w900,
-          color: Theme.of(context).colorScheme.primary,
-          letterSpacing: 1.2,
+          fontSize: 11.5,
+          fontWeight: FontWeight.w800,
+          color: tokens.textSecondary,
+          letterSpacing: 1.0,
         ),
       ),
     );
   }
 
-  Widget _buildMainToggle(BuildContext context, AppSettings settings) {
-    final theme = Theme.of(context);
+  Widget _buildMainToggle(
+    BuildContext context,
+    AppSettings settings,
+    bool isZh,
+  ) {
+    final tokens = PilotThemeTokens.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.surfaceSubtle(context)),
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(color: tokens.border),
       ),
-      child: _buildSwitchRow(
-        context,
-        title: "Share Anonymous Install Telemetry",
-        subtitle: "Opt-in compatibility reporting (disabled by default)",
-        value: settings.enableNekokoStats,
-        onChanged: (v) => settings.setEnableNekokoStats(v),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        child: _buildSwitchRow(
+          context,
+          icon: Icons.insights_rounded,
+          tone: tokens.primary,
+          title: isZh ? '分享匿名写卡兼容性统计' : 'Share Anonymous Install Telemetry',
+          subtitle: isZh
+              ? '自愿上报匿名写卡兼容指标（默认关闭，不含个人身份标识）'
+              : 'Opt-in compatibility reporting (disabled by default)',
+          value: settings.enableNekokoStats,
+          onChanged: settings.setEnableNekokoStats,
+        ),
       ),
     );
   }
 
-  Widget _buildSecondaryOptions(BuildContext context, AppSettings settings) {
-    final theme = Theme.of(context);
+  Widget _buildSecondaryOptions(
+    BuildContext context,
+    AppSettings settings,
+    bool isZh,
+  ) {
+    final tokens = PilotThemeTokens.of(context);
 
     return Container(
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.surfaceSubtle(context)),
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(color: tokens.border),
       ),
-      child: Column(
-        children: [
-          _buildSwitchRow(
-            context,
-            title: "Estimate Profile Size",
-            subtitle: "Predict storage usage locally using bundled reference data",
-            value: settings.estimateProfileSize,
-            onChanged: (v) => settings.setEstimateProfileSize(v),
-          ),
-          const Divider(),
-          _buildClearCacheButton(context, true),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSwitchRow(
-    BuildContext context, {
-    required String title,
-    required String subtitle,
-    required bool value,
-    required ValueChanged<bool> onChanged,
-    bool isDisabled = false,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-      child: Opacity(
-        opacity: isDisabled ? 0.5 : 1.0,
-        child: Row(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        child: Column(
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    subtitle,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppTheme.onSurfaceSubtle(context),
-                    ),
-                  ),
-                ],
-              ),
+            _buildSwitchRow(
+              context,
+              icon: Icons.memory_rounded,
+              tone: tokens.secondary,
+              title: isZh ? '本地估算 Profile 占用容量' : 'Estimate Profile Size',
+              subtitle: isZh
+                  ? '基于内置离线参考基准推算卡片写入芯片闪存空间'
+                  : 'Predict storage usage locally using bundled reference data',
+              value: settings.estimateProfileSize,
+              onChanged: settings.setEstimateProfileSize,
             ),
-            Switch(
-              value: isDisabled ? false : value,
-              onChanged: isDisabled ? null : onChanged,
-            ),
+            Divider(height: 1, indent: 66, color: tokens.borderSubtle),
+            _buildClearCacheButton(context, true, isZh),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildClearCacheButton(BuildContext context, bool enabled) {
-    return InkWell(
-      onTap: enabled ? () => _clearIconCache(context) : null,
-      borderRadius: const BorderRadius.vertical(bottom: Radius.circular(20)),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-        child: Opacity(
-          opacity: enabled ? 1.0 : 0.5,
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      "Clear Icon Cache",
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      "Remove all cached operator icons",
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppTheme.onSurfaceSubtle(context),
-                      ),
-                    ),
-                  ],
+  Widget _buildSwitchRow(
+    BuildContext context, {
+    required IconData icon,
+    required Color tone,
+    required String title,
+    required String subtitle,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+    bool isDisabled = false,
+  }) {
+    final tokens = PilotThemeTokens.of(context);
+
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: isDisabled ? null : () => onChanged(!value),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+          child: Opacity(
+            opacity: isDisabled ? 0.5 : 1.0,
+            child: Row(
+              children: [
+                PilotIconBox(
+                  icon: icon,
+                  tone: tone,
+                  size: 36,
+                  iconSize: 18,
                 ),
-              ),
-              Icon(
-                Icons.delete_outline,
-                color: enabled
-                    ? Theme.of(context).colorScheme.error
-                    : AppTheme.onSurfaceSubtle(context),
-              ),
-            ],
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.35,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                PilotSwitch(
+                  value: isDisabled ? false : value,
+                  onChanged: isDisabled ? null : onChanged,
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Future<void> _clearIconCache(BuildContext context) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Clear Icon Cache'),
-        content: const Text(
-          'This will remove all cached operator icons. They will be re-downloaded when needed.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(
-              'Clear',
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+  Widget _buildClearCacheButton(BuildContext context, bool enabled, bool isZh) {
+    final tokens = PilotThemeTokens.of(context);
+
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: enabled ? () => _clearIconCache(context, isZh) : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+          child: Opacity(
+            opacity: enabled ? 1.0 : 0.5,
+            child: Row(
+              children: [
+                PilotIconBox(
+                  icon: Icons.cleaning_services_outlined,
+                  tone: tokens.danger,
+                  size: 36,
+                  iconSize: 18,
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isZh ? '清理运营商图标缓存' : 'Clear Icon Cache',
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        isZh
+                            ? '移除本地已缓存的运营商徽标，按需重新获取'
+                            : 'Remove all cached operator icons',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  Icons.delete_outline_rounded,
+                  size: 20,
+                  color: enabled ? tokens.danger : tokens.textTertiary,
+                ),
+              ],
             ),
           ),
-        ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _clearIconCache(BuildContext context, bool isZh) async {
+    final tokens = PilotThemeTokens.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => SimpleDialogContainer(
+        title: isZh ? '清理运营商图标缓存' : 'Clear Icon Cache',
+        secondaryActionLabel: isZh ? '取消' : 'Cancel',
+        onSecondaryAction: () => Navigator.pop(dialogCtx, false),
+        primaryActionLabel: isZh ? '确认清理' : 'Clear',
+        isPrimaryDestructive: true,
+        onPrimaryAction: () => Navigator.pop(dialogCtx, true),
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Text(
+            isZh
+                ? '将清除本地数据库中缓存的全部运营商图标，后续展示卡片时会自动按需重新缓存。'
+                : 'This will remove all cached operator icons. They will be re-downloaded when needed.',
+            style: TextStyle(
+              fontSize: 13.5,
+              height: 1.5,
+              color: tokens.textSecondary,
+            ),
+          ),
+        ),
       ),
     );
 
@@ -227,9 +305,11 @@ class _StatsSettingsPageState extends State<StatsSettingsPage> {
 
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Icon cache cleared successfully'),
-              duration: Duration(seconds: 2),
+            SnackBar(
+              content: Text(
+                isZh ? '运营商图标缓存已清理' : 'Icon cache cleared successfully',
+              ),
+              duration: const Duration(seconds: 2),
             ),
           );
         }
@@ -237,8 +317,10 @@ class _StatsSettingsPageState extends State<StatsSettingsPage> {
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Failed to clear cache: $e'),
-              backgroundColor: Theme.of(context).colorScheme.error,
+              content: Text(
+                isZh ? '清理缓存失败：$e' : 'Failed to clear cache: $e',
+              ),
+              backgroundColor: tokens.danger,
             ),
           );
         }
@@ -247,32 +329,31 @@ class _StatsSettingsPageState extends State<StatsSettingsPage> {
   }
 
   Widget _buildInfoBox(BuildContext context, String text) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: theme.colorScheme.primary.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: theme.colorScheme.primary.withValues(alpha: 0.1),
-        ),
+        color: tokens.cockpitSurface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(color: tokens.border),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            Icons.analytics_outlined,
-            color: theme.colorScheme.primary,
-            size: 20,
+          PilotIconBox(
+            icon: Icons.analytics_outlined,
+            tone: tokens.primary,
+            size: 34,
+            iconSize: 17,
           ),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
               text,
               style: TextStyle(
-                fontSize: 13,
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
-                height: 1.5,
+                fontSize: 12.5,
+                color: tokens.textSecondary,
+                height: 1.48,
               ),
             ),
           ),

@@ -1,9 +1,10 @@
 // ignore_for_file: unnecessary_underscores
 import 'package:flutter/material.dart';
+
+import '../../l10n/app_localizations.dart';
 import '../../models/asn1/rsp_definitions.g.dart';
 import '../../services/profile_metadata_service.dart';
-import '../../theme/app_theme.dart';
-import '../../l10n/app_localizations.dart';
+import '../../theme/pilot_theme_tokens.dart';
 import '../common/pilot_visuals.dart';
 import '../common/simple_dialog_container.dart';
 
@@ -40,12 +41,12 @@ class NotificationDetailsDialog extends StatelessWidget {
     String? address,
     ProfileMetadata? metadata,
   }) {
-    showGeneralDialog(
+    showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
       barrierLabel: AppLocalizations.of(context)!.dismiss,
-      barrierColor: Colors.black.withValues(alpha: 0.5),
-      transitionDuration: const Duration(milliseconds: 200),
+      barrierColor: Colors.black.withValues(alpha: 0.6),
+      transitionDuration: const Duration(milliseconds: 180),
       pageBuilder: (context, anim1, anim2) {
         return NotificationDetailsDialog(
           notification: notification,
@@ -63,18 +64,28 @@ class NotificationDetailsDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
+    final l10n = AppLocalizations.of(context)!;
+
     return SimpleDialogContainer(
-      title: AppLocalizations.of(context)!.notificationDetails,
+      title: l10n.notificationDetails,
+      primaryActionLabel: l10n.close,
+      onPrimaryAction: () => Navigator.pop(context),
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(18),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (metadata != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
+              Container(
+                margin: const EdgeInsets.only(bottom: 14),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: tokens.cockpitSurface,
+                  borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                  border: Border.all(color: tokens.border),
+                ),
                 child: Row(
                   children: [
                     IsoCountryBadge(
@@ -88,89 +99,50 @@ class NotificationDetailsDialog extends StatelessWidget {
                       child: Text(
                         profileName,
                         style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 16,
-                          color: theme.colorScheme.onSurface,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                          color: tokens.textPrimary,
                         ),
                       ),
                     ),
                   ],
                 ),
               ),
-            _detailRow(
-              context,
-              AppLocalizations.of(context)!.sequence,
-              "#$sequence",
-            ),
-            _detailRow(
-              context,
-              AppLocalizations.of(context)!.operation,
-              operation.toUpperCase(),
-            ),
-            if (iccid != null)
-              _detailRow(context, AppLocalizations.of(context)!.iccid, iccid!),
-            if (address != null)
-              _detailRow(
-                context,
-                AppLocalizations.of(context)!.server,
-                address!,
-              ),
-            _detailRow(
-              context,
-              AppLocalizations.of(context)!.profileNameLabel,
-              profileName,
-            ),
-            const SizedBox(height: 16),
-            const Divider(),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: () => Navigator.pop(context),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.surfaceSubtle(context),
-                      foregroundColor: AppTheme.onSurfaceSubtle(context),
-                      elevation: 0,
-                    ),
-                    child: Text(AppLocalizations.of(context)!.close),
-                  ),
-                ),
-              ],
-            ),
+            _detailRow(tokens, l10n.sequence, '#$sequence'),
+            _detailRow(tokens, l10n.operation, operation.toUpperCase()),
+            if (iccid != null) _detailRow(tokens, l10n.iccid, iccid!),
+            if (address != null) _detailRow(tokens, l10n.server, address!),
+            _detailRow(tokens, l10n.profileNameLabel, profileName),
           ],
         ),
       ),
     );
   }
 
-  Widget _detailRow(BuildContext context, String label, String value) {
-    final theme = Theme.of(context);
+  Widget _detailRow(PilotThemeTokens tokens, String label, String value) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 100,
+            width: 96,
             child: Text(
               label,
               style: TextStyle(
-                color: AppTheme.onSurfaceSubtle(context),
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
+                color: tokens.textSecondary,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ),
           Expanded(
-            child: Text(
+            child: SelectableText(
               value,
-              style: AppTheme.mono(
-                TextStyle(
-                  color: theme.colorScheme.onSurface,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
+              style: tokens.monoStyle(
+                color: tokens.textPrimary,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ),

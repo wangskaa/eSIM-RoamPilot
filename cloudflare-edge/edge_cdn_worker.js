@@ -512,10 +512,10 @@ function renderPortalHtml(origin, portal = {}) {
       ? `<a class="btn-mini-copy" style="text-decoration:none;min-height:38px;" href="${escapeHtml(portal.siblingHref)}" title="切换至另一并行项目直装门户"><span>切换至 ${escapeHtml(portal.siblingLabel)}</span></a>`
       : '';
   const faviconSvg = encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none"><rect x="3" y="5" width="26" height="22" rx="5" fill="#0F172A" stroke="#3B82F6" stroke-width="2"/><rect x="9" y="10" width="14" height="12" rx="2.5" stroke="#10B981" stroke-width="1.75"/><path d="M13 10v12M19 10v12M9 16h14" stroke="#10B981" stroke-width="1.5"/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none"><rect x="3" y="4" width="26" height="24" rx="7" fill="#131824" stroke="#6366F1" stroke-width="2"/><path d="M10 8h8l5 5v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z" stroke="#818CF8" stroke-width="1.75"/><path d="M20 14l-7 3.2 2.8 1.1 1.1 2.8L20 14z" fill="#F8FAFC"/></svg>',
   );
   return `<!doctype html>
-<html lang="zh-CN" data-theme="bento" data-mode="dark">
+<html lang="zh-CN" data-theme="titanium" data-mode="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -525,22 +525,43 @@ function renderPortalHtml(origin, portal = {}) {
     :root {
       --font-sans: "Inter", "Outfit", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
       --font-mono: "IBM Plex Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --radius-card: 20px;
-      --radius-sm: 12px;
+      --radius-card: 18px;
+      --radius-sm: 11px;
       --blur-amount: 0px;
-      --bg: #0B1120;
+      --bg: #07090E;
       --bg-pattern: none;
-      --surface: #141D30;
-      --surface-elevated: #1A2640;
-      --text-primary: #F8FAFC;
+      --surface: #131824;
+      --surface-elevated: #0D111A;
+      --text-primary: #F1F5F9;
       --text-secondary: #94A3B8;
-      --border: #25334D;
-      --border-active: #3B82F6;
-      --primary: #3B82F6;
+      --border: #232C3F;
+      --border-active: #6366F1;
+      --primary: #818CF8;
+      --primary-solid: #6366F1;
       --on-primary: #FFFFFF;
-      --secondary: #10B981;
-      --warning: #F59E0B;
-      --danger: #EF4444;
+      --secondary: #34D399;
+      --warning: #FBBF24;
+      --danger: #F87171;
+      --card-shadow: 0 10px 26px rgba(2, 6, 23, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    }
+    html[data-theme="titanium"][data-mode="light"] {
+      --bg: #F3F4F8; --surface: #FFFFFF; --surface-elevated: #E7EAF2;
+      --text-primary: #0F172A; --text-secondary: #475569;
+      --border: #DFE3EC; --border-active: #4F46E5; --primary: #4F46E5; --primary-solid: #4F46E5; --on-primary: #FFFFFF;
+      --secondary: #059669; --warning: #B45309; --danger: #DC2626;
+      --card-shadow: 0 2px 6px rgba(15, 23, 42, 0.04), 0 10px 24px rgba(15, 23, 42, 0.05);
+    }
+    html[data-theme="titanium"] .btn-cta:not(.secondary),
+    html[data-theme="titanium"] .theme-pill[aria-pressed="true"] {
+      background: var(--primary-solid, var(--primary));
+      color: #FFFFFF;
+    }
+    html[data-theme="bento"] {
+      --radius-card: 20px; --radius-sm: 12px;
+      --bg: #0B1120; --surface: #141D30; --surface-elevated: #1A2640;
+      --text-primary: #F8FAFC; --text-secondary: #94A3B8;
+      --border: #25334D; --border-active: #3B82F6; --primary: #3B82F6; --on-primary: #FFFFFF;
+      --secondary: #10B981; --warning: #F59E0B; --danger: #EF4444;
       --card-shadow: 0 10px 28px rgba(2, 6, 23, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.07);
     }
     html[data-theme="bento"][data-mode="light"] {
@@ -649,10 +670,13 @@ function renderPortalHtml(origin, portal = {}) {
     .theme-pills {
       display: inline-flex; background: var(--surface-elevated);
       border: 1px solid var(--border); border-radius: 999px; padding: 3px; gap: 2px;
+      max-width: 100%; overflow-x: auto; scrollbar-width: none;
     }
+    .theme-pills::-webkit-scrollbar { display: none; }
     .theme-pill {
       background: transparent; border: none; color: var(--text-secondary);
       padding: 6px 11px; min-height: 36px; border-radius: 999px; font-size: 0.76rem; font-weight: 600;
+      white-space: nowrap; flex-shrink: 0;
     }
     .theme-pill[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); }
     .icon-btn {
@@ -737,7 +761,7 @@ function renderPortalHtml(origin, portal = {}) {
     }
     .section-head h2 { font-size: 1rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
 
-    .hash-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+    .hash-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 10px; }
     .hash-item {
       background: var(--surface-elevated);
       border: 1px solid var(--border);
@@ -801,7 +825,8 @@ function renderPortalHtml(origin, portal = {}) {
 
     .toast {
       position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(90px);
-      background: var(--secondary); color: #FFFFFF; font-weight: 700; font-size: 0.85rem;
+      background: #0F172A; color: #F8FAFC; border: 1px solid var(--border-active);
+      font-weight: 700; font-size: 0.85rem; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
       padding: 10px 20px; border-radius: 999px; opacity: 0; transition: all 0.22s ease; pointer-events: none;
     }
     .toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
@@ -854,8 +879,9 @@ function renderPortalHtml(origin, portal = {}) {
       <div class="header-controls">
         ${siblingSwitchHtml}
         <div class="theme-pills" role="group" aria-label="视觉主题切换">
+          <button type="button" class="theme-pill" data-set-theme="titanium" aria-pressed="true">钛金</button>
+          <button type="button" class="theme-pill" data-set-theme="bento" aria-pressed="false">精工</button>
           <button type="button" class="theme-pill" data-set-theme="tactical" aria-pressed="false">战术</button>
-          <button type="button" class="theme-pill" data-set-theme="bento" aria-pressed="true">精工</button>
           <button type="button" class="theme-pill" data-set-theme="aurora" aria-pressed="false">极光</button>
           <button type="button" class="theme-pill" data-set-theme="nomad" aria-pressed="false">护照</button>
         </div>
@@ -980,11 +1006,11 @@ function renderPortalHtml(origin, portal = {}) {
     }
 
     const prefs = loadPrefs();
-    let curTheme = prefs.theme || 'bento';
+    let curTheme = prefs.theme || 'titanium';
     let curMode = prefs.mode || 'dark';
 
     function applyTheme(t, m) {
-      curTheme = ['tactical', 'bento', 'aurora', 'nomad'].includes(t) ? t : 'bento';
+      curTheme = ['titanium', 'tactical', 'bento', 'aurora', 'nomad'].includes(t) ? t : 'titanium';
       curMode = m === 'light' ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', curTheme);
       document.documentElement.setAttribute('data-mode', curMode);
@@ -1317,6 +1343,10 @@ function renderPortalHtml(origin, portal = {}) {
         const targetId = btn.getAttribute('data-copy-target');
         if (targetId) {
           val = (document.getElementById(targetId)?.textContent || '').trim();
+          if (targetId === 'apkSha256' && !/^[A-Fa-f0-9]{64}$/.test(val)) {
+            showToast('当前版本源暂未返回 SHA-256 指纹');
+            return;
+          }
         }
         if (!val) return;
         try {

@@ -1,17 +1,20 @@
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+
+import '../l10n/app_localizations.dart';
+import '../logic/profile_manager.dart';
+import '../models/asn1/rsp_definitions.g.dart';
 import '../services/database_service.dart';
 import '../services/notification_service.dart';
 import '../services/profile_metadata_service.dart';
-import '../models/asn1/rsp_definitions.g.dart';
+import '../theme/pilot_theme_tokens.dart';
 import '../utils/iccid_formatter.dart';
-import '../theme/app_theme.dart';
+import '../widgets/common/pilot_visuals.dart';
 import '../widgets/common/simple_dialog_container.dart';
 import '../widgets/styled_header_scaffold.dart';
-import 'package:flutter/services.dart';
-import '../l10n/app_localizations.dart';
-import '../logic/profile_manager.dart';
 
 class NotificationHistoryPage extends StatefulWidget {
   const NotificationHistoryPage({super.key});
@@ -22,14 +25,21 @@ class NotificationHistoryPage extends StatefulWidget {
 }
 
 class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
+  final TextEditingController _searchController = TextEditingController();
   List<NotificationRecord> _records = [];
-  String _searchQuery = "";
+  String _searchQuery = '';
   final Map<String, Future<ProfileMetadata?>> _profileMetadataCache = {};
 
   @override
   void initState() {
     super.initState();
     _loadData();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadData() async {
@@ -74,6 +84,7 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
 
   Future<void> _resend(NotificationRecord record) async {
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
     try {
       final bytes = base64Decode(record.content);
       final notif = PendingNotification.decode(bytes);
@@ -84,11 +95,7 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
       if (address == null || address.isEmpty) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                AppLocalizations.of(context)!.noAddressInNotification,
-              ),
-            ),
+            SnackBar(content: Text(l10n.noAddressInNotification)),
           );
         }
         return;
@@ -96,7 +103,7 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(AppLocalizations.of(context)!.resending)),
+          SnackBar(content: Text(l10n.resending)),
         );
       }
 
@@ -119,9 +126,12 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
         );
         _loadData();
         if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(l10n.sentSuccessfully)));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(l10n.sentSuccessfully),
+              backgroundColor: tokens.success,
+            ),
+          );
         }
       } else {
         final failedContent = result.body.isNotEmpty
@@ -140,7 +150,7 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(l10n.sendFailed),
-              backgroundColor: Colors.red,
+              backgroundColor: tokens.danger,
             ),
           );
         }
@@ -148,111 +158,100 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              AppLocalizations.of(context)!.errorWithDetails(e.toString()),
-            ),
-          ),
+          SnackBar(content: Text(l10n.errorWithDetails(e.toString()))),
         );
       }
     }
   }
 
   void _showDetails(NotificationRecord record) {
-    showGeneralDialog(
+    final l10n = AppLocalizations.of(context)!;
+    showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
-      barrierLabel: AppLocalizations.of(context)!.dismiss,
-      barrierColor: Colors.black.withValues(alpha: 0.5),
-      transitionDuration: const Duration(milliseconds: 200),
-      pageBuilder: (context, anim1, anim2) {
-        final theme = Theme.of(context);
+      barrierLabel: l10n.dismiss,
+      barrierColor: Colors.black.withValues(alpha: 0.6),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (dialogCtx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(dialogCtx);
         return SimpleDialogContainer(
-          title: AppLocalizations.of(context)!.notificationDetails,
+          title: l10n.notificationDetails,
+          primaryActionLabel: l10n.close,
+          onPrimaryAction: () => Navigator.pop(dialogCtx),
           child: SizedBox(
             width: double.infinity,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              padding: const EdgeInsets.all(18),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _detailRow(
-                    context,
-                    AppLocalizations.of(context)!.type,
-                    (record.notificationType ??
-                            AppLocalizations.of(context)!.unknown)
-                        .toUpperCase(),
+                    tokens,
+                    l10n.type,
+                    (record.notificationType ?? l10n.unknown).toUpperCase(),
                   ),
+                  _detailRow(tokens, l10n.eid, record.eid),
                   _detailRow(
-                    context,
-                    AppLocalizations.of(context)!.eid,
-                    record.eid,
-                  ),
-                  _detailRow(
-                    context,
-                    AppLocalizations.of(context)!.iccid,
+                    tokens,
+                    l10n.iccid,
                     IccidFormatter.forDisplay(record.iccid),
                   ),
+                  _detailRow(tokens, l10n.seq, '#${record.seqNumber}'),
                   _detailRow(
-                    context,
-                    AppLocalizations.of(context)!.seq,
-                    record.seqNumber.toString(),
-                  ),
-                  _detailRow(
-                    context,
-                    AppLocalizations.of(context)!.date,
-                    DateFormat("yyyy-MM-dd HH:mm:ss").format(
+                    tokens,
+                    l10n.date,
+                    DateFormat('yyyy-MM-dd HH:mm:ss').format(
                       DateTime.fromMillisecondsSinceEpoch(record.timestamp),
                     ),
                   ),
                   _detailRow(
-                    context,
-                    AppLocalizations.of(context)!.status,
-                    _statusStr(context, record.status),
+                    tokens,
+                    l10n.status,
+                    _statusStr(dialogCtx, record.status),
                   ),
                   if (record.responseCode != null)
                     _detailRow(
-                      context,
-                      AppLocalizations.of(context)!.responseCode,
+                      tokens,
+                      l10n.responseCode,
                       record.responseCode.toString(),
                     ),
                   if (record.responseContent != null &&
-                      record.responseContent!.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 12),
-                      child: Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: AppTheme.surfaceSubtle(context),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: theme.dividerColor),
+                      record.responseContent!.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: tokens.cockpitSurface,
+                        borderRadius: BorderRadius.circular(
+                          tokens.mediumRadius,
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              AppLocalizations.of(context)!.responseBody,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: AppTheme.onSurfaceSubtle(context),
-                              ),
+                        border: Border.all(color: tokens.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            l10n.responseBody,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.textSecondary,
                             ),
-                            const SizedBox(height: 8),
-                            SelectableText(
-                              record.responseContent!,
-                              style: AppTheme.mono(
-                                TextStyle(
-                                  fontSize: 12,
-                                  color: theme.colorScheme.onSurface,
-                                ),
-                              ),
+                          ),
+                          const SizedBox(height: 6),
+                          SelectableText(
+                            record.responseContent!,
+                            style: tokens.monoStyle(
+                              fontSize: 11.5,
+                              color: tokens.textPrimary,
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
+                  ],
                 ],
               ),
             ),
@@ -263,6 +262,8 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
   }
 
   void _exportAsCurl(NotificationRecord record) {
+    final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
     try {
       final bytes = base64Decode(record.content);
       final notif = PendingNotification.decode(bytes);
@@ -272,9 +273,7 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
 
       if (address == null || address.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(AppLocalizations.of(context)!.noAddressToExport),
-          ),
+          SnackBar(content: Text(l10n.noAddressToExport)),
         );
         return;
       }
@@ -292,17 +291,15 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
       Clipboard.setData(ClipboardData(text: curl));
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(AppLocalizations.of(context)!.copiedCurl),
+          content: Text(l10n.copiedCurl),
           behavior: SnackBarBehavior.floating,
         ),
       );
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            AppLocalizations.of(context)!.exportFailed(e.toString()),
-          ),
-          backgroundColor: Colors.red,
+          content: Text(l10n.exportFailed(e.toString())),
+          backgroundColor: tokens.danger,
         ),
       );
     }
@@ -315,56 +312,30 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
     return l10n.pending;
   }
 
-  Widget _buildStatusIndicator(
+  Widget _buildStatusPill(
     BuildContext context,
+    PilotThemeTokens tokens,
     int status,
-    Color statusColor,
   ) {
-    if (status == 1) {
-      return Tooltip(
-        message: AppLocalizations.of(context)!.sent,
-        child: Container(
-          width: 28,
-          height: 28,
-          decoration: BoxDecoration(
-            color: Colors.blue.withValues(alpha: 0.14),
-            shape: BoxShape.circle,
-            border: Border.all(color: Colors.blue.withValues(alpha: 0.28)),
-          ),
-          child: Icon(Icons.send_rounded, size: 15, color: Colors.blue[500]),
-        ),
-      );
-    }
-
-    return Text(
-      _statusStr(context, status),
-      style: TextStyle(
-        color: statusColor,
-        fontSize: 12,
-        fontWeight: FontWeight.w600,
-      ),
-    );
-  }
-
-  Widget _detailRow(BuildContext context, String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final (tone, icon) = switch (status) {
+      1 => (tokens.success, Icons.check_circle_rounded),
+      2 => (tokens.danger, Icons.error_outline_rounded),
+      _ => (tokens.warning, Icons.schedule_rounded),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: tokens.semanticPillDecoration(tone, radius: 6),
+      child: Row(
         mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.start,
         children: [
+          Icon(icon, size: 12, color: tone),
+          const SizedBox(width: 4),
           Text(
-            label,
+            _statusStr(context, status),
             style: TextStyle(
-              fontSize: 12,
-              color: AppTheme.onSurfaceSubtle(context),
-            ),
-          ),
-          SelectableText(
-            value,
-            style: AppTheme.mono(
-              TextStyle(fontSize: 14, color: AppTheme.onSurface(context)),
+              color: tone,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800,
             ),
           ),
         ],
@@ -372,173 +343,209 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
     );
   }
 
+  Widget _detailRow(PilotThemeTokens tokens, String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: tokens.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 2),
+          SelectableText(
+            value,
+            style: tokens.monoStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: tokens.textPrimary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  (Color, IconData) _resolveTypeStyle(PilotThemeTokens tokens, String? type) {
+    return switch (type) {
+      'install' => (tokens.primary, Icons.download_rounded),
+      'delete' => (tokens.danger, Icons.delete_outline_rounded),
+      'enable' => (tokens.success, Icons.check_circle_outline_rounded),
+      'disable' => (tokens.warning, Icons.pause_circle_outline_rounded),
+      'rpm enable' => (tokens.secondary, Icons.cloud_upload_outlined),
+      'rpm disable' => (tokens.warning, Icons.cloud_off_outlined),
+      'rpm delete' => (tokens.danger, Icons.cloud_done_outlined),
+      'load rpm' => (tokens.secondary, Icons.inventory_2_outlined),
+      _ => (tokens.textSecondary, Icons.notifications_none_rounded),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
+    final bottomPad = MediaQuery.paddingOf(context).bottom + 28;
 
     return StyledHeaderScaffold(
-      title: AppLocalizations.of(context)!.notificationHistory,
-      subtitle: _records.isNotEmpty
-          ? AppLocalizations.of(context)!.records(_records.length)
-          : null,
+      title: l10n.notificationHistory,
+      subtitle: _records.isNotEmpty ? l10n.records(_records.length) : null,
       body: Column(
         children: [
-          // Search box
           Padding(
-            padding: const EdgeInsets.all(20),
-            child: TextField(
-              onChanged: (v) => setState(
-                () => _searchQuery = v,
-              ), // Reverted to original onChanged logic
-              style: TextStyle(
-                color: theme.colorScheme.onSurface,
-                fontWeight: FontWeight.w600,
-              ),
-              decoration: InputDecoration(
-                hintText: AppLocalizations.of(context)!.searchByIccid,
-                prefixIcon: Icon(
-                  Icons.search_rounded,
-                  color: AppTheme.onSurfaceSubtle(context),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+            child: SizedBox(
+              height: 42,
+              child: TextField(
+                controller: _searchController,
+                onChanged: (v) => setState(() => _searchQuery = v),
+                style: TextStyle(
+                  fontSize: 13.5,
+                  color: tokens.textPrimary,
+                  fontWeight: FontWeight.w600,
                 ),
-                filled: true,
-                fillColor: AppTheme.surfaceSubtle(context),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  borderSide: BorderSide.none,
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  borderSide: BorderSide(color: theme.dividerColor, width: 1.5),
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 16,
+                decoration: InputDecoration(
+                  hintText: l10n.searchByIccid,
+                  hintStyle: TextStyle(
+                    fontSize: 13,
+                    color: tokens.textTertiary,
+                  ),
+                  prefixIcon: Icon(
+                    Icons.search_rounded,
+                    size: 18,
+                    color: tokens.textSecondary,
+                  ),
+                  suffixIcon: _searchQuery.isNotEmpty
+                      ? IconButton(
+                          icon: Icon(
+                            Icons.clear_rounded,
+                            size: 17,
+                            color: tokens.textSecondary,
+                          ),
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() => _searchQuery = '');
+                          },
+                        )
+                      : null,
+                  filled: true,
+                  fillColor: tokens.surface,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                    borderSide: BorderSide(color: tokens.border),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                    borderSide: BorderSide(
+                      color: tokens.borderActive,
+                      width: 1.4,
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
-
           Expanded(
-            child:
-                _filteredRecords
-                    .isEmpty // Changed _history.isEmpty to _filteredRecords.isEmpty
+            child: _filteredRecords.isEmpty
                 ? Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.history_rounded,
-                          size: 80,
-                          color: AppTheme.onSurfaceVerySubtle(context),
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Container(
+                        constraints: const BoxConstraints(maxWidth: 360),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 24,
+                          vertical: 28,
                         ),
-                        const SizedBox(height: 16),
-                        Text(
-                          AppLocalizations.of(context)!.noHistoryAvailable,
-                          style: TextStyle(
-                            color: AppTheme.onSurfaceSubtle(context),
-                            fontSize: 16,
+                        decoration: BoxDecoration(
+                          color: tokens.surface,
+                          borderRadius: BorderRadius.circular(
+                            tokens.cardRadius,
                           ),
+                          border: Border.all(color: tokens.border),
                         ),
-                      ],
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            PilotIconBox(
+                              icon: Icons.history_rounded,
+                              tone: tokens.textTertiary,
+                              size: 52,
+                              iconSize: 24,
+                            ),
+                            const SizedBox(height: 14),
+                            Text(
+                              l10n.noHistoryAvailable,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: tokens.textPrimary,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 15.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   )
                 : ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 100),
+                    padding: EdgeInsets.fromLTRB(16, 6, 16, bottomPad),
                     itemCount: _filteredRecords.length,
                     itemBuilder: (context, index) {
-                      final theme = Theme.of(context);
-                      final isDark = theme.brightness == Brightness.dark;
                       final r = _filteredRecords[index];
                       final payloadLength = base64Decode(r.content).length;
                       final cleanedIccid = IccidFormatter.forDisplay(r.iccid);
-
-                      // Get notification type color and icon
-                      Color typeColor = Colors.grey;
-                      IconData typeIcon = Icons.notifications;
-                      if (r.notificationType == 'install') {
-                        typeColor = Colors.blue;
-                        typeIcon = Icons.download;
-                      } else if (r.notificationType == 'delete') {
-                        typeColor = Colors.red;
-                        typeIcon = Icons.delete;
-                      } else if (r.notificationType == 'enable') {
-                        typeColor = Colors.green;
-                        typeIcon = Icons.check_circle;
-                      } else if (r.notificationType == 'disable') {
-                        typeColor = Colors.orange;
-                        typeIcon = Icons.cancel;
-                      } else if (r.notificationType == 'rpm enable') {
-                        typeColor = Colors.purple;
-                        typeIcon = Icons.cloud_upload_outlined;
-                      } else if (r.notificationType == 'rpm disable') {
-                        typeColor = Colors.deepOrange;
-                        typeIcon = Icons.cloud_off_outlined;
-                      } else if (r.notificationType == 'rpm delete') {
-                        typeColor = Colors.pink;
-                        typeIcon = Icons.cloud_done_outlined;
-                      } else if (r.notificationType == 'load rpm') {
-                        typeColor = Colors.teal;
-                        typeIcon = Icons.inventory_2_outlined;
-                      }
-
-                      final statusColor = r.status == 1
-                          ? Colors.green
-                          : r.status == 2
-                          ? Colors.red
-                          : Colors.orange;
+                      final (typeColor, typeIcon) = _resolveTypeStyle(
+                        tokens,
+                        r.notificationType,
+                      );
 
                       return FutureBuilder<ProfileMetadata?>(
                         future: _fetchProfileMetadata(r.iccid),
                         builder: (context, snapshot) {
                           final profileMeta = snapshot.data;
-                          final fallbackName = cleanedIccid;
                           final profileName =
-                              profileMeta?.displayName ?? fallbackName;
+                              profileMeta?.displayName ?? cleanedIccid;
 
                           return Container(
-                            margin: const EdgeInsets.only(bottom: 12),
+                            margin: const EdgeInsets.only(bottom: 10),
                             decoration: BoxDecoration(
-                              color: theme.colorScheme.surface,
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: AppTheme.surfaceSubtle(context),
+                              color: tokens.surface,
+                              borderRadius: BorderRadius.circular(
+                                tokens.cardRadius,
                               ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(
-                                    alpha: isDark ? 0.3 : 0.04,
-                                  ),
-                                  blurRadius: 20,
-                                  offset: const Offset(0, 8),
-                                ),
-                              ],
+                              border: Border.all(color: tokens.border),
                             ),
                             child: Material(
                               color: Colors.transparent,
                               child: InkWell(
                                 onTap: () => _showDetails(r),
-                                borderRadius: BorderRadius.circular(16),
+                                borderRadius: BorderRadius.circular(
+                                  tokens.cardRadius,
+                                ),
                                 child: Padding(
-                                  padding: const EdgeInsets.all(16),
+                                  padding: const EdgeInsets.all(14),
                                   child: Column(
                                     children: [
                                       Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
                                         children: [
-                                          Container(
-                                            padding: const EdgeInsets.all(10),
-                                            decoration: BoxDecoration(
-                                              color: AppTheme.surfaceSubtle(
-                                                context,
-                                              ),
-                                              shape: BoxShape.circle,
-                                            ),
-                                            child: Icon(
-                                              typeIcon,
-                                              color: typeColor,
-                                              size: 20,
-                                            ),
+                                          PilotIconBox(
+                                            icon: typeIcon,
+                                            tone: typeColor,
+                                            size: 38,
+                                            iconSize: 19,
                                           ),
-                                          const SizedBox(width: 16),
+                                          const SizedBox(width: 12),
                                           Expanded(
                                             child: Column(
                                               crossAxisAlignment:
@@ -547,188 +554,120 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
                                                 Text(
                                                   profileName,
                                                   style: TextStyle(
-                                                    fontWeight: FontWeight.w600,
-                                                    fontSize: 15,
-                                                    color: theme
-                                                        .colorScheme
-                                                        .onSurface,
-                                                    letterSpacing: -0.3,
+                                                    fontWeight: FontWeight.w700,
+                                                    fontSize: 14.5,
+                                                    color: tokens.textPrimary,
+                                                    letterSpacing: -0.2,
                                                   ),
                                                   maxLines: 1,
                                                   overflow:
                                                       TextOverflow.ellipsis,
                                                 ),
-                                                const SizedBox(height: 6),
-                                                Row(
-                                                  children: [
-                                                    Icon(
-                                                      Icons.credit_card_rounded,
-                                                      size: 12,
-                                                      color:
-                                                          AppTheme.onSurfaceVerySubtle(
-                                                            context,
-                                                          ),
-                                                    ),
-                                                    const SizedBox(width: 6),
-                                                    Expanded(
-                                                      child: Text(
-                                                        cleanedIccid,
-                                                        style: TextStyle(
-                                                          fontSize: 12,
-                                                          color:
-                                                              AppTheme.onSurfaceSubtle(
-                                                                context,
-                                                              ),
-                                                          letterSpacing: 0.2,
-                                                        ),
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                      ),
-                                                    ),
-                                                  ],
+                                                const SizedBox(height: 4),
+                                                Text(
+                                                  cleanedIccid,
+                                                  style: tokens.monoStyle(
+                                                    fontSize: 11.5,
+                                                    color: tokens.textSecondary,
+                                                  ),
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
                                                 ),
                                                 if (r.notificationServer !=
                                                         null &&
                                                     r
                                                         .notificationServer!
                                                         .isNotEmpty) ...[
-                                                  const SizedBox(height: 4),
-                                                  Row(
-                                                    children: [
-                                                      Icon(
-                                                        Icons.cloud_outlined,
-                                                        size: 12,
-                                                        color:
-                                                            AppTheme.onSurfaceVerySubtle(
-                                                              context,
-                                                            ),
-                                                      ),
-                                                      const SizedBox(width: 6),
-                                                      Expanded(
-                                                        child: Text(
-                                                          r.notificationServer!,
-                                                          style: TextStyle(
-                                                            color:
-                                                                AppTheme.onSurfaceSubtle(
-                                                                  context,
-                                                                ),
-                                                            fontSize: 11,
-                                                          ),
-                                                          overflow: TextOverflow
-                                                              .ellipsis,
-                                                        ),
-                                                      ),
-                                                    ],
+                                                  const SizedBox(height: 2),
+                                                  Text(
+                                                    r.notificationServer!,
+                                                    style: tokens.monoStyle(
+                                                      color:
+                                                          tokens.textTertiary,
+                                                      fontSize: 11,
+                                                    ),
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
                                                   ),
                                                 ],
                                               ],
                                             ),
                                           ),
-                                          const SizedBox(width: 10),
+                                          const SizedBox(width: 8),
                                           Column(
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.end,
                                             children: [
-                                              if (r.notificationType !=
-                                                  null) ...[
+                                              if (r.notificationType != null)
                                                 Container(
                                                   padding:
                                                       const EdgeInsets.symmetric(
-                                                        horizontal: 8,
-                                                        vertical: 4,
+                                                        horizontal: 7,
+                                                        vertical: 2.5,
                                                       ),
-                                                  decoration: BoxDecoration(
-                                                    color: typeColor.withValues(
-                                                      alpha: 0.12,
+                                                  decoration: tokens
+                                                      .semanticPillDecoration(
+                                                        typeColor,
+                                                        radius: 6,
+                                                      ),
+                                                  child: Text(
+                                                    r.notificationType!
+                                                        .toUpperCase(),
+                                                    style: tokens.tabularStyle(
+                                                      color: typeColor,
+                                                      fontSize: 10,
+                                                      fontWeight:
+                                                          FontWeight.w800,
                                                     ),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          8,
-                                                        ),
-                                                    border: Border.all(
-                                                      color: typeColor
-                                                          .withValues(
-                                                            alpha: 0.25,
-                                                          ),
-                                                    ),
-                                                  ),
-                                                  child: Row(
-                                                    mainAxisSize:
-                                                        MainAxisSize.min,
-                                                    children: [
-                                                      Icon(
-                                                        typeIcon,
-                                                        size: 12,
-                                                        color: typeColor,
-                                                      ),
-                                                      const SizedBox(width: 4),
-                                                      Text(
-                                                        r.notificationType!
-                                                            .toUpperCase(),
-                                                        style: TextStyle(
-                                                          color: typeColor,
-                                                          fontSize: 10,
-                                                          fontWeight:
-                                                              FontWeight.w600,
-                                                        ),
-                                                      ),
-                                                    ],
                                                   ),
                                                 ),
-                                                const SizedBox(height: 8),
-                                              ],
+                                              const SizedBox(height: 6),
                                               Row(
                                                 mainAxisSize: MainAxisSize.min,
                                                 children: [
-                                                  _buildStatusIndicator(
+                                                  _buildStatusPill(
                                                     context,
+                                                    tokens,
                                                     r.status,
-                                                    statusColor,
                                                   ),
-                                                  const SizedBox(width: 8),
+                                                  const SizedBox(width: 4),
                                                   PopupMenuButton<String>(
                                                     padding: EdgeInsets.zero,
-                                                    icon: Material(
-                                                      color:
-                                                          AppTheme.surfaceSubtle(
-                                                            context,
-                                                          ),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                            10,
-                                                          ),
-                                                      child: InkWell(
-                                                        borderRadius:
-                                                            BorderRadius.circular(
-                                                              10,
-                                                            ),
-                                                        child: Container(
-                                                          padding:
-                                                              const EdgeInsets.all(
-                                                                8,
-                                                              ),
-                                                          child: Icon(
-                                                            Icons
-                                                                .more_horiz_rounded,
-                                                            color:
-                                                                AppTheme.onSurfaceVerySubtle(
-                                                                  context,
-                                                                ),
-                                                            size: 18,
-                                                          ),
-                                                        ),
-                                                      ),
-                                                    ),
                                                     shape: RoundedRectangleBorder(
                                                       borderRadius:
                                                           BorderRadius.circular(
-                                                            14,
+                                                            tokens.mediumRadius,
                                                           ),
+                                                      side: BorderSide(
+                                                        color: tokens.border,
+                                                      ),
                                                     ),
                                                     elevation: 8,
-                                                    color: theme
-                                                        .colorScheme
-                                                        .surface,
+                                                    color: tokens.surface,
+                                                    icon: Container(
+                                                      width: 34,
+                                                      height: 34,
+                                                      decoration: BoxDecoration(
+                                                        color: tokens
+                                                            .surfaceElevated,
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              tokens
+                                                                  .smallRadius,
+                                                            ),
+                                                        border: Border.all(
+                                                          color: tokens
+                                                              .borderSubtle,
+                                                        ),
+                                                      ),
+                                                      child: Icon(
+                                                        Icons
+                                                            .more_horiz_rounded,
+                                                        color: tokens
+                                                            .textSecondary,
+                                                        size: 18,
+                                                      ),
+                                                    ),
                                                     onSelected: (value) {
                                                       if (value == 'resend') {
                                                         _resend(r);
@@ -744,189 +683,42 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
                                                       }
                                                     },
                                                     itemBuilder: (context) => [
-                                                      PopupMenuItem(
+                                                      _buildPopupItem(
+                                                        tokens,
                                                         value: 'resend',
-                                                        height: 48,
-                                                        child: Row(
-                                                          children: [
-                                                            Container(
-                                                              padding:
-                                                                  const EdgeInsets.all(
-                                                                    6,
-                                                                  ),
-                                                              decoration: BoxDecoration(
-                                                                color: Colors
-                                                                    .blue
-                                                                    .withValues(
-                                                                      alpha:
-                                                                          0.1,
-                                                                    ),
-                                                                borderRadius:
-                                                                    BorderRadius.circular(
-                                                                      8,
-                                                                    ),
-                                                              ),
-                                                              child: Icon(
-                                                                Icons
-                                                                    .send_rounded,
-                                                                size: 16,
-                                                                color: Colors
-                                                                    .blue[400],
-                                                              ),
-                                                            ),
-                                                            const SizedBox(
-                                                              width: 12,
-                                                            ),
-                                                            Text(
-                                                              AppLocalizations.of(
-                                                                context,
-                                                              )!.resendNotification,
-                                                              style:
-                                                                  const TextStyle(
-                                                                    fontSize:
-                                                                        14,
-                                                                  ),
-                                                            ),
-                                                          ],
-                                                        ),
+                                                        icon:
+                                                            Icons.send_rounded,
+                                                        tone: tokens.primary,
+                                                        label: l10n
+                                                            .resendNotification,
                                                       ),
-                                                      PopupMenuItem(
+                                                      _buildPopupItem(
+                                                        tokens,
                                                         value: 'export',
-                                                        height: 48,
-                                                        child: Row(
-                                                          children: [
-                                                            Container(
-                                                              padding:
-                                                                  const EdgeInsets.all(
-                                                                    6,
-                                                                  ),
-                                                              decoration: BoxDecoration(
-                                                                color: Colors
-                                                                    .orange
-                                                                    .withValues(
-                                                                      alpha:
-                                                                          0.1,
-                                                                    ),
-                                                                borderRadius:
-                                                                    BorderRadius.circular(
-                                                                      8,
-                                                                    ),
-                                                              ),
-                                                              child: Icon(
-                                                                Icons
-                                                                    .code_rounded,
-                                                                size: 16,
-                                                                color: Colors
-                                                                    .orange[400],
-                                                              ),
-                                                            ),
-                                                            const SizedBox(
-                                                              width: 12,
-                                                            ),
-                                                            Text(
-                                                              AppLocalizations.of(
-                                                                context,
-                                                              )!.exportAsCurl,
-                                                              style:
-                                                                  const TextStyle(
-                                                                    fontSize:
-                                                                        14,
-                                                                  ),
-                                                            ),
-                                                          ],
-                                                        ),
+                                                        icon:
+                                                            Icons.code_rounded,
+                                                        tone: tokens.secondary,
+                                                        label:
+                                                            l10n.exportAsCurl,
                                                       ),
-                                                      PopupMenuItem(
+                                                      _buildPopupItem(
+                                                        tokens,
                                                         value: 'details',
-                                                        height: 48,
-                                                        child: Row(
-                                                          children: [
-                                                            Container(
-                                                              padding:
-                                                                  const EdgeInsets.all(
-                                                                    6,
-                                                                  ),
-                                                              decoration: BoxDecoration(
-                                                                color: Colors
-                                                                    .teal
-                                                                    .withValues(
-                                                                      alpha:
-                                                                          0.1,
-                                                                    ),
-                                                                borderRadius:
-                                                                    BorderRadius.circular(
-                                                                      8,
-                                                                    ),
-                                                              ),
-                                                              child: Icon(
-                                                                Icons
-                                                                    .info_outline,
-                                                                size: 16,
-                                                                color: Colors
-                                                                    .teal[400],
-                                                              ),
-                                                            ),
-                                                            const SizedBox(
-                                                              width: 12,
-                                                            ),
-                                                            Text(
-                                                              AppLocalizations.of(
-                                                                context,
-                                                              )!.viewDetails,
-                                                              style:
-                                                                  const TextStyle(
-                                                                    fontSize:
-                                                                        14,
-                                                                  ),
-                                                            ),
-                                                          ],
-                                                        ),
+                                                        icon: Icons
+                                                            .info_outline_rounded,
+                                                        tone:
+                                                            tokens.textPrimary,
+                                                        label: l10n.viewDetails,
                                                       ),
-                                                      PopupMenuItem(
+                                                      _buildPopupItem(
+                                                        tokens,
                                                         value: 'delete',
-                                                        height: 48,
-                                                        child: Row(
-                                                          children: [
-                                                            Container(
-                                                              padding:
-                                                                  const EdgeInsets.all(
-                                                                    6,
-                                                                  ),
-                                                              decoration: BoxDecoration(
-                                                                color: Colors
-                                                                    .red
-                                                                    .withValues(
-                                                                      alpha:
-                                                                          0.1,
-                                                                    ),
-                                                                borderRadius:
-                                                                    BorderRadius.circular(
-                                                                      8,
-                                                                    ),
-                                                              ),
-                                                              child: Icon(
-                                                                Icons
-                                                                    .delete_outline_rounded,
-                                                                size: 16,
-                                                                color: Colors
-                                                                    .red[400],
-                                                              ),
-                                                            ),
-                                                            const SizedBox(
-                                                              width: 12,
-                                                            ),
-                                                            Text(
-                                                              AppLocalizations.of(
-                                                                context,
-                                                              )!.deleteNotificationHistoryEntry,
-                                                              style:
-                                                                  const TextStyle(
-                                                                    fontSize:
-                                                                        14,
-                                                                  ),
-                                                            ),
-                                                          ],
-                                                        ),
+                                                        icon: Icons
+                                                            .delete_outline_rounded,
+                                                        tone: tokens.danger,
+                                                        label: l10n
+                                                            .deleteNotificationHistoryEntry,
+                                                        destructive: true,
                                                       ),
                                                     ],
                                                   ),
@@ -937,61 +729,48 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
                                         ],
                                       ),
                                       const SizedBox(height: 10),
+                                      Divider(
+                                        height: 1,
+                                        color: tokens.borderSubtle,
+                                      ),
+                                      const SizedBox(height: 8),
                                       Row(
                                         children: [
                                           Text(
-                                            "${AppLocalizations.of(context)!.seq} ${r.seqNumber}",
-                                            style: TextStyle(
-                                              color: AppTheme.onSurfaceSubtle(
-                                                context,
-                                              ),
-                                              fontSize: 12,
+                                            '${l10n.seq} #${r.seqNumber}',
+                                            style: tokens.tabularStyle(
+                                              color: tokens.textSecondary,
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w700,
                                             ),
                                           ),
-                                          const SizedBox(width: 12),
+                                          const SizedBox(width: 10),
                                           Text(
-                                            "•",
+                                            '•',
                                             style: TextStyle(
-                                              color:
-                                                  AppTheme.onSurfaceVerySubtle(
-                                                    context,
-                                                  ),
+                                              color: tokens.textTertiary,
                                             ),
                                           ),
-                                          const SizedBox(width: 12),
+                                          const SizedBox(width: 10),
                                           Text(
-                                            "$payloadLength ${AppLocalizations.of(context)!.bytes}",
-                                            style: TextStyle(
-                                              color: AppTheme.onSurfaceSubtle(
-                                                context,
-                                              ),
-                                              fontSize: 12,
+                                            '$payloadLength ${l10n.bytes}',
+                                            style: tokens.tabularStyle(
+                                              color: tokens.textSecondary,
+                                              fontSize: 11.5,
                                             ),
                                           ),
-                                          const SizedBox(width: 12),
-                                          Text(
-                                            "•",
-                                            style: TextStyle(
-                                              color:
-                                                  AppTheme.onSurfaceVerySubtle(
-                                                    context,
-                                                  ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 12),
+                                          const Spacer(),
                                           Text(
                                             DateFormat(
-                                              "yyyy-MM-dd HH:mm:ss",
+                                              'yyyy-MM-dd HH:mm:ss',
                                             ).format(
                                               DateTime.fromMillisecondsSinceEpoch(
                                                 r.timestamp,
                                               ),
                                             ),
-                                            style: TextStyle(
-                                              color: AppTheme.onSurfaceSubtle(
-                                                context,
-                                              ),
-                                              fontSize: 12,
+                                            style: tokens.tabularStyle(
+                                              color: tokens.textTertiary,
+                                              fontSize: 11,
                                             ),
                                           ),
                                         ],
@@ -1006,6 +785,41 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
                       );
                     },
                   ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  PopupMenuItem<String> _buildPopupItem(
+    PilotThemeTokens tokens, {
+    required String value,
+    required IconData icon,
+    required Color tone,
+    required String label,
+    bool destructive = false,
+  }) {
+    return PopupMenuItem<String>(
+      value: value,
+      height: 46,
+      child: Row(
+        children: [
+          PilotIconBox(
+            icon: icon,
+            tone: tone,
+            size: 28,
+            iconSize: 15,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                color: destructive ? tokens.danger : tokens.textPrimary,
+              ),
+            ),
           ),
         ],
       ),

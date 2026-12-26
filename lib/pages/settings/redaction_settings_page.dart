@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../settings/app_settings.dart';
-import '../../theme/app_theme.dart';
+import '../../theme/pilot_theme_tokens.dart';
 import '../../utils/profile_redaction.dart';
+import '../../widgets/common/pilot_visuals.dart';
 import '../../widgets/styled_header_scaffold.dart';
 
 class RedactionSettingsPage extends StatelessWidget {
@@ -11,124 +13,149 @@ class RedactionSettingsPage extends StatelessWidget {
   static const String _sampleEid = '8904903200000000000000001234567890';
   static const String _sampleIccid = '89882810345678901234';
 
+  bool _isZh(BuildContext context) =>
+      Localizations.localeOf(context).languageCode.startsWith('zh');
+
   @override
   Widget build(BuildContext context) {
+    final isZh = _isZh(context);
+    final bottomPad = MediaQuery.paddingOf(context).bottom + 28;
+
     return ListenableBuilder(
       listenable: AppSettings(),
       builder: (context, _) {
+        final settings = AppSettings();
         return StyledHeaderScaffold(
-          title: 'Redaction',
-          subtitle: 'Control what the app reveals on screen',
+          title: isZh ? '隐私脱敏细项' : 'Redaction',
+          subtitle: isZh
+              ? '精细控制屏幕展示与截图分享时的敏感字段掩码'
+              : 'Control what the app reveals on screen',
           body: ListView(
-            padding: const EdgeInsets.all(20),
+            padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPad),
             children: [
               _buildSection(
                 context,
-                title: 'Identifiers',
+                title: isZh ? '芯片与卡片标识符' : 'Identifiers',
                 children: [
                   _buildSegmentPreviewTile(
                     context,
+                    icon: Icons.sim_card_outlined,
                     title: 'EID',
                     preview: ProfileRedaction.redactEidPreview(_sampleEid),
                     toggles: [
                       _SegmentToggle(
-                        label: 'First 8',
-                        value: AppSettings().redactEidFirst,
-                        onChanged: AppSettings().setRedactEidFirst,
+                        label: isZh ? '前 8 位' : 'First 8',
+                        value: settings.redactEidFirst,
+                        onChanged: settings.setRedactEidFirst,
                       ),
                       _SegmentToggle(
-                        label: 'Mid 16',
-                        value: AppSettings().redactEidMiddle,
-                        onChanged: AppSettings().setRedactEidMiddle,
+                        label: isZh ? '中 16 位' : 'Mid 16',
+                        value: settings.redactEidMiddle,
+                        onChanged: settings.setRedactEidMiddle,
                       ),
                       _SegmentToggle(
-                        label: 'Last 10',
-                        value: AppSettings().redactEidLast,
-                        onChanged: AppSettings().setRedactEidLast,
+                        label: isZh ? '后 10 位' : 'Last 10',
+                        value: settings.redactEidLast,
+                        onChanged: settings.setRedactEidLast,
                       ),
                     ],
                   ),
                   _buildSegmentPreviewTile(
                     context,
+                    icon: Icons.pin_outlined,
                     title: 'ICCID',
                     preview: ProfileRedaction.redactIccidPreview(_sampleIccid),
                     toggles: [
                       _SegmentToggle(
-                        label: 'First 8',
-                        value: AppSettings().redactIccidFirst,
-                        onChanged: AppSettings().setRedactIccidFirst,
+                        label: isZh ? '前 8 位' : 'First 8',
+                        value: settings.redactIccidFirst,
+                        onChanged: settings.setRedactIccidFirst,
                       ),
                       _SegmentToggle(
-                        label: 'Mid 6',
-                        value: AppSettings().redactIccidMiddle,
-                        onChanged: AppSettings().setRedactIccidMiddle,
+                        label: isZh ? '中 6 位' : 'Mid 6',
+                        value: settings.redactIccidMiddle,
+                        onChanged: settings.setRedactIccidMiddle,
                       ),
                       _SegmentToggle(
-                        label: 'Last 6',
-                        value: AppSettings().redactIccidLast,
-                        onChanged: AppSettings().setRedactIccidLast,
+                        label: isZh ? '后 6 位' : 'Last 6',
+                        value: settings.redactIccidLast,
+                        onChanged: settings.setRedactIccidLast,
                       ),
                     ],
                   ),
                 ],
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
               _buildSection(
                 context,
-                title: 'Profile Content',
+                title: isZh ? '卡片内容脱敏' : 'Profile Content',
                 children: [
                   _buildDropdownTile<FlagRedactionMode>(
                     context,
-                    title: 'Fake Profile',
-                    value: AppSettings().flagRedactionMode,
-                    items: const {
-                      FlagRedactionMode.none: 'No redaction',
-                      FlagRedactionMode.shuffledFlags: 'Use fake local profile',
+                    icon: Icons.theater_comedy_outlined,
+                    title: isZh ? '虚拟演示档案' : 'Fake Profile',
+                    value: settings.flagRedactionMode,
+                    items: {
+                      FlagRedactionMode.none: isZh ? '不脱敏' : 'No redaction',
+                      FlagRedactionMode.shuffledFlags: isZh
+                          ? '使用本地虚拟演示卡'
+                          : 'Use fake local profile',
                     },
-                    onChanged: AppSettings().setFlagRedactionMode,
+                    onChanged: settings.setFlagRedactionMode,
                   ),
                   _buildDropdownTile<NicknameRedactionMode>(
                     context,
-                    title: 'Nickname',
-                    value: AppSettings().nicknameRedactionMode,
-                    items: const {
-                      NicknameRedactionMode.none: 'No redaction',
-                      NicknameRedactionMode.redactPhoneNumbers:
-                          'Redact phone numbers',
-                      NicknameRedactionMode.hideNickname: "Don't show nickname",
+                    icon: Icons.badge_outlined,
+                    title: isZh ? '卡片昵称与号码' : 'Nickname',
+                    value: settings.nicknameRedactionMode,
+                    items: {
+                      NicknameRedactionMode.none: isZh ? '不脱敏' : 'No redaction',
+                      NicknameRedactionMode.redactPhoneNumbers: isZh
+                          ? '仅遮蔽手机号码'
+                          : 'Redact phone numbers',
+                      NicknameRedactionMode.hideNickname: isZh
+                          ? '完全隐藏昵称'
+                          : "Don't show nickname",
                     },
-                    onChanged: AppSettings().setNicknameRedactionMode,
+                    onChanged: settings.setNicknameRedactionMode,
                   ),
                   _buildDropdownTile<OperatorRedactionMode>(
                     context,
-                    title: 'Redact Carrier',
-                    value: AppSettings().operatorRedactionMode,
-                    items: const {
-                      OperatorRedactionMode.none: 'No redaction',
-                      OperatorRedactionMode.countryName: 'Display country only',
+                    icon: Icons.cell_tower_rounded,
+                    title: isZh ? '运营商名称' : 'Redact Carrier',
+                    value: settings.operatorRedactionMode,
+                    items: {
+                      OperatorRedactionMode.none: isZh ? '不脱敏' : 'No redaction',
+                      OperatorRedactionMode.countryName: isZh
+                          ? '仅显示国家/地区'
+                          : 'Display country only',
                     },
-                    onChanged: AppSettings().setOperatorRedactionMode,
+                    onChanged: settings.setOperatorRedactionMode,
                   ),
                   _buildDropdownTile<TagsRedactionMode>(
                     context,
-                    title: 'Tags',
-                    value: AppSettings().tagsRedactionMode,
-                    items: const {
-                      TagsRedactionMode.none: 'No redaction',
-                      TagsRedactionMode.hideTags: 'Hide tags',
+                    icon: Icons.label_outline_rounded,
+                    title: isZh ? '卡片标签' : 'Tags',
+                    value: settings.tagsRedactionMode,
+                    items: {
+                      TagsRedactionMode.none: isZh ? '不脱敏' : 'No redaction',
+                      TagsRedactionMode.hideTags: isZh ? '隐藏全部标签' : 'Hide tags',
                     },
-                    onChanged: AppSettings().setTagsRedactionMode,
+                    onChanged: settings.setTagsRedactionMode,
                   ),
                   _buildDropdownTile<IconRedactionMode>(
                     context,
-                    title: 'Icon',
-                    value: AppSettings().iconRedactionMode,
-                    items: const {
-                      IconRedactionMode.none: 'No redaction',
-                      IconRedactionMode.hideIcon: 'Hide icon',
-                      IconRedactionMode.randomIcon: 'Use random icon',
+                    icon: Icons.shield_outlined,
+                    title: isZh ? '运营商图标' : 'Icon',
+                    value: settings.iconRedactionMode,
+                    items: {
+                      IconRedactionMode.none: isZh ? '不脱敏' : 'No redaction',
+                      IconRedactionMode.hideIcon: isZh ? '隐藏图标' : 'Hide icon',
+                      IconRedactionMode.randomIcon: isZh
+                          ? '随机占位图标'
+                          : 'Use random icon',
                     },
-                    onChanged: AppSettings().setIconRedactionMode,
+                    onChanged: settings.setIconRedactionMode,
                   ),
                 ],
               ),
@@ -144,49 +171,36 @@ class RedactionSettingsPage extends StatelessWidget {
     required String title,
     required List<Widget> children,
   }) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.only(left: 8, bottom: 12),
+          padding: const EdgeInsets.only(left: 6, bottom: 8),
           child: Text(
             title.toUpperCase(),
             style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w900,
-              color: theme.colorScheme.primary,
-              letterSpacing: 2,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w800,
+              color: tokens.textSecondary,
+              letterSpacing: 1.0,
             ),
           ),
         ),
         Container(
           decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(
-                  alpha: theme.brightness == Brightness.dark ? 0.3 : 0.04,
-                ),
-                blurRadius: 20,
-                offset: const Offset(0, 8),
-              ),
-            ],
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(tokens.cardRadius),
+            border: Border.all(color: tokens.border),
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(tokens.cardRadius),
             child: Column(
               children: [
                 for (var i = 0; i < children.length; i++) ...[
                   RepaintBoundary(child: children[i]),
                   if (i < children.length - 1)
-                    Divider(
-                      height: 1,
-                      indent: 20,
-                      endIndent: 20,
-                      color: theme.dividerColor.withValues(alpha: 0.08),
-                    ),
+                    Divider(height: 1, indent: 16, color: tokens.borderSubtle),
                 ],
               ],
             ),
@@ -198,39 +212,66 @@ class RedactionSettingsPage extends StatelessWidget {
 
   Widget _buildSegmentPreviewTile(
     BuildContext context, {
+    required IconData icon,
     required String title,
     required String preview,
     required List<_SegmentToggle> toggles,
   }) {
-    final theme = Theme.of(context);
-    final compact = MediaQuery.of(context).size.width < 420;
+    final tokens = PilotThemeTokens.of(context);
+    final compact = MediaQuery.sizeOf(context).width < 420;
+    final isZh = _isZh(context);
+
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              color: theme.colorScheme.onSurface,
+          Row(
+            children: [
+              PilotIconBox(
+                icon: icon,
+                tone: tokens.primary,
+                size: 34,
+                iconSize: 17,
+              ),
+              const SizedBox(width: 10),
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                isZh ? '点选掩码段' : 'Tap segments to mask',
+                style: TextStyle(fontSize: 11.5, color: tokens.textTertiary),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: tokens.cockpitSurface,
+              borderRadius: BorderRadius.circular(tokens.smallRadius),
+              border: Border.all(color: tokens.borderSubtle),
+            ),
+            child: Text(
+              preview,
+              maxLines: compact ? 2 : 1,
+              overflow: TextOverflow.ellipsis,
+              style: tokens.monoStyle(
+                fontSize: compact ? 11.5 : 12.5,
+                fontWeight: FontWeight.w700,
+                color: tokens.primary,
+              ),
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            preview,
-            maxLines: compact ? 2 : 1,
-            overflow: TextOverflow.fade,
-            style: TextStyle(
-              fontSize: compact ? 11.5 : 12.5,
-              fontFamily: 'monospace',
-              color: AppTheme.onSurfaceSubtle(context),
-              height: 1.25,
-            ),
-          ),
-          const SizedBox(height: 12),
-          _buildGroupedToggles(context, toggles, compact),
+          const SizedBox(height: 10),
+          _buildGroupedToggles(context, tokens, toggles, compact),
         ],
       ),
     );
@@ -238,36 +279,29 @@ class RedactionSettingsPage extends StatelessWidget {
 
   Widget _buildGroupedToggles(
     BuildContext context,
+    PilotThemeTokens tokens,
     List<_SegmentToggle> toggles,
     bool compact,
   ) {
-    final theme = Theme.of(context);
     return Container(
+      padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(
-          alpha: 0.28,
-        ),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: theme.dividerColor.withValues(alpha: 0.7)),
+        color: tokens.cockpitSurface,
+        borderRadius: BorderRadius.circular(tokens.mediumRadius),
+        border: Border.all(color: tokens.border),
       ),
       child: Row(
         children: [
           for (var i = 0; i < toggles.length; i++) ...[
+            if (i > 0) const SizedBox(width: 4),
             Expanded(
               child: _buildGroupedToggleButton(
                 context,
+                tokens: tokens,
                 toggle: toggles[i],
                 compact: compact,
-                isFirst: i == 0,
-                isLast: i == toggles.length - 1,
               ),
             ),
-            if (i < toggles.length - 1)
-              Container(
-                width: 1,
-                height: compact ? 34 : 38,
-                color: theme.dividerColor.withValues(alpha: 0.5),
-              ),
           ],
         ],
       ),
@@ -276,41 +310,58 @@ class RedactionSettingsPage extends StatelessWidget {
 
   Widget _buildGroupedToggleButton(
     BuildContext context, {
+    required PilotThemeTokens tokens,
     required _SegmentToggle toggle,
     required bool compact,
-    required bool isFirst,
-    required bool isLast,
   }) {
-    final theme = Theme.of(context);
     final selected = toggle.value;
+    final fg = selected ? tokens.primary : tokens.textSecondary;
 
     return Material(
-      color: selected
-          ? theme.colorScheme.primary.withValues(alpha: 0.14)
-          : Colors.transparent,
-      borderRadius: BorderRadius.horizontal(
-        left: isFirst ? const Radius.circular(13) : Radius.zero,
-        right: isLast ? const Radius.circular(13) : Radius.zero,
-      ),
+      color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.horizontal(
-          left: isFirst ? const Radius.circular(13) : Radius.zero,
-          right: isLast ? const Radius.circular(13) : Radius.zero,
-        ),
-        onTap: () => toggle.onChanged(!toggle.value),
+        borderRadius: BorderRadius.circular(tokens.smallRadius),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          toggle.onChanged(!toggle.value);
+        },
         child: Container(
           alignment: Alignment.center,
-          constraints: BoxConstraints(minHeight: compact ? 34 : 38),
-          padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 12),
-          child: Text(
-            toggle.label,
-            style: TextStyle(
-              fontSize: compact ? 12 : 13,
-              fontWeight: FontWeight.w600,
+          constraints: const BoxConstraints(minHeight: 40),
+          padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 10),
+          decoration: BoxDecoration(
+            color: selected ? tokens.surfaceActive : Colors.transparent,
+            borderRadius: BorderRadius.circular(tokens.smallRadius),
+            border: Border.all(
               color: selected
-                  ? theme.colorScheme.primary
-                  : theme.colorScheme.onSurface,
+                  ? tokens.primary.withValues(alpha: tokens.isDark ? 0.48 : 0.3)
+                  : Colors.transparent,
             ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                selected
+                    ? Icons.visibility_off_rounded
+                    : Icons.visibility_outlined,
+                size: 14,
+                color: fg,
+              ),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  toggle.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: compact ? 11.5 : 12.5,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    color: fg,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -319,15 +370,25 @@ class RedactionSettingsPage extends StatelessWidget {
 
   Widget _buildDropdownTile<T>(
     BuildContext context, {
+    required IconData icon,
     required String title,
     required T value,
     required Map<T, String> items,
     required Future<void> Function(T value) onChanged,
   }) {
+    final tokens = PilotThemeTokens.of(context);
+
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
       child: Row(
         children: [
+          PilotIconBox(
+            icon: icon,
+            tone: tokens.secondary,
+            size: 36,
+            iconSize: 18,
+          ),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -335,23 +396,20 @@ class RedactionSettingsPage extends StatelessWidget {
                 Text(
                   title,
                   style: TextStyle(
-                    fontSize: 15,
+                    fontSize: 14.5,
                     fontWeight: FontWeight.w600,
-                    color: Theme.of(context).colorScheme.onSurface,
+                    color: tokens.textPrimary,
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 2),
                 Text(
                   items[value] ?? '',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppTheme.onSurfaceSubtle(context),
-                  ),
+                  style: TextStyle(fontSize: 12, color: tokens.textSecondary),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 10),
           _buildAdaptiveDropdown(
             context: context,
             value: value,
@@ -381,6 +439,7 @@ class RedactionSettingsPage extends StatelessWidget {
     required Function(T?) onChanged,
   }) {
     final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final currentItem = items.firstWhere(
       (item) => item.value == value,
       orElse: () => items.first,
@@ -396,18 +455,19 @@ class RedactionSettingsPage extends StatelessWidget {
         initialValue: currentItem.value,
         offset: const Offset(0, 44),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: theme.dividerColor),
+          borderRadius: BorderRadius.circular(tokens.mediumRadius),
+          side: BorderSide(color: tokens.border),
         ),
-        color: theme.colorScheme.surface,
+        color: tokens.surface,
         elevation: 8,
         onSelected: onChanged,
         child: Container(
+          constraints: const BoxConstraints(minHeight: 42),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: theme.dividerColor),
+            color: tokens.cockpitSurface,
+            borderRadius: BorderRadius.circular(tokens.smallRadius),
+            border: Border.all(color: tokens.border),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -415,9 +475,9 @@ class RedactionSettingsPage extends StatelessWidget {
               Flexible(
                 child: DefaultTextStyle.merge(
                   style: TextStyle(
-                    color: theme.colorScheme.onSurface,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
+                    color: tokens.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
                   ),
                   child: currentItem.child,
                 ),
@@ -426,7 +486,7 @@ class RedactionSettingsPage extends StatelessWidget {
               Icon(
                 Icons.keyboard_arrow_down_rounded,
                 size: 18,
-                color: AppTheme.onSurfaceVerySubtle(context),
+                color: tokens.textSecondary,
               ),
             ],
           ),
@@ -441,23 +501,17 @@ class RedactionSettingsPage extends StatelessWidget {
                   Expanded(
                     child: DefaultTextStyle.merge(
                       style: TextStyle(
-                        color: isSelected
-                            ? theme.colorScheme.onSurface
-                            : AppTheme.onSurfaceSubtle(context),
+                        color: isSelected ? tokens.primary : tokens.textPrimary,
                         fontWeight: isSelected
-                            ? FontWeight.w600
-                            : FontWeight.w400,
-                        fontSize: 14,
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        fontSize: 13.5,
                       ),
                       child: item.child,
                     ),
                   ),
                   if (isSelected)
-                    Icon(
-                      Icons.check_rounded,
-                      size: 16,
-                      color: theme.colorScheme.primary,
-                    ),
+                    Icon(Icons.check_rounded, size: 16, color: tokens.primary),
                 ],
               ),
             );

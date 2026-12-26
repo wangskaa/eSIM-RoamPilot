@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../../theme/app_theme.dart';
 import 'pilot_visuals.dart';
 
@@ -20,6 +21,8 @@ class AdaptiveContextMenuItem {
   });
 }
 
+/// Adaptive bottom-sheet (mobile) & cursor-anchored popup menu (desktop)
+/// enforcing physical anti-mistap separation for destructive actions.
 class AdaptiveContextMenu {
   static Future<T?> show<T>({
     required BuildContext context,
@@ -29,29 +32,58 @@ class AdaptiveContextMenu {
     String? title,
   }) async {
     final tokens = PilotThemeTokens.of(context);
-    final opaqueBg = tokens.isDark
-        ? Color.alphaBlend(tokens.surface, tokens.background)
-        : Color.alphaBlend(tokens.surface, Colors.white);
     final isSmallScreen = MediaQuery.of(context).size.width < 600;
+
+    final normalItems = items.where((i) => !i.isDestructive).toList();
+    final destructiveItems = items.where((i) => i.isDestructive).toList();
 
     if (isSmallScreen) {
       return showModalBottomSheet<T>(
         context: context,
-        backgroundColor: opaqueBg,
+        backgroundColor: tokens.surface,
         showDragHandle: true,
-        barrierColor: Colors.black.withValues(alpha: tokens.isDark ? 0.62 : 0.42),
+        barrierColor: Colors.black.withValues(alpha: 0.64),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(
-            top: Radius.circular(tokens.cardRadius + 4),
-          ),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
           side: BorderSide(color: tokens.border),
         ),
         isScrollControlled: true,
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.74,
+          maxHeight: MediaQuery.of(context).size.height * 0.76,
         ),
         builder: (sheetCtx) {
           final st = PilotThemeTokens.of(sheetCtx);
+          Widget buildTile(AdaptiveContextMenuItem item) {
+            final tone = !item.enabled
+                ? st.textDisabled
+                : (item.isDestructive ? st.danger : (item.color ?? st.primary));
+            return ListTile(
+              enabled: item.enabled,
+              minTileHeight: 48,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 20,
+                vertical: 1,
+              ),
+              leading: PilotIconBox(
+                icon: item.icon,
+                tone: tone,
+                size: 34,
+                iconSize: 17,
+              ),
+              title: Text(
+                item.label,
+                style: AppTheme.defaultFont(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: !item.enabled
+                      ? st.textDisabled
+                      : (item.isDestructive ? st.danger : st.textPrimary),
+                ),
+              ),
+              onTap: () => Navigator.pop(sheetCtx, item.value as T),
+            );
+          }
+
           return SafeArea(
             child: SingleChildScrollView(
               child: Column(
@@ -73,43 +105,16 @@ class AdaptiveContextMenu {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    Divider(height: 1, color: st.border),
+                    Divider(height: 1, color: st.borderSubtle),
                   ],
                   const SizedBox(height: 6),
-                  ...items.map((item) {
-                    final tone = !item.enabled
-                        ? st.textSecondary.withValues(alpha: 0.45)
-                        : (item.isDestructive
-                              ? st.danger
-                              : (item.color ?? st.primary));
-                    return ListTile(
-                      enabled: item.enabled,
-                      minTileHeight: 48,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 1,
-                      ),
-                      leading: PilotIconBox(
-                        icon: item.icon,
-                        tone: tone,
-                        size: 34,
-                        iconSize: 17,
-                      ),
-                      title: Text(
-                        item.label,
-                        style: AppTheme.defaultFont(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: !item.enabled
-                              ? st.textSecondary.withValues(alpha: 0.45)
-                              : (item.isDestructive
-                                    ? st.danger
-                                    : st.textPrimary),
-                        ),
-                      ),
-                      onTap: () => Navigator.pop(sheetCtx, item.value as T),
-                    );
-                  }),
+                  ...normalItems.map(buildTile),
+                  if (normalItems.isNotEmpty && destructiveItems.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Divider(height: 1, indent: 20, endIndent: 20, color: st.border),
+                    const SizedBox(height: 6),
+                  ],
+                  ...destructiveItems.map(buildTile),
                   const SizedBox(height: 12),
                 ],
               ),
@@ -117,79 +122,86 @@ class AdaptiveContextMenu {
           );
         },
       );
-    } else {
-      RelativeRect? popupPosition;
+    }
 
-      if (anchorKey != null) {
-        final renderBox =
-            anchorKey.currentContext?.findRenderObject() as RenderBox?;
-        if (renderBox != null) {
-          final offset = renderBox.localToGlobal(Offset.zero);
-          final size = renderBox.size;
-          popupPosition = RelativeRect.fromLTRB(
-            offset.dx,
-            offset.dy + size.height * 0.5,
-            offset.dx + size.width,
-            offset.dy + size.height,
-          );
-        }
-      } else if (position != null) {
+    // Desktop / Wide Screen: prioritize exact cursor position when right-clicking
+    // so menus do not jump away from the pointer on wide cards.
+    final overlaySize = MediaQuery.of(context).size;
+    RelativeRect? popupPosition;
+    if (position != null) {
+      popupPosition = RelativeRect.fromLTRB(
+        position.dx,
+        position.dy,
+        overlaySize.width - position.dx,
+        overlaySize.height - position.dy,
+      );
+    } else if (anchorKey != null) {
+      final renderBox =
+          anchorKey.currentContext?.findRenderObject() as RenderBox?;
+      if (renderBox != null) {
+        final offset = renderBox.localToGlobal(Offset.zero);
+        final size = renderBox.size;
         popupPosition = RelativeRect.fromLTRB(
-          position.dx,
-          position.dy,
-          position.dx,
-          position.dy,
+          offset.dx + size.width * 0.5,
+          offset.dy + size.height * 0.6,
+          overlaySize.width - (offset.dx + size.width),
+          overlaySize.height - (offset.dy + size.height),
         );
       }
+    }
 
-      if (popupPosition == null) return null;
+    if (popupPosition == null) return null;
 
-      return showMenu<T>(
-        context: context,
-        position: popupPosition,
-        color: opaqueBg,
-        elevation: 8,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(tokens.smallRadius + 4),
-          side: BorderSide(color: tokens.border),
-        ),
-        items: items
-            .map(
-              (item) => PopupMenuItem<T>(
-                value: item.value as T,
-                enabled: item.enabled,
-                height: 46,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      item.icon,
-                      size: 18,
-                      color: !item.enabled
-                          ? tokens.textSecondary.withValues(alpha: 0.4)
-                          : (item.isDestructive
-                                ? tokens.danger
-                                : (item.color ?? tokens.primary)),
-                    ),
-                    const SizedBox(width: 12),
-                    Text(
-                      item.label,
-                      style: AppTheme.defaultFont(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        color: !item.enabled
-                            ? tokens.textSecondary.withValues(alpha: 0.4)
-                            : (item.isDestructive
-                                  ? tokens.danger
-                                  : tokens.textPrimary),
-                      ),
-                    ),
-                  ],
-                ),
+    PopupMenuEntry<T> buildPopupItem(AdaptiveContextMenuItem item) {
+      return PopupMenuItem<T>(
+        value: item.value as T,
+        enabled: item.enabled,
+        height: 44,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              item.icon,
+              size: 17.5,
+              color: !item.enabled
+                  ? tokens.textDisabled
+                  : (item.isDestructive
+                        ? tokens.danger
+                        : (item.color ?? tokens.primary)),
+            ),
+            const SizedBox(width: 11),
+            Text(
+              item.label,
+              style: AppTheme.defaultFont(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                color: !item.enabled
+                    ? tokens.textDisabled
+                    : (item.isDestructive ? tokens.danger : tokens.textPrimary),
               ),
-            )
-            .toList(),
+            ),
+          ],
+        ),
       );
     }
+
+    final menuEntries = <PopupMenuEntry<T>>[
+      ...normalItems.map(buildPopupItem),
+      if (normalItems.isNotEmpty && destructiveItems.isNotEmpty)
+        const PopupMenuDivider(height: 10),
+      ...destructiveItems.map(buildPopupItem),
+    ];
+
+    return showMenu<T>(
+      context: context,
+      position: popupPosition,
+      color: tokens.surfaceElevated,
+      elevation: 10,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(tokens.mediumRadius),
+        side: BorderSide(color: tokens.border),
+      ),
+      items: menuEntries,
+    );
   }
 }

@@ -208,4 +208,90 @@ class GatewayAlarmPolicyTest {
         assertEquals(2, exactCalls)
         assertEquals(2, inexactCalls)
     }
+
+    @Test
+    fun gatewayRecoveryWakeLockPreservesBootAndRevertWhileSkippingHealthyWatchdogHeartbeats() {
+        // Explicit ACTION_RECOVER (BOOT_COMPLETED or 5-min temporary card auto-revert alarm)
+        // must ALWAYS acquire the 90s partial wake lock, even hours after service creation.
+        assertEquals(
+            RemoteGatewayForegroundService.COLD_REVIVAL_WAKE_LOCK_MS,
+            RemoteGatewayForegroundService.recoveryWakeLockTimeoutMs(
+                action = RemoteGatewayForegroundService.ACTION_RECOVER,
+                alreadyAcquiredSinceCreate = true,
+                elapsedSinceCreateMs = 5 * 60 * 60_000L,
+            ),
+        )
+        // Watchdog heartbeat that cold-revived a killed process (arriving right after
+        // MainApplication.onCreate's null-action start) acquires the 90s lock once.
+        assertEquals(
+            RemoteGatewayForegroundService.COLD_REVIVAL_WAKE_LOCK_MS,
+            RemoteGatewayForegroundService.recoveryWakeLockTimeoutMs(
+                action = RemoteGatewayForegroundService.ACTION_WATCHDOG_HEARTBEAT,
+                alreadyAcquiredSinceCreate = false,
+                elapsedSinceCreateMs = 25L,
+            ),
+        )
+        // Duplicate watchdog heartbeat within the cold window or routine 15-min heartbeat
+        // on an already-healthy service skips the 90s lock completely.
+        assertEquals(
+            0L,
+            RemoteGatewayForegroundService.recoveryWakeLockTimeoutMs(
+                action = RemoteGatewayForegroundService.ACTION_WATCHDOG_HEARTBEAT,
+                alreadyAcquiredSinceCreate = true,
+                elapsedSinceCreateMs = 500L,
+            ),
+        )
+        assertEquals(
+            0L,
+            RemoteGatewayForegroundService.recoveryWakeLockTimeoutMs(
+                action = RemoteGatewayForegroundService.ACTION_WATCHDOG_HEARTBEAT,
+                alreadyAcquiredSinceCreate = false,
+                elapsedSinceCreateMs = 15 * 60_000L,
+            ),
+        )
+        assertEquals(
+            0L,
+            RemoteGatewayForegroundService.recoveryWakeLockTimeoutMs(
+                action = null,
+                alreadyAcquiredSinceCreate = false,
+                elapsedSinceCreateMs = 5L,
+            ),
+        )
+    }
+
+    @Test
+    fun smsInboxFallbackPollerSlowsDownWhenContentObserverIsActive() {
+        assertEquals(
+            60L,
+            RemoteGatewayForegroundService.fallbackInboxPollIntervalSeconds(hasContentObserver = true),
+        )
+        assertEquals(
+            15L,
+            RemoteGatewayForegroundService.fallbackInboxPollIntervalSeconds(hasContentObserver = false),
+        )
+    }
+
+    @Test
+    fun mockLocationStandbyPolicySkipsRedundantShizukuForksAndSlowsDownScreenOff() {
+        assertEquals(1_000L, MockLocationPlugin.pushIntervalMillis(isScreenInteractive = true))
+        assertEquals(2_500L, MockLocationPlugin.pushIntervalMillis(isScreenInteractive = false))
+        assertFalse(
+            MockLocationPlugin.needsShizukuShellFallback(
+                activeMode = "shizuku",
+                inProcessProvidersSucceeded = setOf("gps", "network", "fused"),
+            ),
+        )
+        assertTrue(
+            MockLocationPlugin.needsShizukuShellFallback(
+                activeMode = "shizuku",
+                inProcessProvidersSucceeded = setOf("gps"),
+            ),
+        )
+        assertFalse(
+            MockLocationPlugin.needsShizukuShellFallback(
+                activeMode = "system",
+                inProcessProvidersSucceeded = emptySet(),
+            ),
+        )
+    }
 }

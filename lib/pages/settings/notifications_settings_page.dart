@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import '../../settings/app_settings.dart';
-import '../../theme/app_theme.dart';
-import '../../widgets/styled_header_scaffold.dart';
-import '../../l10n/app_localizations.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
+
+import '../../l10n/app_localizations.dart';
+import '../../settings/app_settings.dart';
+import '../../theme/pilot_theme_tokens.dart';
+import '../../widgets/common/pilot_visuals.dart';
+import '../../widgets/styled_header_scaffold.dart';
 
 class NotificationSettingsPage extends StatefulWidget {
   const NotificationSettingsPage({super.key});
@@ -19,43 +21,48 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    return StyledHeaderScaffold(
-      title: l10n.notificationProcessing,
-      subtitle: l10n.manageAutoNotification,
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final width = constraints.maxWidth;
-          return Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildSectionHeader(context, l10n.automaticProcessing),
-                const SizedBox(height: 16),
-                Expanded(
-                  child: _buildGrid(
-                    context,
-                    (width / 400).floor().clamp(1, 10),
-                  ),
+    final bottomPad = MediaQuery.paddingOf(context).bottom + 28;
+
+    return ListenableBuilder(
+      listenable: AppSettings(),
+      builder: (context, _) {
+        return StyledHeaderScaffold(
+          title: l10n.notificationProcessing,
+          subtitle: l10n.manageAutoNotification,
+          body: LayoutBuilder(
+            builder: (context, constraints) {
+              final columns = (constraints.maxWidth / 430).floor().clamp(1, 10);
+              return SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPad),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildSectionHeader(context, l10n.automaticProcessing),
+                    const SizedBox(height: 8),
+                    _buildGrid(context, columns),
+                    const SizedBox(height: 18),
+                    _buildInfoBox(context, l10n.notificationProcessingHelp),
+                  ],
                 ),
-                const SizedBox(height: 24),
-                _buildInfoBox(context, l10n.notificationProcessingHelp),
-              ],
-            ),
-          );
-        },
-      ),
+              );
+            },
+          ),
+        );
+      },
     );
   }
 
   Widget _buildGrid(BuildContext context, int columns) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
     final developerModeEnabled = settings.developerModeEnabled;
 
     final cards = [
       _buildTimingCard(
         context,
+        icon: Icons.schedule_send_rounded,
+        accent: tokens.primary,
         title: l10n.notificationProcessingTimings,
         description: l10n.notificationProcessingTimingsHelp,
         rows: [
@@ -99,53 +106,63 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
       ),
       _buildProcessCard(
         context,
+        icon: Icons.check_circle_outline_rounded,
+        accent: tokens.success,
         title: l10n.enabling,
         description: l10n.afterEnablingProfile,
         sendValue: settings.notifAutoSendEnable,
         removeValue: settings.notifAutoRemoveEnable,
         deleteWithoutSendingValue: settings.notifDeleteWithoutSendingEnable,
-        onSendChanged: (v) => settings.setNotifAutoSendEnable(v),
-        onRemoveChanged: (v) => settings.setNotifAutoRemoveEnable(v),
-        onDeleteWithoutSendingChanged: (v) =>
-            settings.setNotifDeleteWithoutSendingEnable(v),
+        onSendChanged: settings.setNotifAutoSendEnable,
+        onRemoveChanged: settings.setNotifAutoRemoveEnable,
+        onDeleteWithoutSendingChanged:
+            settings.setNotifDeleteWithoutSendingEnable,
       ),
       _buildProcessCard(
         context,
+        icon: Icons.pause_circle_outline_rounded,
+        accent: tokens.secondary,
         title: l10n.disabling,
         description: l10n.afterDisablingProfile,
         sendValue: settings.notifAutoSendDisable,
         removeValue: settings.notifAutoRemoveDisable,
         deleteWithoutSendingValue: settings.notifDeleteWithoutSendingDisable,
-        onSendChanged: (v) => settings.setNotifAutoSendDisable(v),
-        onRemoveChanged: (v) => settings.setNotifAutoRemoveDisable(v),
-        onDeleteWithoutSendingChanged: (v) =>
-            settings.setNotifDeleteWithoutSendingDisable(v),
+        onSendChanged: settings.setNotifAutoSendDisable,
+        onRemoveChanged: settings.setNotifAutoRemoveDisable,
+        onDeleteWithoutSendingChanged:
+            settings.setNotifDeleteWithoutSendingDisable,
       ),
       _buildProcessCard(
         context,
+        icon: Icons.download_done_rounded,
+        accent: tokens.primary,
         title: l10n.installation,
         description: l10n.afterProfileDownload,
         sendValue: settings.notifAutoSendInstall,
         removeValue: settings.notifAutoRemoveInstall,
         deleteWithoutSendingValue: null,
-        onSendChanged: (v) => settings.setNotifAutoSendInstall(v),
-        onRemoveChanged: (v) => settings.setNotifAutoRemoveInstall(v),
+        onSendChanged: settings.setNotifAutoSendInstall,
+        onRemoveChanged: settings.setNotifAutoRemoveInstall,
         onDeleteWithoutSendingChanged: null,
       ),
       _buildProcessCard(
         context,
+        icon: Icons.delete_sweep_outlined,
+        accent: tokens.warning,
         title: l10n.deletion,
         description: l10n.afterProfileDeletion,
         sendValue: settings.notifAutoSendDelete,
         removeValue: settings.notifAutoRemoveDelete,
         deleteWithoutSendingValue: null,
-        onSendChanged: (v) => settings.setNotifAutoSendDelete(v),
-        onRemoveChanged: (v) => settings.setNotifAutoRemoveDelete(v),
+        onSendChanged: settings.setNotifAutoSendDelete,
+        onRemoveChanged: settings.setNotifAutoRemoveDelete,
         onDeleteWithoutSendingChanged: null,
       ),
     ];
 
     return MasonryGridView.count(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
       crossAxisCount: columns,
       mainAxisSpacing: 16,
       crossAxisSpacing: 16,
@@ -155,15 +172,16 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
   }
 
   Widget _buildSectionHeader(BuildContext context, String title) {
+    final tokens = PilotThemeTokens.of(context);
     return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 8),
+      padding: const EdgeInsets.only(left: 6),
       child: Text(
-        title,
+        title.toUpperCase(),
         style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w900,
-          color: Theme.of(context).colorScheme.primary,
-          letterSpacing: 1.2,
+          fontSize: 11.5,
+          fontWeight: FontWeight.w800,
+          color: tokens.textSecondary,
+          letterSpacing: 1.0,
         ),
       ),
     );
@@ -171,69 +189,90 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
 
   Widget _buildTimingCard(
     BuildContext context, {
+    required IconData icon,
+    required Color accent,
     required String title,
     required String description,
     required List<_TimingToggleRow> rows,
   }) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
 
     return Container(
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.surfaceSubtle(context)),
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(color: tokens.border),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 16,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+              child: Row(
+                children: [
+                  PilotIconBox(
+                    icon: icon,
+                    tone: accent,
+                    size: 36,
+                    iconSize: 18,
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  description,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: AppTheme.onSurfaceSubtle(context),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          description,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          const Divider(),
-          for (int i = 0; i < rows.length; i++) ...[
-            if (i > 0) const Divider(indent: 20),
-            _buildSwitchRow(
-              context,
-              title: rows[i].title,
-              subtitle: rows[i].effectiveSubtitle(context),
-              value: rows[i].value,
-              isDisabled:
-                  rows[i].disableRequiresDeveloperMode &&
-                  !rows[i].developerModeEnabled,
-              onChanged: (value) {
-                setState(() {});
-                unawaited(rows[i].onChanged(value));
-              },
-            ),
+            Divider(height: 1, color: tokens.borderSubtle),
+            for (int i = 0; i < rows.length; i++) ...[
+              if (i > 0)
+                Divider(height: 1, indent: 16, color: tokens.borderSubtle),
+              _buildSwitchRow(
+                context,
+                title: rows[i].title,
+                subtitle: rows[i].effectiveSubtitle(context),
+                value: rows[i].value,
+                isDisabled:
+                    rows[i].disableRequiresDeveloperMode &&
+                    !rows[i].developerModeEnabled,
+                onChanged: (value) {
+                  setState(() {});
+                  unawaited(rows[i].onChanged(value));
+                },
+              ),
+            ],
           ],
-          const SizedBox(height: 8),
-        ],
+        ),
       ),
     );
   }
 
   Widget _buildProcessCard(
     BuildContext context, {
+    required IconData icon,
+    required Color accent,
     required String title,
     required String description,
     required bool sendValue,
@@ -243,96 +282,106 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
     required Function(bool) onRemoveChanged,
     required Function(bool)? onDeleteWithoutSendingChanged,
   }) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
+    final l10n = AppLocalizations.of(context)!;
     final isDangerMode = deleteWithoutSendingValue == true;
 
     return Container(
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.surfaceSubtle(context)),
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(
+          color: isDangerMode
+              ? tokens.danger.withValues(alpha: 0.45)
+              : tokens.border,
+        ),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 16,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        description,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: AppTheme.onSurfaceSubtle(context),
-                        ),
-                      ),
-                    ],
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+              child: Row(
+                children: [
+                  PilotIconBox(
+                    icon: icon,
+                    tone: isDangerMode ? tokens.danger : accent,
+                    size: 36,
+                    iconSize: 18,
                   ),
-                ),
-              ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          description,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          const Divider(),
-
-          if (!isDangerMode) ...[
-            _buildSwitchRow(
-              context,
-              title: AppLocalizations.of(context)!.autoSend,
-              subtitle: AppLocalizations.of(context)!.sendToServerAutomatically,
-              value: sendValue,
-              onChanged: (value) {
-                setState(() {});
-                onSendChanged(value);
-              },
-            ),
-            if (sendValue) ...[
-              const Divider(indent: 20),
+            Divider(height: 1, color: tokens.borderSubtle),
+            if (!isDangerMode) ...[
               _buildSwitchRow(
                 context,
-                title: AppLocalizations.of(context)!.autoRemove,
-                subtitle: AppLocalizations.of(
-                  context,
-                )!.removeFromCardAfterSending,
-                value: removeValue,
+                title: l10n.autoSend,
+                subtitle: l10n.sendToServerAutomatically,
+                value: sendValue,
                 onChanged: (value) {
                   setState(() {});
-                  onRemoveChanged(value);
+                  onSendChanged(value);
                 },
+              ),
+              if (sendValue) ...[
+                Divider(height: 1, indent: 16, color: tokens.borderSubtle),
+                _buildSwitchRow(
+                  context,
+                  title: l10n.autoRemove,
+                  subtitle: l10n.removeFromCardAfterSending,
+                  value: removeValue,
+                  onChanged: (value) {
+                    setState(() {});
+                    onRemoveChanged(value);
+                  },
+                ),
+              ],
+            ],
+            if (deleteWithoutSendingValue != null &&
+                onDeleteWithoutSendingChanged != null) ...[
+              if (!isDangerMode)
+                Divider(height: 1, indent: 16, color: tokens.borderSubtle),
+              _buildSwitchRow(
+                context,
+                title: l10n.removeWithoutSending,
+                subtitle: l10n.removeWithoutSendingCaution,
+                value: deleteWithoutSendingValue,
+                onChanged: (value) {
+                  setState(() {});
+                  onDeleteWithoutSendingChanged(value);
+                },
+                isDanger: true,
               ),
             ],
           ],
-
-          if (deleteWithoutSendingValue != null &&
-              onDeleteWithoutSendingChanged != null) ...[
-            if (!isDangerMode) const Divider(indent: 20),
-            _buildSwitchRow(
-              context,
-              title: AppLocalizations.of(context)!.removeWithoutSending,
-              subtitle: AppLocalizations.of(
-                context,
-              )!.removeWithoutSendingCaution,
-              value: deleteWithoutSendingValue,
-              onChanged: (value) {
-                setState(() {});
-                onDeleteWithoutSendingChanged(value);
-              },
-              isDanger: true,
-            ),
-          ],
-          const SizedBox(height: 8),
-        ],
+        ),
       ),
     );
   }
@@ -346,71 +395,83 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
     bool isDisabled = false,
     bool isDanger = false,
   }) {
-    final theme = Theme.of(context);
-    final dangerColor = theme.colorScheme.error;
+    final tokens = PilotThemeTokens.of(context);
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      child: Opacity(
-        opacity: isDisabled ? 0.5 : 1.0,
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: isDanger ? dangerColor : null,
-                    ),
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: isDisabled ? null : () => onChanged(!value),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+          child: Opacity(
+            opacity: isDisabled ? 0.52 : 1.0,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: isDanger ? tokens.danger : tokens.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.35,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                    ],
                   ),
-                  Text(
-                    subtitle,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppTheme.onSurfaceSubtle(context),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+                const SizedBox(width: 10),
+                PilotSwitch(
+                  value: value,
+                  isLocked: isDisabled,
+                  activeColor: isDanger ? tokens.danger : null,
+                  onChanged: isDisabled ? null : onChanged,
+                ),
+              ],
             ),
-            Switch(
-              value: value,
-              onChanged: isDisabled ? null : onChanged,
-              activeTrackColor: isDanger ? dangerColor : null,
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
 
   Widget _buildInfoBox(BuildContext context, String text) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: theme.colorScheme.primary.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: theme.colorScheme.primary.withValues(alpha: 0.1),
-        ),
+        color: tokens.cockpitSurface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(color: tokens.border),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.info_outline, color: theme.colorScheme.primary, size: 20),
+          PilotIconBox(
+            icon: Icons.info_outline_rounded,
+            tone: tokens.primary,
+            size: 34,
+            iconSize: 17,
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
               text,
               style: TextStyle(
-                fontSize: 13,
-                color: theme.colorScheme.primary.withValues(alpha: 0.8),
-                height: 1.4,
+                fontSize: 12.5,
+                color: tokens.textSecondary,
+                height: 1.45,
               ),
             ),
           ),

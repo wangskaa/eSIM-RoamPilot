@@ -6,8 +6,8 @@ import 'pilot_theme_tokens.dart';
 
 export 'pilot_theme_tokens.dart';
 
-const Color kPrimaryColor = Color(0xFF2563EB);
-const Color kPrimaryColor2 = Color(0xFF3B82F6);
+const Color kPrimaryColor = Color(0xFF4F46E5);
+const Color kPrimaryColor2 = Color(0xFF6366F1);
 const Color kErrorColor = Color(0xFFEF4444);
 const Color kSuccessColor = Color(0xFF10B981);
 
@@ -52,21 +52,30 @@ class AppTheme {
       seedColor: tokens.primary,
       brightness: isDark ? Brightness.dark : Brightness.light,
     );
+    final tonalBg = Color.alphaBlend(
+      tokens.primary.withValues(alpha: isDark ? 0.15 : 0.09),
+      tokens.surfaceElevated,
+    );
     final colorScheme = baseScheme.copyWith(
-      primary: tokens.primary,
-      onPrimary: tokens.onPrimary,
+      primary: tokens.primarySolid,
+      onPrimary: Colors.white,
+      primaryContainer: tokens.surfaceActive,
+      onPrimaryContainer: tokens.primary,
       secondary: tokens.secondary,
-      tertiary: tokens.secondary,
+      secondaryContainer: tonalBg,
+      onSecondaryContainer: tokens.primary,
+      tertiary: tokens.info,
       error: tokens.danger,
+      onError: Colors.white,
       surface: tokens.surface,
       onSurface: tokens.textPrimary,
       onSurfaceVariant: tokens.textSecondary,
-      surfaceContainerLow: tokens.surface,
+      surfaceContainerLow: tokens.surfaceSubtle,
       surfaceContainer: tokens.surfaceElevated,
       surfaceContainerHigh: tokens.surfaceElevated,
-      surfaceContainerHighest: tokens.surfaceElevated,
+      surfaceContainerHighest: tokens.cockpitSurface,
       outline: tokens.border,
-      outlineVariant: tokens.border.withValues(alpha: 0.65),
+      outlineVariant: tokens.borderSubtle,
     );
 
     final baseText = isDark
@@ -269,66 +278,84 @@ class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: tokens.surfaceElevated,
-        hintStyle: TextStyle(color: tokens.textSecondary.withValues(alpha: 0.8)),
-        labelStyle: TextStyle(color: tokens.textSecondary),
+        fillColor: tokens.cockpitSurface,
+        hintStyle: TextStyle(color: tokens.textTertiary, fontSize: 13),
+        labelStyle: TextStyle(
+          color: tokens.textSecondary,
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+        ),
+        floatingLabelStyle: TextStyle(
+          color: tokens.primary,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w700,
+        ),
+        errorStyle: TextStyle(
+          color: tokens.danger,
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+        ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(tokens.smallRadius),
+          borderRadius: BorderRadius.circular(tokens.smallRadius + 1),
           borderSide: BorderSide(color: tokens.border),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(tokens.smallRadius),
+          borderRadius: BorderRadius.circular(tokens.smallRadius + 1),
           borderSide: BorderSide(color: tokens.border, width: 1),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(tokens.smallRadius),
-          borderSide: BorderSide(color: tokens.primary, width: 1.8),
+          borderRadius: BorderRadius.circular(tokens.smallRadius + 1),
+          borderSide: BorderSide(color: tokens.borderActive, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(tokens.smallRadius),
+          borderRadius: BorderRadius.circular(tokens.smallRadius + 1),
           borderSide: BorderSide(color: tokens.danger, width: 1.4),
         ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(tokens.smallRadius + 1),
+          borderSide: BorderSide(color: tokens.danger, width: 1.6),
+        ),
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 14,
+          horizontal: 14,
+          vertical: 11,
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: tokens.primary,
-          foregroundColor: tokens.onPrimary,
-          minimumSize: const Size(48, 48),
-          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 20),
+          backgroundColor: tokens.primarySolid,
+          foregroundColor: Colors.white,
+          minimumSize: const Size(48, 46),
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
           elevation: 0,
           shadowColor: Colors.transparent,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(tokens.smallRadius),
+            borderRadius: BorderRadius.circular(tokens.smallRadius + 1),
           ),
           textStyle: AppTheme.defaultFont(
-            fontWeight: FontWeight.w600,
-            fontSize: 14,
-            letterSpacing: 0.2,
+            fontWeight: FontWeight.w700,
+            fontSize: 13.5,
+            letterSpacing: 0.1,
           ),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          minimumSize: const Size(48, 48),
-          padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 18),
+          minimumSize: const Size(48, 46),
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(tokens.smallRadius),
+            borderRadius: BorderRadius.circular(tokens.smallRadius + 1),
           ),
           textStyle: AppTheme.defaultFont(
-            fontWeight: FontWeight.w600,
-            fontSize: 14,
-            letterSpacing: 0.2,
+            fontWeight: FontWeight.w700,
+            fontSize: 13.5,
+            letterSpacing: 0.1,
           ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(48, 48),
-          padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 18),
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 16),
           foregroundColor: tokens.textPrimary,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(tokens.smallRadius),
@@ -336,22 +363,22 @@ class AppTheme {
           side: BorderSide(color: tokens.border, width: 1.2),
           textStyle: AppTheme.defaultFont(
             fontWeight: FontWeight.w600,
-            fontSize: 14,
-            letterSpacing: 0.2,
+            fontSize: 13.5,
+            letterSpacing: 0.1,
           ),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           minimumSize: const Size(48, 44),
-          padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 16),
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 14),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(tokens.smallRadius),
           ),
           textStyle: AppTheme.defaultFont(
             fontWeight: FontWeight.w600,
-            fontSize: 14,
-            letterSpacing: 0.2,
+            fontSize: 13.5,
+            letterSpacing: 0.1,
           ),
         ),
       ),
@@ -449,18 +476,19 @@ class AppTheme {
         ),
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: isDark ? opaqueElevated : const Color(0xFF0F172A),
+        backgroundColor: isDark ? opaqueElevated : const Color(0xFF131824),
         contentTextStyle: AppTheme.defaultFont(
           fontSize: 13,
           fontWeight: FontWeight.w600,
           color: const Color(0xFFF8FAFC),
         ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(tokens.smallRadius),
+          borderRadius: BorderRadius.circular(tokens.mediumRadius),
           side: BorderSide(
-            color: isDark ? tokens.border : const Color(0xFF334155),
+            color: isDark ? tokens.border : const Color(0xFF28334A),
           ),
         ),
+        insetPadding: const EdgeInsets.fromLTRB(16, 12, 16, 86),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -494,7 +522,7 @@ class AppTheme {
       PilotThemeTokens.of(context).textSecondary;
 
   static Color onSurfaceVerySubtle(BuildContext context) =>
-      PilotThemeTokens.of(context).textSecondary.withValues(alpha: 0.72);
+      PilotThemeTokens.of(context).textTertiary;
 
   static Color surfaceVerySubtle(BuildContext context) {
     final t = PilotThemeTokens.of(context);
@@ -748,9 +776,9 @@ class AppTheme {
       ),
       labelSmall: defaultFont(
         textStyle: themed.labelSmall,
-        fontSize: 10.5,
+        fontSize: 11,
         fontWeight: FontWeight.w600,
-        letterSpacing: 0.12,
+        letterSpacing: 0.1,
         color: tokens.textSecondary,
       ),
     );

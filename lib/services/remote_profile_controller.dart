@@ -140,6 +140,12 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
     if (update != null) _lastSubscriptions = update.subscriptions;
   }
 
+  Future<NetworkStatusUpdate?> snapshotNetworkStatus() async {
+    final update = await _networkStatus.snapshot();
+    if (update != null) _lastSubscriptions = update.subscriptions;
+    return update;
+  }
+
   @override
   Future<bool> accelerateNetworkSearch() =>
       _networkStatus.accelerateNetworkSearch();

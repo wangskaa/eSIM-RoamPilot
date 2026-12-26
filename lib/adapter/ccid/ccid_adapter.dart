@@ -52,7 +52,7 @@ class CcidAdapter extends BaseAdapter {
       ? [
           AdapterAction(
             icon: Icons.settings_input_component_outlined,
-            label: '9eSIM USB settings',
+            label: '9eSIM USB 写卡器设置',
             onPressed: (context) => NineEsimUsbManagement.show(context, this),
             key: 'nine_esim_usb_settings',
           ),

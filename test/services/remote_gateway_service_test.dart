@@ -557,7 +557,7 @@ void main() {
       expect(listText, contains('<blockquote>'));
       expect(listText, contains('<blockquote expandable>'));
       expect(listText, contains('AT&amp;T &lt;US&gt; &amp; Co'));
-      expect(listText, contains('▰'));
+      expect(listText, contains('█'));
 
       final listButtons = ((listPayload['reply_markup'] as Map)['inline_keyboard'] as List)
           .expand((r) => r as List)
@@ -673,31 +673,36 @@ void main() {
         return res;
       }
 
-      // 1. Verify SimPilot Rich Bento mode dial + 3-layer high-contrast selection (`style: 'primary'` + `✅` + `【...】`) on /list
+      // 1. Verify Titanium Cockpit V5 3-layer high-contrast selection (`✅ [...]` / `✅ 【...】` + `primary`/`success`/`danger`) + Swiss fixed-column flags on /list
       final listTemp = await sendCmd('/list');
       expect('${listTemp['text']}', contains('💠 <b>SimPilot · 卡片矩阵</b>'));
-      expect('${listTemp['text']}', contains('<b>点卡模式：</b>✅ <b>【5分临时接码】</b>'));
+      expect('${listTemp['text']}', contains('⚡ <b>点卡模式：</b><code>✅</code> <b>【5分临时接码】</b>'));
       final tempRows = (listTemp['reply_markup'] as Map)['inline_keyboard'] as List;
       final tempDial = tempRows.first as List;
-      expect('${(tempDial[0] as Map)['text']}', equals('✅ 【5分临时接码】'));
+      expect('${(tempDial[0] as Map)['text']}', equals('✅ 【⚡ 5分临时接码】'));
       expect((tempDial[0] as Map)['style'], equals('primary'));
-      expect('${(tempDial[1] as Map)['text']}', equals('○ 持久切卡'));
+      expect('${(tempDial[1] as Map)['text']}', equals('📌 持久切卡'));
       expect((tempDial[1] as Map).containsKey('style'), isFalse);
 
-      // Active card #1 has 3-layer highlight (`🟢 【#1 ...】` + `style: 'primary'`); standby card #2 has neutral style + flag
-      final tempGrid0 = (tempRows[1] as List).cast<Map>();
-      expect('${tempGrid0[0]['text']}', startsWith('🟢 【#1 '));
-      expect(tempGrid0[0]['style'], equals('primary'));
-      expect(tempGrid0[1].containsKey('style'), isFalse);
+      // Active card #1 gets dedicated full-width Emerald Green Hero Row (`🟢 【#1 ... · 驻网中 ▸ 管理】` + `style: 'success'`); standby card #2 is in 3-col flag matrix below
+      final tempHeroRow = (tempRows[1] as List).cast<Map>();
+      expect(tempHeroRow.length, equals(1));
+      expect('${tempHeroRow[0]['text']}', startsWith('🟢 【#1 '));
+      expect('${tempHeroRow[0]['text']}', contains('驻网中 ▸ 管理】'));
+      expect(tempHeroRow[0]['style'], equals('success'));
+      final tempStandbyRow = (tempRows[2] as List).cast<Map>();
+      expect(tempStandbyRow[0].containsKey('style'), isFalse);
+      expect('${tempStandbyRow[0]['text']}', contains('#2 '));
 
-      // Bottom 4-domain nav bar highlights active domain (`✅ [卡片矩阵]` with `style: 'primary'`), unselected tabs clean
+      // Bottom 4-domain nav bar highlights active domain (`✅ [卡片矩阵]` with `style: 'primary'`)
       final bottomNav = (tempRows.last as List).cast<Map>();
       expect(bottomNav.length, equals(4));
       expect('${bottomNav[0]['text']}', equals('✅ [卡片矩阵]'));
       expect(bottomNav[0]['style'], equals('primary'));
-      expect('${bottomNav[1]['text']}', equals('3D 联动'));
-      expect('${bottomNav[2]['text']}', equals('通信接码'));
-      expect('${bottomNav[3]['text']}', equals('金库保号'));
+      expect('${bottomNav[1]['text']}', equals('🛰️ 3D联动'));
+      expect((bottomNav[1]).containsKey('style'), isFalse);
+      expect('${bottomNav[2]['text']}', equals('💬 通信接码'));
+      expect('${bottomNav[3]['text']}', equals('🛡️ 金库保号'));
 
       // Verify HTTP 400 fallback helper strips `style` cleanly while keeping buttons intact
       final strippedPayload = RemoteGatewayService.stripTelegramButtonStyles(listTemp);
@@ -708,25 +713,25 @@ void main() {
       expect(strippedBtns.any((b) => b.containsKey('style')), isFalse);
       expect(strippedBtns.any((b) => b['callback_data'] == 'list_mode:temp'), isTrue);
 
-      // Flip to persistent mode and verify solid blue `style: 'primary'` + `✅ 【持久切卡】` moves to persistent button + card grid flips
+      // Flip to persistent mode and verify solid blue `style: 'primary'` + `✅ 【📌 持久切卡】` moves to persistent button + standby grid flips
       final listPerm = await tapBtn('list_mode:perm');
-      expect('${listPerm['text']}', contains('<b>点卡模式：</b>✅ <b>【持久切卡】</b>'));
+      expect('${listPerm['text']}', contains('📌 <b>点卡模式：</b><code>✅</code> <b>【持久切卡】</b>'));
       final permRows = (listPerm['reply_markup'] as Map)['inline_keyboard'] as List;
       final permDial = permRows.first as List;
-      expect('${(permDial[0] as Map)['text']}', equals('○ 5分临时接码'));
+      expect('${(permDial[0] as Map)['text']}', equals('⚡ 5分临时接码'));
       expect((permDial[0] as Map).containsKey('style'), isFalse);
-      expect('${(permDial[1] as Map)['text']}', equals('✅ 【持久切卡】'));
+      expect('${(permDial[1] as Map)['text']}', equals('✅ 【📌 持久切卡】'));
       expect((permDial[1] as Map)['style'], equals('primary'));
-      final permGrid = (permRows[1] as List).cast<Map>();
-      expect('${permGrid[1]['text']}', contains('⇄ #2 '));
-      expect('${permGrid[1]['callback_data']}', equals('use:2'));
+      final permStandby = (permRows[2] as List).cast<Map>();
+      expect('${permStandby[0]['text']}', contains('📌 #2 '));
+      expect('${permStandby[0]['callback_data']}', equals('use:2'));
 
       // Flip back to temp mode
       final listTempAgain = await tapBtn('list_mode:temp');
-      final tempGrid = (((listTempAgain['reply_markup'] as Map)['inline_keyboard'] as List)[1] as List).cast<Map>();
-      expect('${tempGrid[1]['text']}', contains('#2 '));
-      expect('${tempGrid[1]['text']}', isNot(contains('⇄')));
-      expect('${tempGrid[1]['callback_data']}', equals('use_temp:2'));
+      final tempStandbyAgain = (((listTempAgain['reply_markup'] as Map)['inline_keyboard'] as List)[2] as List).cast<Map>();
+      expect('${tempStandbyAgain[0]['text']}', contains('#2 '));
+      expect('${tempStandbyAgain[0]['text']}', isNot(contains('📌')));
+      expect('${tempStandbyAgain[0]['callback_data']}', equals('use_temp:2'));
 
       // 2. Crawl every primary & secondary panel across all 4 domains and verify:
       //    - zero exposed sensitive/destructive buttons (`del:*`, `cmd:download_test`)
@@ -756,6 +761,14 @@ void main() {
 
       final allCallbacks = <String>{};
       for (final p in panels) {
+        final pText = '${p['text'] ?? ''}';
+        for (final bannedGlyph in const ['◈', '▲', '▪', '▰', '▱']) {
+          expect(
+            pText.contains(bannedGlyph),
+            isFalse,
+            reason: 'Found legacy monochrome glyph "$bannedGlyph" in panel:\n$pText',
+          );
+        }
         final markup = p['reply_markup'] as Map<String, Object?>?;
         expect(markup, isNotNull);
         final rows = markup!['inline_keyboard'] as List;
@@ -805,7 +818,7 @@ void main() {
         isTrue,
       );
 
-      // Recent SMS panel extracts OTP and renders native copy_text button
+      // Recent SMS panel extracts OTP and renders native emerald-green copy_text button
       final recentSms = await sendCmd('/sms_recent');
       expect('${recentSms['text']}', contains('482910'));
       final smsBtns = ((recentSms['reply_markup'] as Map)['inline_keyboard'] as List)
@@ -816,7 +829,7 @@ void main() {
           (b) =>
               b['copy_text'] is Map &&
               (b['copy_text'] as Map)['text'] == '482910' &&
-              b['style'] == 'primary',
+              b['style'] == 'success',
         ),
         isTrue,
       );
@@ -829,16 +842,86 @@ void main() {
         await tapBtn(cb);
       }
 
-      // Verify /keepalive selected cycle native blue + bracket highlight (`✅ 【180天】` + `style: 'primary'`)
+      // Verify /keepalive selected cycle native emerald green + checkmark bracket highlight (`✅ 【180天】` + `style: 'success'`)
       await tapBtn('ka_set:2:180');
       final ka180 = await tapBtn('ka_panel:2');
       final kaRow0 = (((ka180['reply_markup'] as Map)['inline_keyboard'] as List).first as List).cast<Map>();
-      expect('${kaRow0[0]['text']}', equals('○ 90天'));
+      expect('${kaRow0[0]['text']}', equals('⏱️ 90天'));
       expect(kaRow0[0].containsKey('style'), isFalse);
       expect('${kaRow0[1]['text']}', equals('✅ 【180天】'));
-      expect(kaRow0[1]['style'], equals('primary'));
-      expect('${kaRow0[2]['text']}', equals('○ 360天'));
+      expect(kaRow0[1]['style'], equals('success'));
+      expect('${kaRow0[2]['text']}', equals('⏱️ 360天'));
       expect(kaRow0[2].containsKey('style'), isFalse);
+    });
+
+    test('standby power policy subscribes to networkUpdates only while waiting_for_service and unsubscribes once ready', () async {
+      // Idle standby must keep zero SignalStrengthsListener subscriptions open.
+      expect(mockProfiles.hasNetworkListeners, isFalse);
+      expect(service.hasActiveTemporarySession.value, isFalse);
+
+      await service.switchProfile(
+        '8901000000000000002',
+        duration: const Duration(minutes: 5),
+      );
+      expect(mockProfiles.hasNetworkListeners, isTrue);
+      expect(service.hasActiveTemporarySession.value, isTrue);
+
+      mockProfiles.emitNetwork(
+        const NetworkStatusUpdate(
+          error: null,
+          subscriptions: [
+            NetworkStatusSubscription(
+              subscriptionId: 2,
+              slotIndex: 1,
+              displayName: 'Roaming SIM',
+              carrierName: 'Vodafone UK',
+              serviceState: 0,
+              roaming: true,
+              signalDbm: -81,
+              signalLevel: 3,
+              error: null,
+            ),
+          ],
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      final readyStatus = await service.status();
+      expect((readyStatus['session'] as Map)['state'], 'ready');
+      // Listener must detach immediately after baseband registration completes.
+      expect(mockProfiles.hasNetworkListeners, isFalse);
+      expect(service.hasActiveTemporarySession.value, isTrue);
+
+      await service.revertProfile();
+      expect(mockProfiles.hasNetworkListeners, isFalse);
+      expect(service.hasActiveTemporarySession.value, isFalse);
+    });
+
+    test('telegramRetryDelayForAttempt applies bounded exponential backoff on offline errors', () {
+      expect(
+        RemoteGatewayService.telegramRetryDelayForAttempt(1),
+        const Duration(seconds: 3),
+      );
+      expect(
+        RemoteGatewayService.telegramRetryDelayForAttempt(2),
+        const Duration(seconds: 6),
+      );
+      expect(
+        RemoteGatewayService.telegramRetryDelayForAttempt(3),
+        const Duration(seconds: 12),
+      );
+      expect(
+        RemoteGatewayService.telegramRetryDelayForAttempt(4),
+        const Duration(seconds: 25),
+      );
+      expect(
+        RemoteGatewayService.telegramRetryDelayForAttempt(5),
+        const Duration(seconds: 45),
+      );
+      expect(
+        RemoteGatewayService.telegramRetryDelayForAttempt(99),
+        const Duration(seconds: 45),
+      );
     });
   });
 }
@@ -911,6 +994,7 @@ class MockProfileControl implements RemoteProfileControl {
   final List<String> downloadedCodes = [];
   final StreamController<NetworkStatusUpdate> _networkController =
       StreamController<NetworkStatusUpdate>.broadcast();
+  bool get hasNetworkListeners => _networkController.hasListener;
   bool failNextEnable = false;
   int? slotIndexOverride = 1;
   String currentReaderId = 'reader_0';

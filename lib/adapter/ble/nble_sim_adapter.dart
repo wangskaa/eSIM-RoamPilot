@@ -14,6 +14,10 @@ import '../../utils/hex_utils.dart';
 import '../../utils/error_codes.dart';
 import '../../l10n/app_localizations.dart';
 import '../../main.dart'; // To get navigatorKey
+import '../../theme/pilot_theme_tokens.dart';
+import '../../widgets/common/loading_spinner.dart';
+import '../../widgets/common/pilot_visuals.dart';
+import '../../widgets/common/simple_dialog_container.dart';
 import 'ble_adapter.dart';
 import 'ble_transport_utils.dart';
 
@@ -501,7 +505,7 @@ class NBLESimAdapter extends BaseAdapter implements BleAdapter {
     return [
       AdapterAction(
         icon: Icons.edit_note_rounded,
-        label: "Customize",
+        label: "自定义读卡器",
         onPressed: (BuildContext context) =>
             NBLESimManageUI.showManagementDialog(context, this),
         key: "manage_nble_sim",
@@ -1538,52 +1542,68 @@ class NBLESimAdapter extends BaseAdapter implements BleAdapter {
     bool obscureText = true;
     final l10n = AppLocalizations.of(context)!;
 
-    return showDialog<String>(
+    return showGeneralDialog<String>(
       context: context,
       barrierDismissible: false,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setStateBuilder) => AlertDialog(
-          title: Text(l10n.remoteReaderPassword),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(l10n.authFailedCheckPassword),
-              const SizedBox(height: 16),
-              TextField(
-                decoration: InputDecoration(
-                  labelText: l10n.password,
-                  hintText: l10n.devicePasswordHint,
-                  border: const OutlineInputBorder(),
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      obscureText ? Icons.visibility : Icons.visibility_off,
+      barrierLabel: l10n.cancel,
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: Duration(
+        milliseconds:
+            (MediaQuery.maybeOf(context)?.disableAnimations ?? false) ? 0 : 180,
+      ),
+      pageBuilder: (dialogCtx, anim1, anim2) => StatefulBuilder(
+        builder: (context, setStateBuilder) {
+          final tokens = PilotThemeTokens.of(context);
+          return SimpleDialogContainer(
+            title: l10n.remoteReaderPassword,
+            secondaryActionLabel: l10n.cancel,
+            onSecondaryAction: () => Navigator.pop(dialogCtx, null),
+            primaryActionLabel: l10n.ok,
+            onPrimaryAction: () => Navigator.pop(dialogCtx, password),
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    l10n.authFailedCheckPassword,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      height: 1.48,
+                      color: tokens.textSecondary,
                     ),
-                    onPressed: () {
-                      setStateBuilder(() {
-                        obscureText = !obscureText;
-                      });
-                    },
                   ),
-                ),
-                obscureText: obscureText,
-                autofocus: true,
-                onChanged: (val) => password = val,
-                onSubmitted: (val) => Navigator.pop(context, val),
+                  const SizedBox(height: 14),
+                  PilotLabeledField(
+                    label: l10n.password,
+                    child: TextField(
+                      decoration: InputDecoration(
+                        hintText: l10n.devicePasswordHint,
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            obscureText
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                          ),
+                          onPressed: () {
+                            setStateBuilder(() {
+                              obscureText = !obscureText;
+                            });
+                          },
+                        ),
+                      ),
+                      obscureText: obscureText,
+                      autofocus: true,
+                      onChanged: (val) => password = val,
+                      onSubmitted: (val) => Navigator.pop(dialogCtx, val),
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, null),
-              child: Text(l10n.cancel),
             ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, password),
-              child: Text(l10n.ok),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -1886,24 +1906,36 @@ class _ManageDialogState extends State<_ManageDialog> {
       newName,
     );
     final l10n = AppLocalizations.of(context)!;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showGeneralDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.defaultPasswordWillChangeTitle),
-        content: Text(
-          l10n.defaultPasswordWillChangeMessage(newDefaultPassword),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(l10n.ok),
-          ),
-        ],
+      barrierDismissible: true,
+      barrierLabel: l10n.cancel,
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: Duration(
+        milliseconds:
+            (MediaQuery.maybeOf(context)?.disableAnimations ?? false) ? 0 : 180,
       ),
+      pageBuilder: (dialogContext, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(dialogContext);
+        return SimpleDialogContainer(
+          title: l10n.defaultPasswordWillChangeTitle,
+          secondaryActionLabel: l10n.cancel,
+          onSecondaryAction: () => Navigator.pop(dialogContext, false),
+          primaryActionLabel: l10n.ok,
+          onPrimaryAction: () => Navigator.pop(dialogContext, true),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Text(
+              l10n.defaultPasswordWillChangeMessage(newDefaultPassword),
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.5,
+                color: tokens.textSecondary,
+              ),
+            ),
+          ),
+        );
+      },
     );
     return confirmed == true ? newDefaultPassword : null;
   }
@@ -1911,111 +1943,137 @@ class _ManageDialogState extends State<_ManageDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
 
     if (_loading) {
-      return const AlertDialog(
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CircularProgressIndicator(),
-            SizedBox(height: 16),
-            Text("Reading device info..."),
-          ],
+      return SimpleDialogContainer(
+        title: l10n.customize,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              LoadingSpinner(size: 32, color: tokens.primary),
+              const SizedBox(height: 16),
+              Text(
+                isZh ? '正在读取读卡器信息…' : 'Reading device info...',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  color: tokens.textSecondary,
+                ),
+              ),
+            ],
+          ),
         ),
       );
     }
 
     if (_error != null) {
-      return AlertDialog(
-        title: const Text("Failed to read writer"),
-        content: Text(_error!),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(l10n.ok),
+      return SimpleDialogContainer(
+        title: isZh ? '读取写卡器失败' : 'Failed to read writer',
+        primaryActionLabel: l10n.ok,
+        onPrimaryAction: () => Navigator.pop(context),
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Text(
+            _error!,
+            style: TextStyle(
+              fontSize: 13.5,
+              height: 1.5,
+              color: tokens.textSecondary,
+            ),
           ),
-        ],
+        ),
       );
     }
 
-    return AlertDialog(
-      title: Text(l10n.customize),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(l10n.customizeDescription),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _nameController,
-            decoration: InputDecoration(
-              labelText: l10n.deviceName,
-              hintText: "123456",
-              border: const OutlineInputBorder(),
-              prefixText: _namePrefix,
-              prefixStyle: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                color: Theme.of(context).colorScheme.primary,
-                fontWeight: FontWeight.bold,
+    return SimpleDialogContainer(
+      title: l10n.customize,
+      secondaryActionLabel: l10n.cancel,
+      onSecondaryAction: () => Navigator.pop(context),
+      primaryActionLabel: l10n.ok,
+      onPrimaryAction:
+          _nameController.text.length == 6 && _passController.text.isNotEmpty
+          ? () async {
+              final newName = _nameController.text.toUpperCase();
+              final passwordInput = await _passwordForUpdate(context, newName);
+              if (passwordInput == null || !context.mounted) return;
+
+              final navigatorContext = Navigator.of(
+                context,
+                rootNavigator: true,
+              ).context;
+              Navigator.pop(context); // Close this dialog
+
+              _performUpdate(navigatorContext, newName, passwordInput);
+            }
+          : null,
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              l10n.customizeDescription,
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.48,
+                color: tokens.textSecondary,
               ),
-              prefixIcon: const Icon(Icons.badge_outlined),
             ),
-            inputFormatters: [
-              FilteringTextInputFormatter.allow(RegExp(r'[a-fA-F0-9]')),
-              LengthLimitingTextInputFormatter(6),
-            ],
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _passController,
-            obscureText: _obscurePass,
-            decoration: InputDecoration(
-              labelText: l10n.password,
-              hintText: l10n.devicePasswordHint,
-              border: const OutlineInputBorder(),
-              prefixIcon: const Icon(Icons.password),
-              suffixIcon: IconButton(
-                icon: Icon(
-                  _obscurePass ? Icons.visibility : Icons.visibility_off,
+            const SizedBox(height: 14),
+            PilotLabeledField(
+              label: l10n.deviceName,
+              child: TextField(
+                controller: _nameController,
+                style: tokens.monoStyle(fontSize: 13.5),
+                decoration: InputDecoration(
+                  hintText: "123456",
+                  prefixText: _namePrefix,
+                  prefixStyle: tokens.monoStyle(
+                    fontSize: 13.5,
+                    weight: FontWeight.w700,
+                    color: tokens.primary,
+                  ),
+                  prefixIcon: const Icon(Icons.badge_outlined),
                 ),
-                onPressed: () {
-                  setState(() {
-                    _obscurePass = !_obscurePass;
-                  });
-                },
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[a-fA-F0-9]')),
+                  LengthLimitingTextInputFormatter(6),
+                ],
+                onChanged: (_) => setState(() {}),
               ),
             ),
-          ),
-        ],
+            const SizedBox(height: 12),
+            PilotLabeledField(
+              label: l10n.password,
+              child: TextField(
+                controller: _passController,
+                obscureText: _obscurePass,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  hintText: l10n.devicePasswordHint,
+                  prefixIcon: const Icon(Icons.password_rounded),
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _obscurePass
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                    onPressed: () {
+                      setState(() {
+                        _obscurePass = !_obscurePass;
+                      });
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(l10n.cancel),
-        ),
-        FilledButton(
-          onPressed:
-              _nameController.text.length == 6 &&
-                  _passController.text.isNotEmpty
-              ? () async {
-                  final newName = _nameController.text.toUpperCase();
-                  final passwordInput = await _passwordForUpdate(
-                    context,
-                    newName,
-                  );
-                  if (passwordInput == null || !context.mounted) return;
-
-                  final navigatorContext = Navigator.of(
-                    context,
-                    rootNavigator: true,
-                  ).context;
-                  Navigator.pop(context); // Close this dialog
-
-                  // Show a global loading or just process
-                  _performUpdate(navigatorContext, newName, passwordInput);
-                }
-              : null, // Grey out if condition unmet
-          child: Text(l10n.ok),
-        ),
-      ],
     );
   }
 
@@ -2025,14 +2083,31 @@ class _ManageDialogState extends State<_ManageDialog> {
     String passwordInput,
   ) async {
     final l10n = AppLocalizations.of(context)!;
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
     final newPass = NBLESimAdapter.calculatePasswordHex(passwordInput);
     final newFullDeviceName = '$_namePrefix$newName';
 
-    // Show a small processing dialog
-    showDialog(
+    showGeneralDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (context) => const Center(child: CircularProgressIndicator()),
+      barrierLabel: isZh ? '正在写入' : 'Updating',
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: Duration(
+        milliseconds:
+            (MediaQuery.maybeOf(context)?.disableAnimations ?? false) ? 0 : 180,
+      ),
+      pageBuilder: (dialogCtx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(dialogCtx);
+        return SimpleDialogContainer(
+          title: isZh ? '正在更新写卡器' : 'Updating writer',
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+            child: Center(
+              child: LoadingSpinner(size: 32, color: tokens.primary),
+            ),
+          ),
+        );
+      },
     );
 
     try {
@@ -2071,35 +2146,67 @@ class _ManageDialogState extends State<_ManageDialog> {
 
       if (context.mounted) {
         Navigator.pop(context); // Remove progress
-        showDialog(
+        showGeneralDialog<void>(
           context: context,
-          builder: (context) => AlertDialog(
-            title: Text(l10n.success),
-            content: Text(l10n.customizeSuccess),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: Text(l10n.ok),
+          barrierDismissible: true,
+          barrierLabel: l10n.ok,
+          barrierColor: Colors.black.withValues(alpha: 0.62),
+          transitionDuration: Duration(
+        milliseconds:
+            (MediaQuery.maybeOf(context)?.disableAnimations ?? false) ? 0 : 180,
+      ),
+          pageBuilder: (dialogCtx, anim1, anim2) {
+            final tokens = PilotThemeTokens.of(dialogCtx);
+            return SimpleDialogContainer(
+              title: l10n.success,
+              primaryActionLabel: l10n.ok,
+              onPrimaryAction: () => Navigator.pop(dialogCtx),
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Text(
+                  l10n.customizeSuccess,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.5,
+                    color: tokens.textSecondary,
+                  ),
+                ),
               ),
-            ],
-          ),
+            );
+          },
         );
       }
     } catch (e) {
       if (context.mounted) {
         Navigator.pop(context); // Remove progress
-        showDialog(
+        showGeneralDialog<void>(
           context: context,
-          builder: (context) => AlertDialog(
-            title: Text(l10n.failed),
-            content: Text(l10n.customizeFailed(e.toString())),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: Text(l10n.ok),
+          barrierDismissible: true,
+          barrierLabel: l10n.ok,
+          barrierColor: Colors.black.withValues(alpha: 0.62),
+          transitionDuration: Duration(
+        milliseconds:
+            (MediaQuery.maybeOf(context)?.disableAnimations ?? false) ? 0 : 180,
+      ),
+          pageBuilder: (dialogCtx, anim1, anim2) {
+            final tokens = PilotThemeTokens.of(dialogCtx);
+            return SimpleDialogContainer(
+              title: l10n.failed,
+              primaryActionLabel: l10n.ok,
+              onPrimaryAction: () => Navigator.pop(dialogCtx),
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Text(
+                  l10n.customizeFailed(e.toString()),
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.5,
+                    color: tokens.textSecondary,
+                  ),
+                ),
               ),
-            ],
-          ),
+            );
+          },
         );
       }
     }

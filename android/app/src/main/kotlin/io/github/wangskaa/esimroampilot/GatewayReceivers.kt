@@ -21,11 +21,16 @@ internal class GatewayAlarmReceiver : BroadcastReceiver() {
             GatewayWatchdogAlarm.cancel(context)
             return
         }
+        val recoveryAction = if (isWatchdog) {
+            RemoteGatewayForegroundService.ACTION_WATCHDOG_HEARTBEAT
+        } else {
+            RemoteGatewayForegroundService.ACTION_RECOVER
+        }
         GatewayAlarmPolicy.startRecoverySafely(
             startForegroundRecovery = {
                 RemoteGatewayForegroundService.start(
                     context,
-                    RemoteGatewayForegroundService.ACTION_RECOVER,
+                    recoveryAction,
                 )
             },
             onBlocked = { error ->

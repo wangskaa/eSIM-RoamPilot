@@ -1,8 +1,14 @@
 import 'package:flutter/material.dart';
+
 import '../services/card_vault_service.dart';
 import '../services/deep_link_service.dart';
 import '../services/profile_size_prediction_service.dart';
+import '../theme/pilot_theme_tokens.dart';
+import 'common/pilot_visuals.dart';
 
+/// Titanium modal dialog for incoming `LPA:1$` deep-links, using a 2-tier
+/// action stack (Full-width Primary CTA + 2-column Secondary row) so long CJK
+/// or localized labels never overflow on narrow screens.
 class ProfileInstallationDialog extends StatefulWidget {
   final String lpaCode;
 
@@ -14,115 +20,188 @@ class ProfileInstallationDialog extends StatefulWidget {
 }
 
 class _ProfileInstallationDialogState extends State<ProfileInstallationDialog> {
+  Future<void> _stashToVault() async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final parsed = LpaClipboardParser.parse(widget.lpaCode);
+    if (parsed != null) {
+      try {
+        final vault = CardVaultService();
+        final existing = await vault.findByLpa(parsed.canonical);
+        if (existing == null) {
+          final sizeService = ProfileSizePredictionService();
+          await sizeService.ensureLoaded();
+          final carrier = sizeService.inferCarrierForSmdp(parsed.smdpAddress);
+          final predicted = sizeService.predictSize(
+            eid: null,
+            smdpAddress: parsed.smdpAddress,
+            serviceProviderName: carrier,
+          );
+          final now = DateTime.now().millisecondsSinceEpoch;
+          await vault.addEntry(
+            DormantEsimEntry(
+              nickname: carrier ?? parsed.smdpAddress,
+              lpaCode: parsed.canonical,
+              smdpAddress: parsed.smdpAddress,
+              matchingId: parsed.matchingId,
+              smdpOid: parsed.smdpOid,
+              confirmationCode: parsed.confirmationCodeHint,
+              carrierName: carrier,
+              predictedSizeBytes: predicted,
+              createdAtMs: now,
+              updatedAtMs: now,
+            ),
+          );
+        }
+        await DeepLinkService().clearPendingLpa();
+        if (mounted) Navigator.of(context).pop();
+        messenger?.showSnackBar(
+          SnackBar(
+            content: Text(
+              existing == null
+                  ? '已加密存入「未启用 LPA 卡片保险箱」'
+                  : '该 LPA 已在保险箱中（${existing.nickname}）',
+            ),
+          ),
+        );
+        return;
+      } catch (_) {}
+    }
+    if (mounted) Navigator.of(context).pop();
+  }
+
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Install eSIM Profile'),
-      content: SingleChildScrollView(
-        child: ListBody(
-          children: <Widget>[
-            Text('You have a pending profile to install:'),
-            const SizedBox(height: 8),
-            Text(
-              widget.lpaCode,
-              style: TextStyle(
-                fontFamily: 'Monospace',
-                fontSize: 12,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+    final tokens = PilotThemeTokens.of(context);
+    final parsed = LpaClipboardParser.parse(widget.lpaCode);
+
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: tokens.border),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(
+                  alpha: tokens.isDark ? 0.48 : 0.14,
+                ),
+                blurRadius: 32,
+                offset: const Offset(0, 14),
               ),
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-            ),
-            const SizedBox(height: 16),
-            const Text('Would you like to install it now?'),
-          ],
-        ),
-      ),
-      actions: <Widget>[
-        TextButton(
-          child: const Text('Install Later'),
-          onPressed: () {
-            // Dismiss dialog but KEEP state (so it re-appears later)
-            // To prevent it appearing immediately again in this session, we might need a "snooze" mechanism in Service.
-            // But user requirement says "persist across re-launches".
-            // If we just pop, the listener in Main.dart might re-trigger if it listens to "value".
-            // Actually, listener only triggers on change. So popping is fine for THIS session.
-            // UNLESS the listener checks value on build.
-            // Main.dart uses `addListener`, so it triggers on change.
-            // But `initState` in Main also checks initial value? No, I implemented that logic in `_onPendingLpaChanged` which is only added as listener.
-            // Wait, Main.dart adds listener but doesn't check initial value manually in `initState` in my previous edit?
-            // Actually I should have checked initial value.
-            // Let's assume for now popping is safe.
-            Navigator.of(context).pop();
-          },
-        ),
-        TextButton(
-          child: const Text('存入未启用卡片库'),
-          onPressed: () async {
-            final messenger = ScaffoldMessenger.maybeOf(context);
-            final parsed = LpaClipboardParser.parse(widget.lpaCode);
-            if (parsed != null) {
-              try {
-                final vault = CardVaultService();
-                final existing = await vault.findByLpa(parsed.canonical);
-                if (existing == null) {
-                  final sizeService = ProfileSizePredictionService();
-                  await sizeService.ensureLoaded();
-                  final carrier = sizeService.inferCarrierForSmdp(
-                    parsed.smdpAddress,
-                  );
-                  final predicted = sizeService.predictSize(
-                    eid: null,
-                    smdpAddress: parsed.smdpAddress,
-                    serviceProviderName: carrier,
-                  );
-                  final now = DateTime.now().millisecondsSinceEpoch;
-                  await vault.addEntry(
-                    DormantEsimEntry(
-                      nickname: carrier ?? parsed.smdpAddress,
-                      lpaCode: parsed.canonical,
-                      smdpAddress: parsed.smdpAddress,
-                      matchingId: parsed.matchingId,
-                      smdpOid: parsed.smdpOid,
-                      confirmationCode: parsed.confirmationCodeHint,
-                      carrierName: carrier,
-                      predictedSizeBytes: predicted,
-                      createdAtMs: now,
-                      updatedAtMs: now,
-                    ),
-                  );
-                }
-                await DeepLinkService().clearPendingLpa();
-                if (context.mounted) Navigator.of(context).pop();
-                messenger?.showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      existing == null
-                          ? '已加密存入「未启用 LPA 卡片库」'
-                          : '该 LPA 已在卡片库中（${existing.nickname}）',
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  PilotIconBox(
+                    icon: Icons.sim_card_download_rounded,
+                    tone: tokens.primary,
+                    size: 40,
+                    iconSize: 20,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '检测到待写入 eSIM 激活码',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            color: tokens.textPrimary,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                        if (parsed != null)
+                          Text(
+                            parsed.smdpAddress,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: tokens.tabularStyle(
+                              fontSize: 11.5,
+                              color: tokens.textSecondary,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                );
-                return;
-              } catch (_) {}
-            }
-            if (context.mounted) Navigator.of(context).pop();
-          },
+                ],
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: tokens.cockpitSurface,
+                  borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                  border: Border.all(color: tokens.borderSubtle),
+                ),
+                child: Text(
+                  widget.lpaCode,
+                  style: tokens.tabularStyle(
+                    fontSize: 12,
+                    height: 1.4,
+                    color: tokens.textPrimary,
+                  ),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(height: 16),
+              // Primary Full-Width 46dp Action
+              SizedBox(
+                height: 46,
+                child: FilledButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    Navigator.of(context).popUntil((route) => route.isFirst);
+                    DeepLinkService().triggerSelection.value = true;
+                  },
+                  icon: const Icon(Icons.bolt_rounded, size: 18),
+                  label: const Text('立即写入当前读卡器'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              // Secondary 44% : 56% Row
+              Row(
+                children: [
+                  Expanded(
+                    flex: 44,
+                    child: SizedBox(
+                      height: 44,
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const Text('稍后处理'),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 56,
+                    child: SizedBox(
+                      height: 44,
+                      child: OutlinedButton.icon(
+                        onPressed: _stashToVault,
+                        icon: const Icon(Icons.inventory_2_outlined, size: 16),
+                        label: const Text('存入保险箱'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
-        FilledButton(
-          child: const Text('Install Now'),
-          onPressed: () {
-            // Dismiss dialog
-            Navigator.of(context).pop();
-
-            // Navigate to main screen (ProfilesScreen / Manage Tab)
-            Navigator.of(context).popUntil((route) => route.isFirst);
-
-            // Signal to ProfilesScreen to start the selection/download flow
-            DeepLinkService().triggerSelection.value = true;
-          },
-        ),
-      ],
+      ),
     );
   }
 }

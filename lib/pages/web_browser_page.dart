@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../widgets/styled_header_scaffold.dart';
-import '../theme/app_theme.dart';
+import '../theme/pilot_theme_tokens.dart';
 import '../settings/app_settings.dart';
 import '../services/deep_link_service.dart';
 import '../logic/signing_logic.dart';
@@ -50,9 +50,14 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
 
     // Optional: Show snackbar
     if (!mounted) return;
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('LPA Code detected. Check pending installation.'),
+      SnackBar(
+        content: Text(
+          isZh
+              ? '已检测到 LPA 激活码，请返回首页查看待安装提示。'
+              : 'LPA Code detected. Check pending installation.',
+        ),
       ),
     );
   }
@@ -562,10 +567,13 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
     } catch (e) {
       _log.severe("Deep link signing failed: $e");
       if (mounted) {
+        final isZh = Localizations.localeOf(
+          context,
+        ).languageCode.startsWith('zh');
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Signing failed: $e'),
-            backgroundColor: Colors.red,
+            content: Text(isZh ? '签名失败：$e' : 'Signing failed: $e'),
+            backgroundColor: PilotThemeTokens.of(context).danger,
           ),
         );
       }
@@ -576,7 +584,8 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
 
     return StyledHeaderScaffold(
       titleWidget: Column(
@@ -592,20 +601,23 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      _pageTitle.isEmpty ? 'Loading...' : _pageTitle,
+                      _pageTitle.isEmpty
+                          ? (isZh ? '正在加载…' : 'Loading...')
+                          : _pageTitle,
                       style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 18,
-                        color: theme.colorScheme.onSurface,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 16.5,
+                        color: tokens.textPrimary,
+                        letterSpacing: -0.25,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                     Text(
                       _currentUrl,
-                      style: TextStyle(
+                      style: tokens.monoStyle(
                         fontSize: 11,
-                        color: AppTheme.onSurfaceSubtle(context),
+                        color: tokens.textSecondary,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -615,8 +627,11 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
               ),
               IconButton(
                 icon: Icon(
-                  _showAddressBar ? Icons.expand_less : Icons.link,
-                  color: AppTheme.onSurfaceSubtle(context),
+                  _showAddressBar
+                      ? Icons.expand_less_rounded
+                      : Icons.link_rounded,
+                  color: tokens.textSecondary,
+                  size: 20,
                 ),
                 onPressed: () {
                   setState(() {
@@ -624,28 +639,30 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
                   });
                 },
                 tooltip: _showAddressBar
-                    ? 'Hide address bar'
-                    : 'Show address bar',
+                    ? (isZh ? '收起地址栏' : 'Hide address bar')
+                    : (isZh ? '展开地址栏' : 'Show address bar'),
                 visualDensity: VisualDensity.compact,
               ),
               IconButton(
                 icon: Icon(
                   Icons.home_outlined,
-                  color: AppTheme.onSurfaceSubtle(context),
+                  color: tokens.textSecondary,
+                  size: 20,
                 ),
                 onPressed: () {
                   _controller.loadRequest(Uri.parse(widget.initialUrl));
                 },
-                tooltip: 'Home',
+                tooltip: isZh ? '返回初始页' : 'Home',
                 visualDensity: VisualDensity.compact,
               ),
               IconButton(
                 icon: Icon(
-                  Icons.open_in_browser,
-                  color: AppTheme.onSurfaceSubtle(context),
+                  Icons.open_in_browser_rounded,
+                  color: tokens.textSecondary,
+                  size: 20,
                 ),
                 onPressed: _openInBrowser,
-                tooltip: 'Open in system browser',
+                tooltip: isZh ? '在系统浏览器中打开' : 'Open in system browser',
                 visualDensity: VisualDensity.compact,
               ),
             ],
@@ -656,25 +673,26 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
               children: [
                 IconButton(
                   icon: Icon(
-                    Icons.arrow_back,
-                    color: AppTheme.onSurfaceSubtle(context),
+                    Icons.arrow_back_rounded,
+                    color: tokens.textSecondary,
+                    size: 19,
                   ),
                   onPressed: () async {
                     if (await _controller.canGoBack()) {
                       await _controller.goBack();
                     }
                   },
-                  tooltip: 'Back',
+                  tooltip: isZh ? '后退' : 'Back',
                   visualDensity: VisualDensity.compact,
                 ),
                 const SizedBox(width: 4),
                 Expanded(
                   child: Container(
-                    height: 36,
+                    height: 38,
                     decoration: BoxDecoration(
-                      color: theme.colorScheme.surfaceContainerHighest
-                          .withValues(alpha: 0.5),
-                      borderRadius: BorderRadius.circular(12),
+                      color: tokens.cockpitSurface,
+                      borderRadius: BorderRadius.circular(tokens.smallRadius),
+                      border: Border.all(color: tokens.border),
                     ),
                     child: TextField(
                       controller: _urlController,
@@ -697,22 +715,25 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
                         border: InputBorder.none,
                         isDense: true,
                         contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
+                          horizontal: 10,
                           vertical: 0,
                         ),
                         prefixIcon: Icon(
                           Uri.tryParse(_currentUrl)?.scheme.toLowerCase() ==
                                   'https'
-                              ? Icons.lock_outline
+                              ? Icons.lock_outline_rounded
                               : Icons.lock_open_outlined,
-                          size: 14,
-                          color: AppTheme.onSurfaceSubtle(context),
+                          size: 15,
+                          color:
+                              Uri.tryParse(_currentUrl)?.scheme.toLowerCase() ==
+                                  'https'
+                              ? tokens.success
+                              : tokens.textSecondary,
                         ),
                       ),
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: theme.colorScheme.onSurface,
-                        overflow: TextOverflow.ellipsis,
+                      style: tokens.monoStyle(
+                        fontSize: 12.5,
+                        color: tokens.textPrimary,
                       ),
                       textAlignVertical: TextAlignVertical.center,
                     ),
@@ -721,13 +742,14 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
                 const SizedBox(width: 4),
                 IconButton(
                   icon: Icon(
-                    Icons.refresh,
-                    color: AppTheme.onSurfaceSubtle(context),
+                    Icons.refresh_rounded,
+                    color: tokens.textSecondary,
+                    size: 19,
                   ),
                   onPressed: () async {
                     await _controller.reload();
                   },
-                  tooltip: 'Reload',
+                  tooltip: isZh ? '刷新' : 'Reload',
                   visualDensity: VisualDensity.compact,
                 ),
               ],
@@ -748,14 +770,13 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
             child: WebViewWidget(controller: _controller),
           ),
           if (_isLoading)
-            // Use a linear progress indicator for a cleaner look
             Positioned(
               top: 0,
               left: 0,
               right: 0,
               child: LinearProgressIndicator(
                 backgroundColor: Colors.transparent,
-                color: theme.colorScheme.primary,
+                color: tokens.primary,
                 minHeight: 2,
               ),
             ),

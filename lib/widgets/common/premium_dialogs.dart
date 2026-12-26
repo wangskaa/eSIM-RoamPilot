@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../theme/app_theme.dart';
+import '../../theme/pilot_theme_tokens.dart';
 import 'loading_spinner.dart';
 import 'simple_dialog_container.dart';
 
@@ -9,87 +9,39 @@ class PremiumDialogs {
     required BuildContext context,
     required String title,
     required String message,
-    String confirmLabel = 'Confirm',
-    String cancelLabel = 'Cancel',
+    String? confirmLabel,
+    String? cancelLabel,
     bool isDestructive = false,
   }) {
-    final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+    final resolvedConfirm = confirmLabel ?? (isZh ? '确定' : 'Confirm');
+    final resolvedCancel = cancelLabel ?? (isZh ? '取消' : 'Cancel');
     return showGeneralDialog<bool>(
       context: context,
       barrierDismissible: true,
-      barrierLabel: 'Dismiss',
-      barrierColor: Colors.black.withValues(alpha: 0.58),
+      barrierLabel: isZh ? '关闭' : 'Dismiss',
+      barrierColor: Colors.black.withValues(alpha: 0.62),
       transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
-      pageBuilder: (context, anim1, anim2) {
-        final tokens = PilotThemeTokens.of(context);
+      pageBuilder: (dialogCtx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(dialogCtx);
         return SimpleDialogContainer(
           title: title,
+          secondaryActionLabel: resolvedCancel,
+          onSecondaryAction: () => Navigator.pop(dialogCtx, false),
+          primaryActionLabel: resolvedConfirm,
+          isPrimaryDestructive: isDestructive,
+          onPrimaryAction: () => Navigator.pop(dialogCtx, true),
           child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  message,
-                  style: TextStyle(
-                    fontSize: 15.5,
-                    color: tokens.textSecondary,
-                    height: 1.52,
-                  ),
-                ),
-                const SizedBox(height: 28),
-                Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 48,
-                        child: TextButton(
-                          onPressed: () => Navigator.pop(context, false),
-                          style: TextButton.styleFrom(
-                            backgroundColor: tokens.surfaceElevated,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(tokens.smallRadius),
-                              side: BorderSide(color: tokens.border),
-                            ),
-                          ),
-                          child: Text(
-                            cancelLabel,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: tokens.textPrimary,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: SizedBox(
-                        height: 48,
-                        child: FilledButton(
-                          onPressed: () => Navigator.pop(context, true),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: isDestructive
-                                ? tokens.danger
-                                : tokens.primary,
-                            foregroundColor: isDestructive
-                                ? Colors.white
-                                : tokens.onPrimary,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(tokens.smallRadius),
-                            ),
-                          ),
-                          child: Text(
-                            confirmLabel,
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+            padding: const EdgeInsets.all(18),
+            child: Text(
+              message,
+              style: TextStyle(
+                fontSize: 14,
+                color: tokens.textSecondary,
+                height: 1.5,
+              ),
             ),
           ),
         );
@@ -101,35 +53,38 @@ class PremiumDialogs {
     required BuildContext context,
     required String message,
   }) {
-    final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
-    showGeneralDialog(
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+    showGeneralDialog<void>(
       context: context,
       barrierDismissible: false,
-      barrierLabel: 'Loading',
-      barrierColor: Colors.black.withValues(alpha: 0.58),
+      barrierLabel: isZh ? '加载中' : 'Loading',
+      barrierColor: Colors.black.withValues(alpha: 0.62),
       transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
-      pageBuilder: (context, anim1, anim2) {
-        final tokens = PilotThemeTokens.of(context);
+      pageBuilder: (dialogCtx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(dialogCtx);
         return SimpleDialogContainer(
-          title: 'Processing',
+          title: isZh ? '正在处理' : 'Processing',
           child: Padding(
-            padding: const EdgeInsets.all(32),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const SizedBox(
-                  width: 40,
-                  height: 40,
-                  child: LoadingSpinner(strokeWidth: 3),
+                LoadingSpinner(
+                  size: 36,
+                  strokeWidth: 2.8,
+                  color: tokens.primary,
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 18),
                 Text(
                   message,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 15.5,
+                    fontSize: 14,
                     fontWeight: FontWeight.w600,
                     color: tokens.textSecondary,
+                    height: 1.45,
                   ),
                 ),
               ],

@@ -1,11 +1,20 @@
 import 'package:flutter/material.dart';
-import '../../models/euicc_profile.dart';
-import '../profile_card.dart';
-import '../../l10n/app_localizations.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
-import '../../settings/app_settings.dart';
-import '../../plugins/plugin_manager.dart';
 
+import '../../l10n/app_localizations.dart';
+import '../../models/euicc_profile.dart';
+import '../../plugins/plugin_manager.dart';
+import '../../settings/app_settings.dart';
+import '../../theme/pilot_theme_tokens.dart';
+import '../../vowifi/session_owner.dart';
+import '../profile_card.dart';
+
+/// Titanium Cockpit Profile List Section:
+/// - In Standard Mode (`!compactMode`), promotes enabled profile(s) into the
+///   pinned `ACTIVE HERO` bay at top (fusing `heroVoWifiBayBuilder` into the
+///   primary matching active card), and groups disabled profiles into the
+///   `待机卡库` below with an auto-collapsible `🔍 筛选` pill when `<= 4` cards.
+/// - In Compact Mode (`compactMode`), renders a high-density unified list/grid.
 class ProfileListSection extends StatefulWidget {
   final List<EuiccProfile> profiles;
   final String? eid;
@@ -18,9 +27,19 @@ class ProfileListSection extends StatefulWidget {
   final Function(String iccid) getCardKey;
   final Function(EuiccProfile profile, bool value) onToggle;
   final Function(EuiccProfile profile, GlobalKey cardKey) onMenu;
+  final void Function(
+    EuiccProfile profile,
+    GlobalKey cardKey,
+    Offset? globalPosition,
+  )?
+  onMenuAt;
   final Function(EuiccProfile profile) onTagTap;
   final Future<void> Function()? onRefresh;
   final Widget? topCard;
+  final Widget? Function(EuiccProfile heroProfile)? heroVoWifiBayBuilder;
+  final Widget? searchBar;
+  final int? totalProfileCount;
+  final bool hasActiveSearch;
 
   const ProfileListSection({
     super.key,
@@ -34,17 +53,24 @@ class ProfileListSection extends StatefulWidget {
     required this.getCardKey,
     required this.onToggle,
     required this.onMenu,
+    this.onMenuAt,
     required this.onTagTap,
     this.isLocked = false,
     this.onRefresh,
     this.topCard,
+    this.heroVoWifiBayBuilder,
+    this.searchBar,
+    this.totalProfileCount,
+    this.hasActiveSearch = false,
   });
 
   @override
   State<ProfileListSection> createState() => _ProfileListSectionState();
 }
+
 class _ProfileListSectionState extends State<ProfileListSection> {
   final ValueNotifier<double> _overscrollNotifier = ValueNotifier<double>(0);
+  bool _filterExpanded = false;
 
   @override
   void dispose() {
@@ -60,10 +86,267 @@ class _ProfileListSectionState extends State<ProfileListSection> {
     );
   }
 
+  String? _resolvePrimaryVoWifiHeroIccid(List<EuiccProfile> activeProfiles) {
+    if (activeProfiles.isEmpty || widget.heroVoWifiBayBuilder == null) {
+      return null;
+    }
+    final activeSvc = VoWifiSessionOwner.instance.activeService;
+    if (activeSvc != null &&
+        VoWifiSessionOwner.isLikelyIccid(activeSvc.lineKey)) {
+      final target = VoWifiSessionOwner.canonicalIccid(activeSvc.lineKey);
+      for (final p in activeProfiles) {
+        if (VoWifiSessionOwner.canonicalIccid(p.iccid) == target) {
+          return p.iccid;
+        }
+      }
+    }
+    return activeProfiles.first.iccid;
+  }
+
+  ProfileCard _buildCard(
+    EuiccProfile p, {
+    required bool compactMode,
+    bool isHero = false,
+    Widget? embeddedVoWifiBay,
+  }) {
+    final cardKey = widget.getCardKey(p.iccid) as GlobalKey;
+    return ProfileCard(
+      key: ValueKey(p.iccid),
+      cardKey: cardKey,
+      profile: p,
+      eid: widget.eid,
+      isToggling: widget.togglingIccid == p.iccid,
+      isDeleting: widget.deletingIccid == p.iccid,
+      isLocked: widget.isLocked,
+      isCompact: compactMode,
+      isHero: isHero,
+      embeddedVoWifiBay: embeddedVoWifiBay,
+      onToggle: (v) => widget.onToggle(p, v),
+      onMenu: () {
+        if (widget.onMenuAt != null) {
+          widget.onMenuAt!(p, cardKey, null);
+        } else {
+          widget.onMenu(p, cardKey);
+        }
+      },
+      onSecondaryMenuAt: (pos) {
+        if (widget.onMenuAt != null) {
+          widget.onMenuAt!(p, cardKey, pos);
+        } else {
+          widget.onMenu(p, cardKey);
+        }
+      },
+      onTagTap: () => widget.onTagTap(p),
+    );
+  }
+
+  Widget _buildVaultHeader({
+    required PilotThemeTokens tokens,
+    required String title,
+    required bool canCollapseSearch,
+    required bool showSearchInline,
+  }) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(widget.padding, 2, widget.padding, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textSecondary,
+                  letterSpacing: 0.15,
+                ),
+              ),
+              const Spacer(),
+              if (canCollapseSearch)
+                Material(
+                  color: _filterExpanded
+                      ? tokens.surfaceActive
+                      : tokens.surface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(999),
+                    side: BorderSide(
+                      color: _filterExpanded
+                          ? tokens.primary.withValues(alpha: 0.4)
+                          : tokens.border,
+                    ),
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () =>
+                        setState(() => _filterExpanded = !_filterExpanded),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4.5,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _filterExpanded
+                                ? Icons.keyboard_arrow_up_rounded
+                                : Icons.search_rounded,
+                            size: 14,
+                            color: _filterExpanded
+                                ? tokens.primary
+                                : tokens.textSecondary,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            _filterExpanded ? '收起筛选' : '筛选',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: _filterExpanded
+                                  ? tokens.primary
+                                  : tokens.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          if (showSearchInline && widget.searchBar != null) ...[
+            const SizedBox(height: 6),
+            widget.searchBar!,
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildIdleSlotBanner(PilotThemeTokens tokens) {
+    return Container(
+      margin: EdgeInsets.fromLTRB(widget.padding, 2, widget.padding, 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: tokens.cockpitSurface,
+        borderRadius: BorderRadius.circular(tokens.mediumRadius),
+        border: Border.all(color: tokens.border),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.sim_card_outlined,
+            size: 16,
+            color: tokens.textTertiary,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '当前卡槽无启用中的主卡 · 开启下方任意待机卡片即可激活',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: tokens.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildListWithSettings(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final l10n = AppLocalizations.of(context)!;
     final compactMode = AppSettings().compactProfileCards;
+    final bottomSafeClearance =
+        MediaQuery.paddingOf(context).bottom + (widget.isWide ? 36.0 : 96.0);
+
+    final totalCount = widget.totalProfileCount ?? widget.profiles.length;
+    final canCollapseSearch =
+        widget.searchBar != null && totalCount <= 4 && !widget.hasActiveSearch;
+    final showSearchInline =
+        widget.searchBar != null &&
+        (!canCollapseSearch || _filterExpanded || widget.hasActiveSearch);
+
+    final activeProfiles = compactMode
+        ? const <EuiccProfile>[]
+        : widget.profiles.where((p) => p.enabled).toList(growable: false);
+    final vaultProfiles = compactMode
+        ? widget.profiles
+        : widget.profiles.where((p) => !p.enabled).toList(growable: false);
+    final primaryHeroIccid = _resolvePrimaryVoWifiHeroIccid(activeProfiles);
+
+    final vaultTitle = compactMode
+        ? '卡内 Profile · ${widget.profiles.length}'
+        : (widget.hasActiveSearch
+              ? '筛选待机卡 · ${vaultProfiles.length}'
+              : '待机卡库 · ${vaultProfiles.length}');
+
+    Widget buildHeaderSliver() {
+      return SliverToBoxAdapter(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.topCard != null)
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  widget.padding,
+                  widget.paddingV,
+                  widget.padding,
+                  0,
+                ),
+                child: widget.topCard!,
+              ),
+            ListenableBuilder(
+              listenable: PluginManager(),
+              builder: (context, _) {
+                return Column(
+                  children: PluginManager().buildHeaders(context, widget.eid),
+                );
+              },
+            ),
+            if (!compactMode) ...[
+              if (activeProfiles.isNotEmpty)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    widget.padding,
+                    widget.paddingV,
+                    widget.padding,
+                    0,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final hero in activeProfiles)
+                        RepaintBoundary(
+                          child: _buildCard(
+                            hero,
+                            compactMode: false,
+                            isHero: true,
+                            embeddedVoWifiBay: hero.iccid == primaryHeroIccid
+                                ? widget.heroVoWifiBayBuilder?.call(hero)
+                                : null,
+                          ),
+                        ),
+                    ],
+                  ),
+                )
+              else if (!widget.hasActiveSearch && widget.profiles.isNotEmpty)
+                _buildIdleSlotBanner(tokens),
+            ],
+            if (vaultProfiles.isNotEmpty || widget.searchBar != null)
+              _buildVaultHeader(
+                tokens: tokens,
+                title: vaultTitle,
+                canCollapseSearch: canCollapseSearch,
+                showSearchInline: showSearchInline,
+              ),
+          ],
+        ),
+      );
+    }
 
     Widget listContent;
 
@@ -73,155 +356,63 @@ class _ProfileListSectionState extends State<ProfileListSection> {
           final width = constraints.maxWidth - widget.padding * 2;
           if (width <= 0) return const SizedBox.shrink();
 
-          const double maxCrossAxisExtent = 400;
-          const double crossAxisSpacing = 16;
+          const double maxCrossAxisExtent = 420;
+          const double crossAxisSpacing = 14;
           int crossAxisCount = (width / maxCrossAxisExtent).ceil();
           if (crossAxisCount < 1) crossAxisCount = 1;
-
 
           return CustomScrollView(
             physics: const BouncingScrollPhysics(
               parent: AlwaysScrollableScrollPhysics(),
             ),
             slivers: [
-              SliverToBoxAdapter(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (widget.topCard != null)
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          widget.padding,
-                          widget.paddingV,
-                          widget.padding,
-                          0,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            widget.topCard!,
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(4, 2, 4, 8),
-                              child: Text(
-                                '卡内 Profile · ${widget.profiles.length}',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: theme.colorScheme.onSurface.withValues(
-                                    alpha: 0.62,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ListenableBuilder(
-                      listenable: PluginManager(),
-                      builder: (context, _) {
-                        return Column(
-                          children: PluginManager().buildHeaders(
-                            context,
-                            widget.eid,
-                          ),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-              ),
+              buildHeaderSliver(),
               SliverPadding(
-                padding: EdgeInsets.only(
-                  left: widget.padding,
-                  right: widget.padding,
-                  top: widget.paddingV,
-                  bottom: widget.paddingV + 80,
+                padding: EdgeInsets.fromLTRB(
+                  widget.padding,
+                  2,
+                  widget.padding,
+                  bottomSafeClearance,
                 ),
                 sliver: AppSettings().useWaterfallLayout
                     ? SliverMasonryGrid.count(
                         crossAxisCount: crossAxisCount,
-                        mainAxisSpacing: 8,
+                        mainAxisSpacing: 4,
                         crossAxisSpacing: crossAxisSpacing,
                         itemBuilder: (context, index) {
-                          final p = widget.profiles[index];
-                          final cardKey =
-                              widget.getCardKey(p.iccid) as GlobalKey;
+                          final p = vaultProfiles[index];
                           return RepaintBoundary(
-                            child: ProfileCard(
-                              key: ValueKey(p.iccid),
-                              cardKey: cardKey,
-                              profile: p,
-                              eid: widget.eid,
-                              isToggling: widget.togglingIccid == p.iccid,
-                              isDeleting: widget.deletingIccid == p.iccid,
-                              isLocked: widget.isLocked,
-                              isCompact: compactMode,
-                              onToggle: (v) => widget.onToggle(p, v),
-                              onMenu: () => widget.onMenu(p, cardKey),
-                              onTagTap: () => widget.onTagTap(p),
-                            ),
+                            child: _buildCard(p, compactMode: compactMode),
                           );
                         },
-                        childCount: widget.profiles.length,
+                        childCount: vaultProfiles.length,
                       )
                     : SliverList(
                         delegate: SliverChildBuilderDelegate(
                           (context, rowIndex) {
                             final startIndex = rowIndex * crossAxisCount;
-
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 8.0),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  for (int i = 0; i < crossAxisCount; i++) ...[
-                                    if (i > 0) SizedBox(width: crossAxisSpacing),
-                                    Expanded(
-                                      child: (startIndex + i < widget.profiles.length)
-                                          ? RepaintBoundary(
-                                              child: ProfileCard(
-                                                key: ValueKey(
-                                                  widget.profiles[startIndex + i]
-                                                      .iccid,
-                                                ),
-                                                cardKey: widget.getCardKey(
-                                                  widget.profiles[startIndex + i]
-                                                      .iccid,
-                                                ) as GlobalKey,
-                                                profile: widget.profiles[startIndex + i],
-                                                eid: widget.eid,
-                                                isToggling: widget.togglingIccid ==
-                                                    widget.profiles[startIndex + i]
-                                                        .iccid,
-                                                isDeleting: widget.deletingIccid ==
-                                                    widget.profiles[startIndex + i]
-                                                        .iccid,
-                                                isLocked: widget.isLocked,
-                                                isCompact: compactMode,
-                                                onToggle: (v) => widget.onToggle(
-                                                  widget.profiles[startIndex + i],
-                                                  v,
-                                                ),
-                                                onMenu: () => widget.onMenu(
-                                                  widget.profiles[startIndex + i],
-                                                  widget.getCardKey(
-                                                    widget.profiles[startIndex + i]
-                                                        .iccid,
-                                                  ) as GlobalKey,
-                                                ),
-                                                onTagTap: () => widget.onTagTap(
-                                                  widget.profiles[startIndex + i],
-                                                ),
-                                              ),
-                                            )
-                                          : const SizedBox.shrink(),
-                                    ),
-                                  ],
+                            return Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                for (int i = 0; i < crossAxisCount; i++) ...[
+                                  if (i > 0)
+                                    const SizedBox(width: crossAxisSpacing),
+                                  Expanded(
+                                    child:
+                                        (startIndex + i < vaultProfiles.length)
+                                        ? RepaintBoundary(
+                                            child: _buildCard(
+                                              vaultProfiles[startIndex + i],
+                                              compactMode: compactMode,
+                                            ),
+                                          )
+                                        : const SizedBox.shrink(),
+                                  ),
                                 ],
-                              ),
+                              ],
                             );
                           },
-                          childCount: (widget.profiles.length / crossAxisCount)
+                          childCount: (vaultProfiles.length / crossAxisCount)
                               .ceil(),
                         ),
                       ),
@@ -236,76 +427,21 @@ class _ProfileListSectionState extends State<ProfileListSection> {
           parent: AlwaysScrollableScrollPhysics(),
         ),
         slivers: [
-          SliverToBoxAdapter(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (widget.topCard != null)
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      widget.padding,
-                      widget.paddingV,
-                      widget.padding,
-                      0,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        widget.topCard!,
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(4, 2, 4, 8),
-                          child: Text(
-                            '卡内 Profile · ${widget.profiles.length}',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: theme.colorScheme.onSurface.withValues(
-                                alpha: 0.62,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ListenableBuilder(
-                  listenable: PluginManager(),
-                  builder: (context, _) {
-                    return Column(
-                      children: PluginManager().buildHeaders(context, widget.eid),
-                    );
-                  },
-                ),
-              ],
-            ),
-          ),
+          buildHeaderSliver(),
           SliverPadding(
-            padding: EdgeInsets.only(
-              left: widget.padding,
-              right: widget.padding,
-              top: widget.paddingV,
-              bottom: widget.paddingV + 80,
+            padding: EdgeInsets.fromLTRB(
+              widget.padding,
+              2,
+              widget.padding,
+              bottomSafeClearance,
             ),
             sliver: SliverList(
               delegate: SliverChildBuilderDelegate((context, index) {
-                final p = widget.profiles[index];
-                final cardKey = widget.getCardKey(p.iccid) as GlobalKey;
+                final p = vaultProfiles[index];
                 return RepaintBoundary(
-                  child: ProfileCard(
-                    key: ValueKey(p.iccid),
-                    cardKey: cardKey,
-                    profile: p,
-                    eid: widget.eid,
-                    isToggling: widget.togglingIccid == p.iccid,
-                    isDeleting: widget.deletingIccid == p.iccid,
-                    isLocked: widget.isLocked,
-                    isCompact: compactMode,
-                    onToggle: (v) => widget.onToggle(p, v),
-                    onMenu: () => widget.onMenu(p, cardKey),
-                    onTagTap: () => widget.onTagTap(p),
-                  ),
+                  child: _buildCard(p, compactMode: compactMode),
                 );
-              }, childCount: widget.profiles.length),
+              }, childCount: vaultProfiles.length),
             ),
           ),
         ],
@@ -330,8 +466,8 @@ class _ProfileListSectionState extends State<ProfileListSection> {
     if (widget.onRefresh != null) {
       content = RefreshIndicator(
         onRefresh: widget.onRefresh!,
-        color: theme.colorScheme.primary,
-        displacement: 60, // Move spinner down to avoid overlap with text
+        color: tokens.primary,
+        displacement: 56,
         child: content,
       );
     }
@@ -349,20 +485,17 @@ class _ProfileListSectionState extends State<ProfileListSection> {
               left: 0,
               right: 0,
               child: Container(
-                height: overscroll.clamp(
-                  0,
-                  60,
-                ), // Clamp height to match displacement gap
-                alignment: Alignment.bottomCenter, // Align to bottom of the gap
-                padding: const EdgeInsets.only(bottom: 15),
+                height: overscroll.clamp(0, 56),
+                alignment: Alignment.bottomCenter,
+                padding: const EdgeInsets.only(bottom: 12),
                 child: Opacity(
                   opacity: (overscroll / 40).clamp(0, 1),
                   child: Text(
                     installedText,
                     style: TextStyle(
-                      fontSize: 12,
-                      color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
-                      fontWeight: FontWeight.w500,
+                      fontSize: 11.5,
+                      color: tokens.textSecondary,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),

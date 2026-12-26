@@ -9,8 +9,10 @@ import '../models/euicc_profile.dart';
 import '../models/asn1/rsp_definitions.g.dart';
 import '../adapter/euicc_adapter.dart';
 import '../utils/hex_utils.dart';
-import '../theme/app_theme.dart';
+import '../theme/pilot_theme_tokens.dart';
 import '../settings/app_settings.dart';
+import '../widgets/common/pilot_visuals.dart';
+import '../widgets/common/simple_dialog_container.dart';
 import 'package:logging/logging.dart';
 
 class EstkDatabase {
@@ -233,10 +235,11 @@ class EstkPlugin extends ProfilePlugin implements SessionPlugin {
     final currentAid = aid?.toUpperCase();
     if (currentAid != aidChan1 && currentAid != aidChan2) return [];
 
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
     return [
       PluginAction(
-        label: "ESTK Info",
-        icon: Icons.developer_board,
+        label: isZh ? "ESTK 芯片档案" : "ESTK Info",
+        icon: Icons.developer_board_rounded,
         onTap: () => _showEstkInfo(context, eid),
       ),
     ];
@@ -263,197 +266,162 @@ class EstkPlugin extends ProfilePlugin implements SessionPlugin {
     }
 
     if (!context.mounted) return;
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
 
-    final theme = Theme.of(context);
-
-    // Format metadata for display
     final displayData = <String, String>{};
     if (metadata != null) {
       if (metadata.containsKey('estk.me.2025.serial')) {
-        displayData['Serial Number'] = metadata['estk.me.2025.serial']!;
+        displayData[isZh ? '芯片序列号' : 'Serial Number'] =
+            metadata['estk.me.2025.serial']!;
       }
       if (metadata.containsKey('estk.me.2025.bootloader')) {
         displayData['Bootloader'] = metadata['estk.me.2025.bootloader']!;
       }
       if (metadata.containsKey('estk.me.2025.fw')) {
-        displayData['Firmware'] = metadata['estk.me.2025.fw']!;
+        displayData[isZh ? '固件版本' : 'Firmware'] =
+            metadata['estk.me.2025.fw']!;
       }
       if (metadata.containsKey('estk.me.2025.sku')) {
         displayData['SKU'] = metadata['estk.me.2025.sku']!;
       }
       if (metadata.containsKey('estk.me.2025.lang')) {
-        displayData['Language'] = metadata['estk.me.2025.lang']!;
+        displayData[isZh ? '语言配置' : 'Language'] =
+            metadata['estk.me.2025.lang']!;
       }
     }
 
-    showDialog(
+    showGeneralDialog<void>(
       context: context,
-      builder: (context) => Dialog(
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 500),
-          padding: const EdgeInsets.all(24),
-          child: SingleChildScrollView(
+      barrierDismissible: true,
+      barrierLabel: isZh ? '关闭' : 'Close',
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (dialogCtx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(dialogCtx);
+        return SimpleDialogContainer(
+          title: isZh ? 'ESTK 硬件芯片档案' : 'ESTK Device Info',
+          headerAction: PilotIconBox(
+            icon: Icons.developer_board_rounded,
+            tone: tokens.primary,
+            size: 32,
+            iconSize: 16,
+          ),
+          primaryActionLabel: isZh ? '关闭' : 'Close',
+          onPrimaryAction: () => Navigator.pop(dialogCtx),
+          maxWidth: 460,
+          child: Padding(
+            padding: const EdgeInsets.all(18),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Title
-              Row(
-                children: [
+              children: [
+                if (otherEid != null) ...[
+                  _buildEidCard(
+                    dialogCtx,
+                    label: 'SE0 (Slot 1)',
+                    eid: currentAid == aidChan1 ? eid : otherEid,
+                    isActive: currentAid == aidChan1,
+                  ),
+                  const SizedBox(height: 10),
+                  _buildEidCard(
+                    dialogCtx,
+                    label: 'SE1 (Slot 2)',
+                    eid: currentAid == aidChan2 ? eid : otherEid,
+                    isActive: currentAid == aidChan2,
+                  ),
+                ] else
+                  _buildEidCard(
+                    dialogCtx,
+                    label: 'EID',
+                    eid: eid,
+                    isActive: true,
+                  ),
+                if (displayData.isNotEmpty) ...[
+                  const SizedBox(height: 14),
                   Container(
-                    padding: const EdgeInsets.all(10),
+                    padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: theme.colorScheme.primary.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(12),
+                      color: tokens.cockpitSurface,
+                      borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                      border: Border.all(color: tokens.border),
                     ),
-                    child: Icon(
-                      Icons.developer_board,
-                      color: theme.colorScheme.primary,
-                      size: 24,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (int i = 0; i < displayData.length; i++) ...[
+                          if (i > 0)
+                            Divider(
+                              height: 16,
+                              color: tokens.borderSubtle,
+                            ),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SizedBox(
+                                width: 96,
+                                child: Text(
+                                  displayData.entries.elementAt(i).key,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: tokens.textSecondary,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: SelectableText(
+                                  displayData.entries.elementAt(i).value,
+                                  style: tokens.monoStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: tokens.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Text(
-                      "ESTK Device Info",
-                      style: AppTheme.defaultFont(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
-                        color: theme.colorScheme.onSurface,
-                      ),
+                ] else ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: tokens.cockpitSurface,
+                      borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                      border: Border.all(color: tokens.border),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.info_outline_rounded,
+                          size: 18,
+                          color: tokens.textSecondary,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            isZh
+                                ? '当前芯片暂无扩展 ESTK 固件元数据'
+                                : 'No ESTK metadata available for this card.',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: tokens.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
-              ),
-              const SizedBox(height: 24),
-
-              // EID Section(s)
-              if (otherEid != null) ...[
-                // Dual-slot device
-                _buildEidCard(
-                  context,
-                  label: "SE0 (Slot 1)",
-                  eid: currentAid == aidChan1 ? eid : otherEid,
-                  isActive: currentAid == aidChan1,
-                ),
-                const SizedBox(height: 12),
-                _buildEidCard(
-                  context,
-                  label: "SE1 (Slot 2)",
-                  eid: currentAid == aidChan2 ? eid : otherEid,
-                  isActive: currentAid == aidChan2,
-                ),
-              ] else ...[
-                // Single slot device
-                _buildEidCard(context, label: "EID", eid: eid, isActive: true),
               ],
-
-              if (displayData.isNotEmpty) ...[
-                const SizedBox(height: 24),
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: AppTheme.surfaceSubtle(context),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: theme.dividerColor.withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (int i = 0; i < displayData.length; i++) ...[
-                        () {
-                          final e = displayData.entries.elementAt(i);
-                          final isLast = i == displayData.length - 1;
-                          return Padding(
-                            padding: EdgeInsets.only(bottom: isLast ? 0 : 16),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  "${e.key}:",
-                                  style: AppTheme.defaultFont(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppTheme.onSurfaceSubtle(context),
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  e.value,
-                                  style: AppTheme.defaultFont(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w500,
-                                    color: theme.colorScheme.onSurface,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        }(),
-                      ],
-                    ],
-                  ),
-                ),
-              ] else ...[
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: AppTheme.surfaceSubtle(context),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.info_outline,
-                        size: 20,
-                        color: AppTheme.onSurfaceSubtle(context),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          "No ESTK metadata available for this card.",
-                          style: AppTheme.defaultFont(
-                            fontSize: 13,
-                            color: AppTheme.onSurfaceSubtle(context),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-
-              const SizedBox(height: 24),
-
-              // Close button
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 12,
-                    ),
-                  ),
-                  child: Text(
-                    "Close",
-                    style: AppTheme.defaultFont(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 14,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
-      ),
-    ),
-  );
+        );
+      },
+    );
   }
 
   Widget _buildEidCard(
@@ -462,97 +430,97 @@ class EstkPlugin extends ProfilePlugin implements SessionPlugin {
     required String eid,
     required bool isActive,
   }) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
 
-    return InkWell(
-      onTap: () {
-        Clipboard.setData(ClipboardData(text: eid));
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('$label copied to clipboard'),
-            duration: const Duration(seconds: 1),
-            behavior: SnackBarBehavior.floating,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () {
+          Clipboard.setData(ClipboardData(text: eid));
+          HapticFeedback.lightImpact();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                Localizations.localeOf(context).languageCode.startsWith('zh')
+                    ? '已复制 $label'
+                    : '$label copied to clipboard',
+              ),
+              duration: const Duration(seconds: 1),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        },
+        borderRadius: BorderRadius.circular(tokens.mediumRadius),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: isActive ? tokens.surfaceActive : tokens.cockpitSurface,
+            borderRadius: BorderRadius.circular(tokens.mediumRadius),
+            border: Border.all(
+              color: isActive ? tokens.borderActive : tokens.border,
+              width: isActive ? 1.4 : 1.0,
+            ),
           ),
-        );
-      },
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: isActive
-              ? theme.colorScheme.primary.withValues(alpha: 0.08)
-              : AppTheme.surfaceSubtle(context),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isActive
-                ? theme.colorScheme.primary.withValues(alpha: 0.3)
-                : theme.dividerColor.withValues(alpha: 0.3),
-            width: isActive ? 1.5 : 1,
-          ),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        label,
-                        style: AppTheme.defaultFont(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.onSurfaceSubtle(context),
-                          letterSpacing: 0.5,
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.textSecondary,
+                            letterSpacing: 0.4,
+                          ),
                         ),
-                      ),
-                      if (isActive) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.primary,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            "ACTIVE",
-                            style: AppTheme.defaultFont(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                              letterSpacing: 0.5,
+                        if (isActive) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 1.5,
+                            ),
+                            decoration: tokens.semanticPillDecoration(
+                              tokens.primary,
+                              radius: 5,
+                            ),
+                            child: Text(
+                              'ACTIVE',
+                              style: tokens.tabularStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                color: tokens.primary,
+                              ),
                             ),
                           ),
-                        ),
+                        ],
                       ],
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    eid,
-                    style: AppTheme.mono(
-                      TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: theme.colorScheme.onSurface,
-                        letterSpacing: 0.5,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      eid,
+                      style: tokens.monoStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.textPrimary,
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Icon(
-              Icons.copy_rounded,
-              size: 18,
-              color: AppTheme.onSurfaceSubtle(context),
-            ),
-          ],
+              const SizedBox(width: 10),
+              Icon(
+                Icons.copy_rounded,
+                size: 17,
+                color: tokens.textSecondary,
+              ),
+            ],
+          ),
         ),
       ),
     );

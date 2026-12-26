@@ -159,6 +159,12 @@ func (c *callRuntime) snapshot() CallState {
 	return c.state
 }
 
+func (c *callRuntime) notifyStateChange() {
+	if c != nil && c.service != nil {
+		c.service.notifyStateChange()
+	}
+}
+
 func (c *callRuntime) setState(state string, err error) {
 	c.mu.Lock()
 	c.state.State = state
@@ -166,6 +172,7 @@ func (c *callRuntime) setState(state string, err error) {
 		c.state.LastError = err.Error()
 	}
 	c.mu.Unlock()
+	c.notifyStateChange()
 }
 
 func (c *callRuntime) allocateMedia(ctx context.Context) (int, error) {
@@ -195,6 +202,7 @@ func (c *callRuntime) allocateMedia(ctx context.Context) (int, error) {
 		c.state.AudioToken = uuid.NewString()
 	}
 	c.mu.Unlock()
+	c.notifyStateChange()
 	return addr.Port, nil
 }
 
@@ -237,6 +245,7 @@ func (c *callRuntime) dial(ctx context.Context, peer string) error {
 	cseq := c.cseq
 	c.mu.Unlock()
 	c.incomingFinalMu.Unlock()
+	c.notifyStateChange()
 
 	port, err := c.allocateMedia(callCtx)
 	if err != nil {
@@ -409,6 +418,7 @@ func (c *callRuntime) watchInvite(ctx context.Context, peer, callID string, cseq
 				c.state.StartedAt = time.Now().UTC().Format(time.RFC3339)
 				c.state.MediaReady = c.remoteRTP != nil
 				c.mu.Unlock()
+				c.notifyStateChange()
 				c.startMedia()
 				return
 			default:
@@ -436,13 +446,15 @@ func (c *callRuntime) watchInvite(ctx context.Context, peer, callID string, cseq
 // failure in the UI.
 func (c *callRuntime) updateProvisionalState(mediaReady bool) bool {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.cancelRequested {
+		c.mu.Unlock()
 		return false
 	}
 	c.state.State = "early"
 	c.state.EarlyMedia = mediaReady
 	c.state.MediaReady = mediaReady
+	c.mu.Unlock()
+	c.notifyStateChange()
 	return mediaReady
 }
 
@@ -463,6 +475,7 @@ func (c *callRuntime) handleRequest(req *sip.Request, responder SIPResponder) {
 		}
 		c.mu.Unlock()
 		if matched {
+			c.notifyStateChange()
 			c.startMedia()
 		}
 	case "CANCEL":
@@ -607,6 +620,7 @@ func (c *callRuntime) handleInvite(req *sip.Request, responder SIPResponder) {
 	c.state = CallState{State: "incoming", Direction: "incoming", Peer: peer, CallID: sipCallIDFromRequest(req), Codec: c.state.Codec, SignalingOK: true}
 	codec := c.state.Codec
 	c.mu.Unlock()
+	c.notifyStateChange()
 	logger.Info("IMS incoming call ringing",
 		logger.String("codec", codec))
 	if err := responder(newIncomingDialogResponse(req, 180, "Ringing", nil, toTag)); err != nil {
@@ -691,6 +705,7 @@ func (c *callRuntime) answer(ctx context.Context) error {
 		c.incomingAnswerPreparing = false
 		c.mu.Unlock()
 		c.incomingFinalMu.Unlock()
+		c.notifyStateChange()
 		return nil
 	}
 	c.mu.Unlock()
@@ -800,6 +815,7 @@ func (c *callRuntime) hangup(ctx context.Context) error {
 		cseq = c.cseq
 	}
 	c.mu.Unlock()
+	c.notifyStateChange()
 	method := sip.BYE
 	if state == "outgoing" || state == "early" {
 		method = sip.CANCEL
@@ -852,6 +868,7 @@ func (c *callRuntime) finish(state string, err error) {
 		c.state.LastError = err.Error()
 	}
 	c.mu.Unlock()
+	c.notifyStateChange()
 	if amr != nil {
 		amr.close()
 	}
@@ -1295,6 +1312,7 @@ func (c *callRuntime) applyRemoteSDP(body []byte, answer bool) error {
 		c.dtmfPayload = byte(dtmfPayloadType)
 	}
 	c.mu.Unlock()
+	c.notifyStateChange()
 	return nil
 }
 
@@ -1400,6 +1418,7 @@ func (c *callRuntime) startMedia() {
 		c.state.MediaReady = false
 		c.state.LastError = "运营商协商了不受支持的语音编码：" + codec
 		c.mu.Unlock()
+		c.notifyStateChange()
 		return
 	}
 	if codec == "AMR" && c.amr == nil {
@@ -1408,6 +1427,7 @@ func (c *callRuntime) startMedia() {
 			c.state.MediaReady = false
 			c.state.LastError = err.Error()
 			c.mu.Unlock()
+			c.notifyStateChange()
 			return
 		}
 		c.amr = amr

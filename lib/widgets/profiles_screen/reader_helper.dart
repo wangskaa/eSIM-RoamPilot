@@ -56,19 +56,16 @@ class ReaderHelper {
 
     if (overrideColor != null) return overrideColor;
 
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final defaultSubtle = AppTheme.onSurfaceSubtle(context);
-
-    if (reader == null) return defaultSubtle;
+    final tokens = PilotThemeTokens.of(context);
+    if (reader == null) return tokens.textSecondary;
 
     final bleType = BleAdapterType.fromReaderId(reader);
     if (bleType != null && bleType != BleAdapterType.simLink) {
-      return isDark ? Colors.blue[300] : Colors.blue[600];
+      return tokens.primary;
     }
 
     if (bleType == BleAdapterType.simLink) {
-      return isDark ? Colors.orange[300] : Colors.orange;
+      return tokens.warning;
     }
 
     if (reader.startsWith('omapi:')) {
@@ -76,14 +73,14 @@ class ReaderHelper {
     }
 
     if (reader.startsWith('tmapi:') || reader.contains('|telephony:')) {
-      return isDark ? Colors.teal[300] : Colors.teal[600];
+      return tokens.secondary;
     }
 
     if (reader.startsWith('remocard:')) {
-      return isDark ? Colors.purple[300] : Colors.purple[600];
+      return tokens.info;
     }
 
-    return defaultSubtle;
+    return tokens.textSecondary;
   }
 
   static bool isPersistent(String? readerId) {

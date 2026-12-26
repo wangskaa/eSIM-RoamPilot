@@ -3,7 +3,9 @@ import '../settings/app_settings.dart';
 import '../plugins/plugin_base.dart';
 import '../plugins/plugin_manager.dart';
 import '../theme/app_theme.dart';
+import '../widgets/common/loading_spinner.dart';
 import '../widgets/common/pilot_visuals.dart';
+import '../widgets/common/simple_dialog_container.dart';
 import '../widgets/styled_header_scaffold.dart';
 import '../widgets/glass/glass_surface.dart';
 import 'dart:io' as io;
@@ -44,6 +46,7 @@ class SettingsPage extends StatelessWidget {
     required Function(T?) onChanged,
   }) {
     final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final currentItem = items.firstWhere(
       (item) => item.value == value,
       orElse: () => items.firstWhere(
@@ -63,18 +66,19 @@ class SettingsPage extends StatelessWidget {
         initialValue: safeValue,
         offset: const Offset(0, 44),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: theme.dividerColor),
+          borderRadius: BorderRadius.circular(tokens.mediumRadius),
+          side: BorderSide(color: tokens.border),
         ),
-        color: theme.colorScheme.surface,
+        color: tokens.surface,
         elevation: 8,
         onSelected: onChanged,
         child: Container(
+          constraints: const BoxConstraints(minHeight: 42),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: theme.dividerColor),
+            color: tokens.cockpitSurface,
+            borderRadius: BorderRadius.circular(tokens.smallRadius),
+            border: Border.all(color: tokens.border),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -82,9 +86,9 @@ class SettingsPage extends StatelessWidget {
               Flexible(
                 child: DefaultTextStyle.merge(
                   style: TextStyle(
-                    color: theme.colorScheme.onSurface,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
+                    color: tokens.textPrimary,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
                   ),
                   child: currentItem.child,
                 ),
@@ -93,7 +97,7 @@ class SettingsPage extends StatelessWidget {
               Icon(
                 Icons.keyboard_arrow_down_rounded,
                 size: 18,
-                color: AppTheme.onSurfaceVerySubtle(context),
+                color: tokens.textSecondary,
               ),
             ],
           ),
@@ -108,23 +112,17 @@ class SettingsPage extends StatelessWidget {
                   Expanded(
                     child: DefaultTextStyle.merge(
                       style: TextStyle(
-                        color: isSelected
-                            ? theme.colorScheme.onSurface
-                            : AppTheme.onSurfaceSubtle(context),
+                        color: isSelected ? tokens.primary : tokens.textPrimary,
                         fontWeight: isSelected
-                            ? FontWeight.w600
-                            : FontWeight.w400,
-                        fontSize: 14,
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        fontSize: 13.5,
                       ),
                       child: item.child,
                     ),
                   ),
                   if (isSelected)
-                    Icon(
-                      Icons.check_rounded,
-                      size: 16,
-                      color: theme.colorScheme.primary,
-                    ),
+                    Icon(Icons.check_rounded, size: 16, color: tokens.primary),
                 ],
               ),
             );
@@ -138,13 +136,38 @@ class SettingsPage extends StatelessWidget {
     final tokens = PilotThemeTokens.of(context);
     if (rawIcon is Container && rawIcon.child is Icon) {
       final inner = rawIcon.child! as Icon;
-      final isDanger = inner.color == Colors.red &&
-          (inner.icon == Icons.delete_forever ||
-              inner.icon == Icons.delete_outline ||
-              inner.icon == Icons.restore);
+      final rawColor = inner.color;
+      final isDanger =
+          rawColor == Colors.red ||
+          rawColor == Colors.redAccent ||
+          inner.icon == Icons.delete_forever ||
+          inner.icon == Icons.delete_forever_outlined ||
+          inner.icon == Icons.delete_outline ||
+          inner.icon == Icons.restore;
+      final isSuccess = rawColor == Colors.green;
+      final isWarning =
+          rawColor == Colors.amber ||
+          rawColor == Colors.orange ||
+          rawColor == Colors.brown;
+      final isTeal = rawColor == Colors.teal;
+      final isInfo =
+          rawColor == Colors.blue ||
+          rawColor == Colors.blueAccent ||
+          rawColor == Colors.blueGrey;
+      final Color tone = isDanger
+          ? tokens.danger
+          : isSuccess
+          ? tokens.success
+          : isWarning
+          ? tokens.warning
+          : isTeal
+          ? tokens.secondary
+          : isInfo
+          ? tokens.info
+          : tokens.primary;
       return PilotIconBox(
         icon: inner.icon ?? Icons.tune_rounded,
-        tone: isDanger ? tokens.danger : tokens.primary,
+        tone: tone,
         size: 36,
         iconSize: 18,
       );
@@ -321,8 +344,16 @@ class SettingsPage extends StatelessWidget {
                           color: Colors.red,
                         ),
                       ),
-                      title: 'Redaction',
-                      subtitle: 'Control on-screen privacy for profile data',
+                      title: Localizations.localeOf(
+                            context,
+                          ).languageCode.startsWith('zh')
+                          ? '隐私脱敏细项'
+                          : 'Redaction',
+                      subtitle: Localizations.localeOf(
+                            context,
+                          ).languageCode.startsWith('zh')
+                          ? '配置卡片列表、通知与日志中的标识符脱敏策略'
+                          : 'Control on-screen privacy for profile data',
                       child: Icon(
                         Icons.chevron_right,
                         color: AppTheme.onSurfaceVerySubtle(context),
@@ -415,7 +446,12 @@ class SettingsPage extends StatelessWidget {
               ];
 
               return MasonryGridView.count(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  16,
+                  16,
+                  28 + MediaQuery.paddingOf(context).bottom,
+                ),
                 crossAxisCount: colCount,
                 mainAxisSpacing: 20,
                 crossAxisSpacing: 20,
@@ -618,14 +654,8 @@ class SettingsPage extends StatelessWidget {
   }
 
   Widget _buildDivider(BuildContext context) {
-    final theme = Theme.of(context);
-    return Divider(
-      height: 1,
-      indent: 72,
-      color: theme.dividerColor.withValues(
-        alpha: theme.brightness == Brightness.dark ? 0.1 : 0.05,
-      ),
-    );
+    final tokens = PilotThemeTokens.of(context);
+    return Divider(height: 1, indent: 68, color: tokens.borderSubtle);
   }
 
   Widget _buildLanguageSelector(BuildContext context, double screenWidth) {
@@ -706,9 +736,14 @@ class SettingsPage extends StatelessWidget {
 
   Widget _buildOtBridgeHintTile(BuildContext context, double screenWidth) {
     final settings = AppSettings();
-    final subtitle = settings.nbridgeProviderAvailable
-        ? 'Root detected. OTBridge is available for Telephony support and OMAPI ARA-M bypass.'
-        : 'Root detected. OTBridge can be used to enable Telephony support and bypass OMAPI ARA-M restrictions.';
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+    final subtitle = isZh
+        ? (settings.nbridgeProviderAvailable
+              ? '已检测到 Root：OTBridge 已就绪，支持 Telephony 与 OMAPI ARA-M 直通'
+              : '已检测到 Root：可配合 OTBridge 启用 Telephony 支持并绕过 OMAPI ARA-M 限制')
+        : (settings.nbridgeProviderAvailable
+              ? 'Root detected. OTBridge is available for Telephony support and OMAPI ARA-M bypass.'
+              : 'Root detected. OTBridge can be used to enable Telephony support and bypass OMAPI ARA-M restrictions.');
 
     return _buildResponsiveTile(
       context,
@@ -721,7 +756,7 @@ class SettingsPage extends StatelessWidget {
         ),
         child: const Icon(Icons.shield_outlined, size: 20, color: Colors.green),
       ),
-      title: 'OTBridge',
+      title: isZh ? 'OTBridge 特权桥接' : 'OTBridge',
       subtitle: subtitle,
       child: Icon(
         settings.nbridgeProviderAvailable
@@ -866,6 +901,18 @@ class SettingsPage extends StatelessWidget {
   Widget _buildRspProxyTile(BuildContext context, double screenWidth) {
     final settings = AppSettings();
     final proxyConfig = settings.rspProxyConfig;
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+    final subLabel = !isZh
+        ? proxyConfig.displayLabel
+        : switch (proxyConfig.mode) {
+            RspProxyMode.direct => '直连 SM-DP+ 服务器',
+            RspProxyMode.forward => proxyConfig.usesForwardProxy
+                ? '正向代理：${proxyConfig.forwardProtocol.toUpperCase()} ${proxyConfig.forwardHost.trim()}:${proxyConfig.forwardPort}'
+                : '正向代理（未配置）',
+            RspProxyMode.reverse => proxyConfig.usesReverseProxy
+                ? '反向代理：${proxyConfig.reverseUrlPrefix.trim()}'
+                : '反向代理（未配置）',
+          };
 
     return _buildResponsiveTile(
       context,
@@ -878,15 +925,19 @@ class SettingsPage extends StatelessWidget {
         ),
         child: const Icon(Icons.hub_outlined, size: 20, color: Colors.teal),
       ),
-      title: 'RSP proxy',
-      subtitle: proxyConfig.displayLabel,
+      title: isZh ? 'RSP 写卡网络代理' : 'RSP proxy',
+      subtitle: subLabel,
       child: Icon(
         Icons.chevron_right,
         color: AppTheme.onSurfaceVerySubtle(context),
       ),
-      onTap: () => showDialog<void>(
+      onTap: () => showGeneralDialog<void>(
         context: context,
-        builder: (context) => const _RspProxyDialog(),
+        barrierDismissible: true,
+        barrierLabel: isZh ? '取消' : 'Cancel',
+        barrierColor: Colors.black.withValues(alpha: 0.62),
+        transitionDuration: const Duration(milliseconds: 180),
+        pageBuilder: (context, anim1, anim2) => const _RspProxyDialog(),
       ),
     );
   }
@@ -991,7 +1042,7 @@ class SettingsPage extends StatelessWidget {
     Function(bool) onChanged, {
     bool enabled = true,
   }) {
-    return Switch(value: value, onChanged: enabled ? onChanged : null);
+    return PilotSwitch(value: value, onChanged: enabled ? onChanged : null);
   }
 
   Widget _buildMssSlider(BuildContext context, double screenWidth) {
@@ -1020,9 +1071,14 @@ class SettingsPage extends StatelessWidget {
         color: AppTheme.onSurfaceVerySubtle(context),
       ),
       onTap: () {
-        showDialog(
+        showGeneralDialog<void>(
           context: context,
-          builder: (context) => _MssSliderDialog(settings: settings),
+          barrierDismissible: true,
+          barrierLabel: l10n.cancel,
+          barrierColor: Colors.black.withValues(alpha: 0.62),
+          transitionDuration: const Duration(milliseconds: 180),
+          pageBuilder: (context, anim1, anim2) =>
+              _MssSliderDialog(settings: settings),
         );
       },
     );
@@ -1236,9 +1292,13 @@ class SettingsPage extends StatelessWidget {
         Icons.chevron_right,
         color: AppTheme.onSurfaceVerySubtle(context),
       ),
-      onTap: () => showDialog<void>(
+      onTap: () => showGeneralDialog<void>(
         context: context,
-        builder: (_) => const _StorageCleanupDialog(),
+        barrierDismissible: true,
+        barrierLabel: '关闭',
+        barrierColor: Colors.black.withValues(alpha: 0.62),
+        transitionDuration: const Duration(milliseconds: 180),
+        pageBuilder: (_, anim1, anim2) => const _StorageCleanupDialog(),
       ),
     );
   }
@@ -1342,22 +1402,33 @@ class SettingsPage extends StatelessWidget {
           if (result != null) {
             final selectedFile = result.files.single;
             if (context.mounted) {
-              final confirmed = await showDialog<bool>(
+              final confirmed = await showGeneralDialog<bool>(
                 context: context,
-                builder: (context) => AlertDialog(
-                  title: Text(l10n.importDatabaseTitle),
-                  content: Text(l10n.importDatabaseContent),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(context, false),
-                      child: Text(l10n.cancel),
+                barrierDismissible: true,
+                barrierLabel: l10n.cancel,
+                barrierColor: Colors.black.withValues(alpha: 0.62),
+                transitionDuration: const Duration(milliseconds: 180),
+                pageBuilder: (dialogCtx, anim1, anim2) {
+                  final tokens = PilotThemeTokens.of(dialogCtx);
+                  return SimpleDialogContainer(
+                    title: l10n.importDatabaseTitle,
+                    secondaryActionLabel: l10n.cancel,
+                    onSecondaryAction: () => Navigator.pop(dialogCtx, false),
+                    primaryActionLabel: l10n.importAction,
+                    onPrimaryAction: () => Navigator.pop(dialogCtx, true),
+                    child: Padding(
+                      padding: const EdgeInsets.all(18),
+                      child: Text(
+                        l10n.importDatabaseContent,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          height: 1.5,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
                     ),
-                    TextButton(
-                      onPressed: () => Navigator.pop(context, true),
-                      child: Text(l10n.importAction),
-                    ),
-                  ],
-                ),
+                  );
+                },
               );
               if (confirmed == true) {
                 if (PlatformX.isMobile) {
@@ -1422,23 +1493,34 @@ class SettingsPage extends StatelessWidget {
       ),
       onTap: () async {
         if (context.mounted) {
-          final confirmed = await showDialog<bool>(
+          final confirmed = await showGeneralDialog<bool>(
             context: context,
-            builder: (context) => AlertDialog(
-              title: Text(l10n.resetDatabaseTitle),
-              content: Text(l10n.resetDatabaseContent),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: Text(l10n.cancel),
+            barrierDismissible: true,
+            barrierLabel: l10n.cancel,
+            barrierColor: Colors.black.withValues(alpha: 0.62),
+            transitionDuration: const Duration(milliseconds: 180),
+            pageBuilder: (dialogCtx, anim1, anim2) {
+              final tokens = PilotThemeTokens.of(dialogCtx);
+              return SimpleDialogContainer(
+                title: l10n.resetDatabaseTitle,
+                secondaryActionLabel: l10n.cancel,
+                onSecondaryAction: () => Navigator.pop(dialogCtx, false),
+                primaryActionLabel: l10n.resetDatabase,
+                isPrimaryDestructive: true,
+                onPrimaryAction: () => Navigator.pop(dialogCtx, true),
+                child: Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Text(
+                    l10n.resetDatabaseContent,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      height: 1.5,
+                      color: tokens.textSecondary,
+                    ),
+                  ),
                 ),
-                TextButton(
-                  onPressed: () => Navigator.pop(context, true),
-                  style: TextButton.styleFrom(foregroundColor: Colors.red),
-                  child: Text(l10n.resetDatabase),
-                ),
-              ],
-            ),
+              );
+            },
           );
           if (confirmed == true) {
             await DatabaseService().resetDatabase();
@@ -1479,6 +1561,9 @@ class SettingsPage extends StatelessWidget {
         color: AppTheme.onSurfaceVerySubtle(context),
       ),
       onTap: () async {
+        final isZh = Localizations.localeOf(
+          context,
+        ).languageCode.startsWith('zh');
         try {
           final dbPath = await DatabaseService().getDatabasePath();
           final dbFile = io.File(dbPath);
@@ -1486,7 +1571,11 @@ class SettingsPage extends StatelessWidget {
           if (!dbFile.existsSync()) {
             if (context.mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text("Database file not found.")),
+                SnackBar(
+                  content: Text(
+                    isZh ? '未找到本地数据库文件。' : 'Database file not found.',
+                  ),
+                ),
               );
             }
             return;
@@ -1499,7 +1588,11 @@ class SettingsPage extends StatelessWidget {
           if (!directory.existsSync()) {
             if (context.mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text("Database folder not found.")),
+                SnackBar(
+                  content: Text(
+                    isZh ? '未找到本地数据库目录。' : 'Database folder not found.',
+                  ),
+                ),
               );
             }
             return;
@@ -1518,7 +1611,13 @@ class SettingsPage extends StatelessWidget {
         } catch (e) {
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text("Failed to open database folder: $e")),
+              SnackBar(
+                content: Text(
+                  isZh
+                      ? '打开数据库目录失败：$e'
+                      : 'Failed to open database folder: $e',
+                ),
+              ),
             );
           }
         }
@@ -1624,8 +1723,12 @@ class SettingsPage extends StatelessWidget {
         ),
         child: const Icon(Icons.terminal, size: 20, color: Colors.blueGrey),
       ),
-      title: 'Log console',
-      subtitle: 'Show a live log tail under the profile list',
+      title: Localizations.localeOf(context).languageCode.startsWith('zh')
+          ? '实时日志浮窗'
+          : 'Log console',
+      subtitle: Localizations.localeOf(context).languageCode.startsWith('zh')
+          ? '在首页卡片列表下方展示实时运行日志流'
+          : 'Show a live log tail under the profile list',
       child: _buildCustomSwitch(
         context,
         settings.showLogConsole,
@@ -1826,22 +1929,29 @@ class SettingsPage extends StatelessWidget {
           ),
           title: l10n.deviceImei,
           subtitle: l10n.deviceImeiSubtitle,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(
-              imeiDigits,
-              style: AppTheme.mono(
-                TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: Theme.of(context).colorScheme.primary,
+          child: Builder(
+            builder: (context) {
+              final tokens = PilotThemeTokens.of(context);
+              return Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
                 ),
-              ),
-            ),
+                decoration: BoxDecoration(
+                  color: tokens.cockpitSurface,
+                  borderRadius: BorderRadius.circular(tokens.smallRadius),
+                  border: Border.all(color: tokens.borderSubtle),
+                ),
+                child: Text(
+                  imeiDigits,
+                  style: tokens.monoStyle(
+                    fontSize: 12,
+                    weight: FontWeight.w700,
+                    color: tokens.primary,
+                  ),
+                ),
+              );
+            },
           ),
           onTap: () => _showImeiEditDialog(context, imeiDigits),
         );
@@ -1851,63 +1961,71 @@ class SettingsPage extends StatelessWidget {
 
   void _showImeiEditDialog(BuildContext context, String currentTac) {
     final controller = TextEditingController(text: currentTac);
+    final l10n = AppLocalizations.of(context)!;
 
-    showDialog(
+    showGeneralDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(AppLocalizations.of(context)!.editDeviceImei),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              AppLocalizations.of(context)!.editDeviceImeiInfo,
-              style: const TextStyle(fontSize: 13),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: controller,
-              autofocus: true,
-              decoration: InputDecoration(
-                labelText: AppLocalizations.of(context)!.imeiDigits,
-                hintText: defaultDeviceTac,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
+      barrierDismissible: true,
+      barrierLabel: l10n.cancel,
+      barrierColor: Colors.black.withValues(alpha: 0.62),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (dialogCtx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(dialogCtx);
+        return SimpleDialogContainer(
+          title: l10n.editDeviceImei,
+          secondaryActionLabel: l10n.cancel,
+          onSecondaryAction: () => Navigator.pop(dialogCtx),
+          primaryActionLabel: l10n.save,
+          onPrimaryAction: () async {
+            try {
+              await AppSettings().setImeiString(controller.text);
+              if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+            } catch (e) {
+              if (!dialogCtx.mounted) return;
+              ScaffoldMessenger.of(
+                dialogCtx,
+              ).showSnackBar(SnackBar(content: Text(e.toString())));
+            }
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  l10n.editDeviceImeiInfo,
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.48,
+                    color: tokens.textSecondary,
+                  ),
                 ),
-                suffixIcon: IconButton(
-                  icon: const Icon(Icons.refresh_rounded),
-                  onPressed: () {
-                    controller.text = defaultDeviceTac;
-                  },
+                const SizedBox(height: 14),
+                PilotLabeledField(
+                  label: l10n.imeiDigits,
+                  child: TextField(
+                    controller: controller,
+                    autofocus: true,
+                    style: tokens.monoStyle(fontSize: 13.5),
+                    maxLength: 15,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      hintText: defaultDeviceTac,
+                      suffixIcon: IconButton(
+                        icon: const Icon(Icons.refresh_rounded, size: 18),
+                        onPressed: () {
+                          controller.text = defaultDeviceTac;
+                        },
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-              style: AppTheme.mono(),
-              maxLength: 15,
+              ],
             ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(AppLocalizations.of(context)!.cancel),
           ),
-          FilledButton(
-            onPressed: () async {
-              try {
-                await AppSettings().setImeiString(controller.text);
-                if (context.mounted) Navigator.pop(context);
-              } catch (e) {
-                if (!context.mounted) return;
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(SnackBar(content: Text(e.toString())));
-              }
-            },
-            child: Text(AppLocalizations.of(context)!.save),
-          ),
-        ],
-      ),
+        );
+      },
     ).whenComplete(
       () => Future<void>.delayed(
         const Duration(milliseconds: 350),
@@ -1938,30 +2056,64 @@ class SettingsPage extends StatelessWidget {
         color: AppTheme.onSurfaceVerySubtle(context),
       ),
       onTap: () {
-        showDialog(
+        final isZh = Localizations.localeOf(
+          context,
+        ).languageCode.startsWith('zh');
+        showGeneralDialog<void>(
           context: context,
-          builder: (dialogContext) => AlertDialog(
-            title: const Text("Build Information"),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text("Version: ${settings.version}"),
-                Text("Build: ${settings.buildNumber}"),
-                const SizedBox(height: 8),
-                Text(
-                  "Commit: ${settings.commitHash}",
-                  style: const TextStyle(fontFamily: 'monospace'),
+          barrierDismissible: true,
+          barrierLabel: l10n.ok,
+          barrierColor: Colors.black.withValues(alpha: 0.62),
+          transitionDuration: const Duration(milliseconds: 180),
+          pageBuilder: (dialogContext, anim1, anim2) {
+            final tokens = PilotThemeTokens.of(dialogContext);
+            return SimpleDialogContainer(
+              title: isZh ? '构建版本信息' : 'Build Information',
+              primaryActionLabel: l10n.ok,
+              onPrimaryAction: () => Navigator.pop(dialogContext),
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: tokens.cockpitSurface,
+                    borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                    border: Border.all(color: tokens.borderSubtle),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${isZh ? '软件版本' : 'Version'}: ${settings.version}',
+                        style: tokens.tabularStyle(
+                          fontSize: 13,
+                          weight: FontWeight.w700,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '${isZh ? '构建编号' : 'Build'}: ${settings.buildNumber}',
+                        style: tokens.tabularStyle(
+                          fontSize: 13,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      SelectableText(
+                        '${isZh ? '提交指纹' : 'Commit'}: ${settings.commitHash}',
+                        style: tokens.monoStyle(
+                          fontSize: 12,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: Text(l10n.ok),
               ),
-            ],
-          ),
+            );
+          },
         );
       },
     );
@@ -2008,134 +2160,173 @@ class _RspProxyDialogState extends State<_RspProxyDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+    final modeIdx = switch (_mode) {
+      RspProxyMode.direct => 0,
+      RspProxyMode.forward => 1,
+      RspProxyMode.reverse => 2,
+    };
 
-    return AlertDialog(
-      title: const Text('RSP proxy'),
-      content: SingleChildScrollView(
+    return SimpleDialogContainer(
+      title: isZh ? 'RSP 写卡网络代理' : 'RSP proxy',
+      secondaryActionLabel: isZh ? '取消' : 'Cancel',
+      onSecondaryAction: () => Navigator.of(context).pop(),
+      primaryActionLabel: isZh ? '保存' : 'Save',
+      onPrimaryAction: _save,
+      child: Padding(
+        padding: const EdgeInsets.all(18),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SegmentedButton<RspProxyMode>(
-              segments: const [
-                ButtonSegment(
-                  value: RspProxyMode.direct,
-                  icon: Icon(Icons.public),
-                  label: Text('Direct'),
-                ),
-                ButtonSegment(
-                  value: RspProxyMode.forward,
-                  icon: Icon(Icons.route_outlined),
-                  label: Text('Forward'),
-                ),
-                ButtonSegment(
-                  value: RspProxyMode.reverse,
-                  icon: Icon(Icons.alt_route),
-                  label: Text('Reverse'),
-                ),
-              ],
-              selected: {_mode},
-              onSelectionChanged: (selected) {
+            PilotSegmentedBar(
+              compact: true,
+              selectedIndex: modeIdx,
+              onChanged: (idx) {
                 setState(() {
-                  _mode = selected.first;
+                  _mode = RspProxyMode.values[idx];
                   _errorText = null;
                 });
               },
+              items: [
+                PilotSegmentItem(
+                  icon: Icons.public_rounded,
+                  label: isZh ? '直连' : 'Direct',
+                ),
+                PilotSegmentItem(
+                  icon: Icons.route_outlined,
+                  label: isZh ? '正向代理' : 'Forward',
+                ),
+                PilotSegmentItem(
+                  icon: Icons.alt_route_rounded,
+                  label: isZh ? '反向代理' : 'Reverse',
+                ),
+              ],
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
             if (_mode == RspProxyMode.forward) ...[
-              DropdownButtonFormField<String>(
-                initialValue: _forwardProtocol,
-                decoration: const InputDecoration(
-                  labelText: 'Protocol',
-                  border: OutlineInputBorder(),
+              PilotLabeledField(
+                label: isZh ? '代理协议' : 'Protocol',
+                child: PilotSegmentedBar(
+                  compact: true,
+                  selectedIndex: _forwardProtocol == 'socks' ? 1 : 0,
+                  onChanged: (idx) {
+                    setState(
+                      () => _forwardProtocol = idx == 1 ? 'socks' : 'http',
+                    );
+                  },
+                  items: const [
+                    PilotSegmentItem(label: 'HTTP'),
+                    PilotSegmentItem(label: 'SOCKS5'),
+                  ],
                 ),
-                items: const [
-                  DropdownMenuItem(value: 'http', child: Text('HTTP')),
-                  DropdownMenuItem(value: 'socks', child: Text('SOCKS')),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    flex: 68,
+                    child: PilotLabeledField(
+                      label: isZh ? '代理主机' : 'Proxy host',
+                      child: TextField(
+                        controller: _forwardHostController,
+                        style: tokens.tabularStyle(fontSize: 13),
+                        decoration: const InputDecoration(
+                          hintText: '127.0.0.1',
+                        ),
+                        textInputAction: TextInputAction.next,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 32,
+                    child: PilotLabeledField(
+                      label: isZh ? '端口' : 'Port',
+                      child: TextField(
+                        controller: _forwardPortController,
+                        style: tokens.tabularStyle(fontSize: 13),
+                        decoration: const InputDecoration(hintText: '8080'),
+                        keyboardType: TextInputType.number,
+                      ),
+                    ),
+                  ),
                 ],
-                onChanged: (value) {
-                  if (value != null) {
-                    setState(() => _forwardProtocol = value);
-                  }
-                },
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _forwardHostController,
-                decoration: const InputDecoration(
-                  labelText: 'Proxy host',
-                  hintText: '127.0.0.1',
-                  border: OutlineInputBorder(),
-                ),
-                textInputAction: TextInputAction.next,
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _forwardPortController,
-                decoration: const InputDecoration(
-                  labelText: 'Proxy port',
-                  hintText: '8080',
-                  border: OutlineInputBorder(),
-                ),
-                keyboardType: TextInputType.number,
               ),
             ] else if (_mode == RspProxyMode.reverse) ...[
-              TextField(
-                controller: _reversePrefixController,
-                decoration: const InputDecoration(
-                  labelText: 'URL prefix',
-                  hintText: 'https://proxy.example/rsp',
-                  border: OutlineInputBorder(),
+              PilotLabeledField(
+                label: isZh ? '反向代理 URL 前缀' : 'URL prefix',
+                child: TextField(
+                  controller: _reversePrefixController,
+                  style: tokens.tabularStyle(fontSize: 13),
+                  decoration: const InputDecoration(
+                    hintText: 'https://proxy.example/rsp',
+                  ),
+                  keyboardType: TextInputType.url,
                 ),
-                keyboardType: TextInputType.url,
               ),
               const SizedBox(height: 8),
               Text(
-                'Requests become: prefix / RSP host / gsma/rsp2/es9plus / endpoint',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: AppTheme.onSurfaceSubtle(context),
-                ),
+                isZh
+                    ? '实际请求路径：前缀 / RSP 域名 / gsma/rsp2/es9plus / 接口名'
+                    : 'Requests become: prefix / RSP host / gsma/rsp2/es9plus / endpoint',
+                style: TextStyle(fontSize: 12, color: tokens.textSecondary),
               ),
             ] else
               Text(
-                'RSP requests connect directly to the SM-DP+ or SM-DS host.',
-                style: TextStyle(color: AppTheme.onSurfaceSubtle(context)),
+                isZh
+                    ? '写卡与通知上报将直接连接运营商 SM-DP+ / SM-DS 服务器。'
+                    : 'RSP requests connect directly to the SM-DP+ or SM-DS host.',
+                style: TextStyle(fontSize: 12.5, color: tokens.textSecondary),
               ),
             if (_errorText != null) ...[
               const SizedBox(height: 12),
-              Text(
-                _errorText!,
-                style: TextStyle(color: theme.colorScheme.error),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(9),
+                decoration: tokens.semanticPillDecoration(
+                  tokens.danger,
+                  radius: tokens.smallRadius,
+                ),
+                child: Text(
+                  _errorText!,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.danger,
+                  ),
+                ),
               ),
             ],
           ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(onPressed: _save, child: const Text('Save')),
-      ],
     );
   }
 
   Future<void> _save() async {
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
     final forwardHost = _forwardHostController.text.trim();
     final forwardPort = RspProxyConfig.parsePort(_forwardPortController.text);
     final reversePrefix = _reversePrefixController.text.trim();
 
     if (_mode == RspProxyMode.forward) {
       if (forwardHost.isEmpty) {
-        setState(() => _errorText = 'Proxy host is required.');
+        setState(
+          () => _errorText = isZh
+              ? '请填写正向代理主机地址。'
+              : 'Proxy host is required.',
+        );
         return;
       }
       if (forwardPort == null) {
-        setState(() => _errorText = 'Proxy port must be 1-65535.');
+        setState(
+          () => _errorText = isZh
+              ? '代理端口必须是 1 - 65535 之间的整数。'
+              : 'Proxy port must be 1-65535.',
+        );
         return;
       }
     }
@@ -2148,7 +2339,11 @@ class _RspProxyDialogState extends State<_RspProxyDialog> {
           (uri.scheme == 'http' || uri.scheme == 'https') &&
           uri.host.isNotEmpty;
       if (!valid) {
-        setState(() => _errorText = 'Enter an absolute HTTP or HTTPS URL.');
+        setState(
+          () => _errorText = isZh
+              ? '请输入以 http:// 或 https:// 开头的完整反向代理 URL。'
+              : 'Enter an absolute HTTP or HTTPS URL.',
+        );
         return;
       }
     }
@@ -2186,57 +2381,64 @@ class _MssSliderDialogState extends State<_MssSliderDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final l10n = AppLocalizations.of(context)!;
 
-    return AlertDialog(
-      title: Text(l10n.apduMaxSegmentSize),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            l10n.apduMaxSegmentSizeSubtitle,
-            style: TextStyle(
-              fontSize: 12,
-              color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+    return SimpleDialogContainer(
+      title: l10n.apduMaxSegmentSize,
+      secondaryActionLabel: l10n.cancel,
+      onSecondaryAction: () => Navigator.pop(context),
+      primaryActionLabel: l10n.save,
+      onPrimaryAction: () {
+        widget.settings.setMss(_value);
+        Navigator.pop(context);
+      },
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              l10n.apduMaxSegmentSizeSubtitle,
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.45,
+                color: tokens.textSecondary,
+              ),
             ),
-          ),
-          const SizedBox(height: 24),
-          Text(
-            '$_value',
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-              color: theme.colorScheme.primary,
+            const SizedBox(height: 18),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+              decoration: BoxDecoration(
+                color: tokens.cockpitSurface,
+                borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                border: Border.all(color: tokens.borderSubtle),
+              ),
+              child: Text(
+                '$_value',
+                style: tokens.tabularStyle(
+                  fontSize: 24,
+                  weight: FontWeight.w800,
+                  color: tokens.primary,
+                ),
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
-          Slider(
-            value: _value.toDouble(),
-            min: 128,
-            max: 255,
-            divisions: 127,
-            onChanged: (v) {
-              setState(() {
-                _value = v.toInt();
-              });
-            },
-          ),
-        ],
+            const SizedBox(height: 8),
+            Slider(
+              value: _value.toDouble(),
+              min: 128,
+              max: 255,
+              divisions: 127,
+              activeColor: tokens.primary,
+              onChanged: (v) {
+                setState(() {
+                  _value = v.toInt();
+                });
+              },
+            ),
+          ],
+        ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(l10n.cancel),
-        ),
-        FilledButton(
-          onPressed: () {
-            widget.settings.setMss(_value);
-            Navigator.pop(context);
-          },
-          child: Text(l10n.save),
-        ),
-      ],
     );
   }
 }
@@ -2309,183 +2511,225 @@ class _StorageCleanupDialogState extends State<_StorageCleanupDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final rep = _report;
-    return AlertDialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
-      title: const Text('存储空间与缓存清理'),
-      content: SizedBox(
-        width: 440,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    final canClean =
+        !_cleaning &&
+        (_clearLogs ||
+            _clearTemp ||
+            _clearIconsAndStatus ||
+            _compactDb ||
+            _clearSmsRelayHistory);
+
+    Widget buildCleanRow({
+      required bool value,
+      required ValueChanged<bool>? onChanged,
+      required String title,
+      required String subtitle,
+    }) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            color: tokens.cockpitSurface,
+            borderRadius: BorderRadius.circular(tokens.smallRadius + 1),
+            border: Border.all(
+              color: value
+                  ? tokens.primary.withValues(alpha: 0.3)
+                  : tokens.borderSubtle,
+            ),
+          ),
+          child: Row(
             children: [
-              if (_loading)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 20),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (rep != null)
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  margin: const EdgeInsets.only(bottom: 10),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHighest
-                        .withValues(alpha: 0.55),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '当前本地占用：${StorageUsageReport.formatBytes(rep.totalFootprintBytes)}',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.textPrimary,
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '• 数据库文件：${StorageUsageReport.formatBytes(rep.databaseBytes)}\n'
-                        '• 临时文件与图片缓存：${StorageUsageReport.formatBytes(rep.tempCacheBytes)}\n'
-                        '• 日志缓冲：内存 ${rep.inMemoryLogCount} 条 · 文件 ${StorageUsageReport.formatBytes(rep.logFileBytes)}',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                ),
-              CheckboxListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                value: _clearLogs,
-                onChanged: _cleaning
-                    ? null
-                    : (v) => setState(() => _clearLogs = v ?? true),
-                title: const Text('清空应用日志与 VoWiFi 连接日志'),
-                subtitle: Text(
-                  rep == null
-                      ? '内存环形缓冲与会话日志文件'
-                      : '内存 ${rep.inMemoryLogCount} 条 · 文件 ${StorageUsageReport.formatBytes(rep.logFileBytes)}',
-                ),
-              ),
-              CheckboxListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                value: _clearTemp,
-                onChanged: _cleaning
-                    ? null
-                    : (v) => setState(() => _clearTemp = v ?? true),
-                title: const Text('清理临时文件与网络图片缓存'),
-                subtitle: Text(
-                  rep == null
-                      ? '扫码选图临时副本与图片缓存'
-                      : '当前 ${StorageUsageReport.formatBytes(rep.tempCacheBytes)}',
-                ),
-              ),
-              CheckboxListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                value: _clearIconsAndStatus,
-                onChanged: _cleaning
-                    ? null
-                    : (v) => setState(() => _clearIconsAndStatus = v ?? true),
-                title: const Text('清理运营商图标与卡片状态缓存'),
-                subtitle: Text(
-                  rep == null
-                      ? '下次联网自动按需重新缓存'
-                      : '图标 ${rep.cachedIconCount} 个 · 状态缓存 ${rep.cachedStatusCount} 条',
-                ),
-              ),
-              CheckboxListTile(
-                dense: true,
-                contentPadding: EdgeInsets.zero,
-                value: _compactDb,
-                onChanged: _cleaning
-                    ? null
-                    : (v) => setState(() => _compactDb = v ?? true),
-                title: const Text('物理清除已删残余并压缩数据库 (VACUUM)'),
-                subtitle: Text(
-                  rep == null
-                      ? '释放 SQLite 闲置页与 WAL 日志体积'
-                      : '待回收已删残余 ${rep.softDeletedRecordCount} 条',
-                ),
-              ),
-              if (PlatformX.isAndroid)
-                CheckboxListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  value: _clearSmsRelayHistory,
-                  onChanged: _cleaning
-                      ? null
-                      : (v) => setState(() => _clearSmsRelayHistory = v ?? false),
-                  title: const Text('同时清空短信转发历史记录（可选）'),
-                  subtitle: const Text('仅清空历史列表，保留 Bot / Webhook 配置'),
-                ),
-              const SizedBox(height: 8),
-              Text(
-                '安全说明：清理操作不会删除任何 eSIM 卡片、别名标签、未启用 LPA 卡片库、保号账本、服务绑定台账或未删除的 VoWiFi 短信/通话记录。',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              if (_resultSummary != null) ...[
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Colors.green.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    _resultSummary!,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: Colors.green.shade800,
-                      fontWeight: FontWeight.w600,
                     ),
-                  ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: tokens.tabularStyle(
+                        fontSize: 11.5,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
+              const SizedBox(width: 8),
+              PilotSwitch(
+                value: value,
+                semanticLabel: title,
+                onChanged: onChanged,
+              ),
             ],
           ),
         ),
+      );
+    }
+
+    return SimpleDialogContainer(
+      title: '存储空间与缓存清理',
+      maxWidth: 440,
+      headerAction: TextButton.icon(
+        onPressed: _cleaning
+            ? null
+            : () {
+                Navigator.of(context).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const AppLogsPage(),
+                  ),
+                );
+              },
+        style: TextButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          minimumSize: const Size(0, 32),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+        ),
+        icon: const Icon(Icons.article_outlined, size: 15),
+        label: const Text('运行日志', style: TextStyle(fontSize: 12)),
       ),
-      actions: [
-        TextButton(
-          onPressed: _cleaning
-              ? null
-              : () {
-                  Navigator.of(context).pop();
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const AppLogsPage(),
+      isLoading: _cleaning,
+      secondaryActionLabel: '关闭',
+      onSecondaryAction: _cleaning ? null : () => Navigator.of(context).pop(),
+      primaryActionLabel: '立即清理',
+      onPrimaryAction: canClean ? _runCleanup : null,
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_loading)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 20),
+                child: Center(
+                  child: LoadingSpinner(size: 28, color: tokens.primary),
+                ),
+              )
+            else if (rep != null)
+              Container(
+                padding: const EdgeInsets.all(12),
+                margin: const EdgeInsets.only(bottom: 10),
+                decoration: BoxDecoration(
+                  color: tokens.cockpitSurface,
+                  borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                  border: Border.all(color: tokens.borderSubtle),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '当前本地占用：${StorageUsageReport.formatBytes(rep.totalFootprintBytes)}',
+                      style: tokens.tabularStyle(
+                        fontSize: 13.5,
+                        weight: FontWeight.w800,
+                        color: tokens.textPrimary,
+                      ),
                     ),
-                  );
-                },
-          child: const Text('查看运行日志'),
+                    const SizedBox(height: 5),
+                    Text(
+                      '• 数据库文件：${StorageUsageReport.formatBytes(rep.databaseBytes)}\n'
+                      '• 临时文件与图片缓存：${StorageUsageReport.formatBytes(rep.tempCacheBytes)}\n'
+                      '• 日志缓冲：内存 ${rep.inMemoryLogCount} 条 · 文件 ${StorageUsageReport.formatBytes(rep.logFileBytes)}',
+                      style: tokens.tabularStyle(
+                        fontSize: 11.5,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            buildCleanRow(
+              value: _clearLogs,
+              onChanged: _cleaning
+                  ? null
+                  : (v) => setState(() => _clearLogs = v),
+              title: '清空应用日志与 VoWiFi 连接日志',
+              subtitle: rep == null
+                  ? '内存环形缓冲与会话日志文件'
+                  : '内存 ${rep.inMemoryLogCount} 条 · 文件 ${StorageUsageReport.formatBytes(rep.logFileBytes)}',
+            ),
+            buildCleanRow(
+              value: _clearTemp,
+              onChanged: _cleaning
+                  ? null
+                  : (v) => setState(() => _clearTemp = v),
+              title: '清理临时文件与网络图片缓存',
+              subtitle: rep == null
+                  ? '扫码选图临时副本与图片缓存'
+                  : '当前 ${StorageUsageReport.formatBytes(rep.tempCacheBytes)}',
+            ),
+            buildCleanRow(
+              value: _clearIconsAndStatus,
+              onChanged: _cleaning
+                  ? null
+                  : (v) => setState(() => _clearIconsAndStatus = v),
+              title: '清理运营商图标与卡片状态缓存',
+              subtitle: rep == null
+                  ? '下次联网自动按需重新缓存'
+                  : '图标 ${rep.cachedIconCount} 个 · 状态缓存 ${rep.cachedStatusCount} 条',
+            ),
+            buildCleanRow(
+              value: _compactDb,
+              onChanged: _cleaning
+                  ? null
+                  : (v) => setState(() => _compactDb = v),
+              title: '物理清除已删残余并压缩数据库 (VACUUM)',
+              subtitle: rep == null
+                  ? '释放 SQLite 闲置页与 WAL 日志体积'
+                  : '待回收已删残余 ${rep.softDeletedRecordCount} 条',
+            ),
+            if (PlatformX.isAndroid)
+              buildCleanRow(
+                value: _clearSmsRelayHistory,
+                onChanged: _cleaning
+                    ? null
+                    : (v) => setState(() => _clearSmsRelayHistory = v),
+                title: '同时清空短信转发历史记录（可选）',
+                subtitle: '仅清空历史列表，保留 Bot / Webhook 配置',
+              ),
+            const SizedBox(height: 6),
+            Text(
+              '安全说明：清理操作不会删除任何 eSIM 卡片、别名标签、未启用 LPA 卡片库、保号账本、服务绑定台账或未删除的 VoWiFi 短信/通话记录。',
+              style: TextStyle(
+                fontSize: 11.5,
+                height: 1.45,
+                color: tokens.textTertiary,
+              ),
+            ),
+            if (_resultSummary != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: tokens.semanticPillDecoration(
+                  tokens.success,
+                  radius: tokens.smallRadius + 1,
+                ),
+                child: Text(
+                  _resultSummary!,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.45,
+                    color: tokens.success,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ],
         ),
-        TextButton(
-          onPressed: _cleaning ? null : () => Navigator.of(context).pop(),
-          child: const Text('关闭'),
-        ),
-        FilledButton.icon(
-          onPressed: _cleaning ||
-                  (!_clearLogs &&
-                      !_clearTemp &&
-                      !_clearIconsAndStatus &&
-                      !_compactDb &&
-                      !_clearSmsRelayHistory)
-              ? null
-              : _runCleanup,
-          icon: _cleaning
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.cleaning_services_rounded, size: 18),
-          label: const Text('立即清理'),
-        ),
-      ],
+      ),
     );
   }
 }

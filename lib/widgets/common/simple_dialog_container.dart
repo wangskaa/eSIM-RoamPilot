@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 
-import '../../settings/app_settings.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/platform_adapter.dart';
-import '../glass/glass_surface.dart';
 import 'loading_spinner.dart';
 
+/// Unified Titanium Cockpit Modal Dialog Shell (`20dp` radius, `44% : 56%`
+/// proportional dual-action footer, measured `64%` high-contrast backdrop).
 class SimpleDialogContainer extends StatelessWidget {
   final String title;
   final Widget child;
@@ -17,6 +17,7 @@ class SimpleDialogContainer extends StatelessWidget {
   final bool isPrimaryDestructive;
   final bool isSecondaryDestructive;
   final Widget? headerAction;
+  final double maxWidth;
 
   const SimpleDialogContainer({
     super.key,
@@ -30,6 +31,7 @@ class SimpleDialogContainer extends StatelessWidget {
     this.isPrimaryDestructive = false,
     this.isSecondaryDestructive = false,
     this.headerAction,
+    this.maxWidth = 412,
   });
 
   @override
@@ -43,35 +45,34 @@ class SimpleDialogContainer extends StatelessWidget {
         keyboardInset > 0 &&
         !mediaQuery.disableAnimations;
 
-    final isGlass = AppSettings().enableGlassUi || tokens.isGlass;
-    final dialogRadius = tokens.cardRadius;
+    const dialogRadius = 20.0;
+    final hasBothActions =
+        secondaryActionLabel != null && primaryActionLabel != null;
 
     final Widget contentColumn = Container(
-      width: isSmallScreen ? double.infinity : 420,
-      constraints: const BoxConstraints(maxHeight: 620),
+      width: isSmallScreen ? double.infinity : maxWidth,
+      constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: 620),
       decoration: BoxDecoration(
-        color: isGlass ? Colors.transparent : tokens.surface,
+        color: tokens.surface,
         borderRadius: BorderRadius.circular(dialogRadius),
-        border: isGlass ? null : Border.all(color: tokens.border),
-        boxShadow: isGlass
-            ? null
-            : [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: tokens.isDark ? 0.42 : 0.14),
-                  blurRadius: 24,
-                  offset: const Offset(0, 10),
-                ),
-              ],
+        border: Border.all(color: tokens.border),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: tokens.isDark ? 0.50 : 0.16),
+            blurRadius: 28,
+            offset: const Offset(0, 12),
+          ),
+        ],
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Padding(
             padding: EdgeInsets.fromLTRB(
-              isSmallScreen ? 18 : 24,
-              isSmallScreen ? 16 : 22,
-              isSmallScreen ? 18 : 24,
-              isSmallScreen ? 12 : 16,
+              isSmallScreen ? 18 : 22,
+              isSmallScreen ? 16 : 20,
+              isSmallScreen ? 14 : 18,
+              isSmallScreen ? 12 : 14,
             ),
             child: Row(
               children: [
@@ -79,8 +80,9 @@ class SimpleDialogContainer extends StatelessWidget {
                   child: Text(
                     title,
                     style: TextStyle(
-                      fontSize: isSmallScreen ? 17.5 : 19.5,
+                      fontSize: 17,
                       fontWeight: FontWeight.w700,
+                      letterSpacing: -0.3,
                       color: tokens.textPrimary,
                     ),
                   ),
@@ -89,23 +91,27 @@ class SimpleDialogContainer extends StatelessWidget {
               ],
             ),
           ),
-          Divider(height: 1, color: tokens.border),
+          Divider(height: 1, color: tokens.borderSubtle),
           Flexible(
             child: RepaintBoundary(
-              child: SingleChildScrollView(child: child),
+              child: Material(
+                type: MaterialType.transparency,
+                child: SingleChildScrollView(child: child),
+              ),
             ),
           ),
           if (secondaryActionLabel != null || primaryActionLabel != null) ...[
-            Divider(height: 1, color: tokens.border),
+            Divider(height: 1, color: tokens.borderSubtle),
             RepaintBoundary(
               child: Padding(
-                padding: EdgeInsets.all(isSmallScreen ? 16 : 20),
+                padding: EdgeInsets.all(isSmallScreen ? 14 : 18),
                 child: Row(
                   children: [
                     if (secondaryActionLabel != null)
                       Expanded(
+                        flex: hasBothActions ? 44 : 1,
                         child: SizedBox(
-                          height: 48,
+                          height: 46,
                           child: TextButton(
                             onPressed: isLoading
                                 ? null
@@ -115,14 +121,17 @@ class SimpleDialogContainer extends StatelessWidget {
                               backgroundColor: tokens.surfaceElevated,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(
-                                  tokens.smallRadius,
+                                  tokens.smallRadius + 1,
                                 ),
                                 side: BorderSide(color: tokens.border),
                               ),
                             ),
                             child: Text(
                               secondaryActionLabel!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
+                                fontSize: 13.5,
                                 fontWeight: FontWeight.w600,
                                 color: isSecondaryDestructive
                                     ? tokens.danger
@@ -132,39 +141,37 @@ class SimpleDialogContainer extends StatelessWidget {
                           ),
                         ),
                       ),
-                    if (secondaryActionLabel != null &&
-                        primaryActionLabel != null)
-                      const SizedBox(width: 10),
+                    if (hasBothActions) const SizedBox(width: 10),
                     if (primaryActionLabel != null)
                       Expanded(
+                        flex: hasBothActions ? 56 : 1,
                         child: SizedBox(
-                          height: 48,
+                          height: 46,
                           child: FilledButton(
                             onPressed: isLoading ? null : onPrimaryAction,
                             style: FilledButton.styleFrom(
                               backgroundColor: isPrimaryDestructive
                                   ? tokens.danger
-                                  : tokens.primary,
-                              foregroundColor: isPrimaryDestructive
-                                  ? Colors.white
-                                  : tokens.onPrimary,
+                                  : tokens.primarySolid,
+                              foregroundColor: Colors.white,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(
-                                  tokens.smallRadius,
+                                  tokens.smallRadius + 1,
                                 ),
                               ),
                             ),
                             child: isLoading
-                                ? LoadingSpinner(
-                                    size: 20,
+                                ? const LoadingSpinner(
+                                    size: 19,
                                     strokeWidth: 2,
-                                    color: isPrimaryDestructive
-                                        ? Colors.white
-                                        : tokens.onPrimary,
+                                    color: Colors.white,
                                   )
                                 : Text(
                                     primaryActionLabel!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
+                                      fontSize: 13.5,
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
@@ -184,10 +191,11 @@ class SimpleDialogContainer extends StatelessWidget {
       child: Material(
         color: Colors.transparent,
         child: Padding(
-          padding: EdgeInsets.all(isSmallScreen ? 12 : 24),
-          child: isGlass
-              ? GlassSurface(radius: dialogRadius, child: contentColumn)
-              : contentColumn,
+          padding: EdgeInsets.symmetric(
+            horizontal: isSmallScreen ? 18 : 24,
+            vertical: isSmallScreen ? 16 : 24,
+          ),
+          child: contentColumn,
         ),
       ),
     );

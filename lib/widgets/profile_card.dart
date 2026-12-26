@@ -1,24 +1,26 @@
-import 'package:flutter/material.dart';
 import 'dart:convert';
 import 'dart:typed_data';
-import '../utils/profile_tag_utils.dart';
+
+import 'package:flutter/material.dart';
+
+import '../l10n/app_localizations.dart';
 import '../models/euicc_profile.dart';
-import '../settings/app_settings.dart';
-import '../utils/iccid_formatter.dart';
+import '../plugins/plugin_manager.dart';
+import '../services/card_ledger_service.dart';
 import '../services/database_service.dart';
 import '../services/operator_icon_service.dart';
+import '../services/profile_size_prediction_service.dart';
+import '../services/remote_gateway_service.dart';
+import '../settings/app_settings.dart';
+import '../theme/pilot_theme_tokens.dart';
+import '../utils/iccid_formatter.dart';
+import '../utils/profile_redaction.dart';
+import '../utils/profile_tag_utils.dart';
 import '../utils/size_formatter.dart';
+import '../vowifi/session_owner.dart';
 import 'common/loading_spinner.dart';
 import 'common/pilot_visuals.dart';
-import '../theme/app_theme.dart';
-import 'glass/glass_surface.dart';
-import '../l10n/app_localizations.dart';
-import '../services/profile_size_prediction_service.dart';
-import '../services/card_ledger_service.dart';
-import '../vowifi/session_owner.dart';
-import '../plugins/plugin_manager.dart';
 import 'profile_card_bottom.dart';
-import '../utils/profile_redaction.dart';
 
 class _Base64ImageCache {
   static const int _maxEntries = 128;
@@ -40,17 +42,26 @@ class _Base64ImageCache {
   }
 }
 
+/// eSIM Profile Card supporting two Titanium Cockpit tiers:
+/// - `isHero == true`: Unified Metallic Brushed-Titanium Hero Card (`ACTIVE`)
+///   with `16.5:1` / `15.4:1` contrast, adaptive telemetry, anti-mistap switch
+///   safety partition, and optional docked `embeddedVoWifiBay`.
+/// - `isHero == false`: Clean 2-Line Disambiguated Standby Card (or `52dp`
+///   single-row High-Density strip when `isCompact == true`).
 class ProfileCard extends StatelessWidget {
   final EuiccProfile profile;
   final bool isToggling;
   final bool isDeleting;
   final bool isLocked;
   final bool isCompact;
+  final bool isHero;
+  final Widget? embeddedVoWifiBay;
   final Function(bool) onToggle;
   final VoidCallback? onDelete;
   final VoidCallback? onMenu;
+  final void Function(Offset globalPosition)? onSecondaryMenuAt;
   final VoidCallback? onTagTap;
-  final String? eid; // Add EID to look up storage
+  final String? eid;
   final GlobalKey? cardKey;
 
   const ProfileCard({
@@ -59,6 +70,7 @@ class ProfileCard extends StatelessWidget {
     required this.onToggle,
     this.onDelete,
     this.onMenu,
+    this.onSecondaryMenuAt,
     this.onTagTap,
     this.eid,
     this.cardKey,
@@ -66,250 +78,540 @@ class ProfileCard extends StatelessWidget {
     this.isDeleting = false,
     this.isLocked = false,
     this.isCompact = false,
+    this.isHero = false,
+    this.embeddedVoWifiBay,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = PilotThemeTokens.of(context);
+    final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     final displayName = ProfileRedaction.displayName(profile);
     final displayIccid = ProfileRedaction.redactIccid(profile.iccid);
     final displayTags = ProfileRedaction.tags(profile.tags);
     final operatorSummary = ProfileRedaction.operatorSummary(profile);
+    final bottomData = PluginManager().getMergedProfileCardBottomData(profile);
+    final hasBottomData = bottomData != null && !bottomData.isEmpty;
+    final heroMode = isHero && !isCompact;
+    final radius = isCompact ? tokens.mediumRadius : tokens.cardRadius;
 
-    final glass = AppSettings().enableGlassUi || tokens.isGlass;
+    final decoration = heroMode
+        ? BoxDecoration(
+            gradient: tokens.heroCardGradient,
+            borderRadius: BorderRadius.circular(radius),
+            border: Border.all(color: tokens.borderActive, width: 1.5),
+            boxShadow: [
+              BoxShadow(
+                color: tokens.primarySolid.withValues(
+                  alpha: tokens.isDark ? 0.16 : 0.08,
+                ),
+                blurRadius: 16,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          )
+        : BoxDecoration(
+            color: profile.enabled ? tokens.surfaceActive : tokens.surface,
+            borderRadius: BorderRadius.circular(radius),
+            border: Border.all(
+              color: profile.enabled ? tokens.borderActive : tokens.border,
+              width: profile.enabled ? 1.5 : 1.0,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(
+                  alpha: tokens.isDark ? 0.18 : 0.03,
+                ),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          );
 
-    final Widget body = AnimatedScale(
-        scale: isDeleting ? 0.95 : 1.0,
-        duration: const Duration(milliseconds: 220),
-        child: AnimatedOpacity(
-          opacity: isDeleting ? 0.6 : 1.0,
-          duration: const Duration(milliseconds: 220),
-          child: ThemeIndustrialOverlay(
-            active: profile.enabled,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(tokens.cardRadius),
-              child: Material(
-                key: cardKey,
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: onMenu,
-                  onLongPress: onMenu,
-                  onSecondaryTap: onMenu,
+    return AnimatedScale(
+      scale: isDeleting ? 0.96 : 1.0,
+      duration: Duration(milliseconds: reduceMotion ? 0 : 200),
+      child: AnimatedOpacity(
+        opacity: isDeleting ? 0.58 : 1.0,
+        duration: Duration(milliseconds: reduceMotion ? 0 : 200),
+        child: Container(
+          key: cardKey,
+          margin: EdgeInsets.only(bottom: isCompact ? 7 : (heroMode ? 14 : 9)),
+          decoration: decoration,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(radius),
+            child: Stack(
+              children: [
+                if (heroMode)
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: 3.5,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [tokens.primarySolid, tokens.success],
+                        ),
+                      ),
+                    ),
+                  ),
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (heroMode)
+                      _buildHeroFace(
+                        context,
+                        theme: theme,
+                        tokens: tokens,
+                        displayName: displayName,
+                        displayIccid: displayIccid,
+                        operatorSummary: operatorSummary,
+                        displayTags: displayTags,
+                      )
+                    else
+                      _buildStandbyOrCompactFace(
+                        context,
+                        theme: theme,
+                        tokens: tokens,
+                        displayName: displayName,
+                        displayIccid: displayIccid,
+                        operatorSummary: operatorSummary,
+                        displayTags: displayTags,
+                      ),
+                    if (hasBottomData && !isCompact)
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: onMenu,
+                        onLongPress: onMenu,
+                        onSecondaryTapDown: (details) {
+                          if (onSecondaryMenuAt != null) {
+                            onSecondaryMenuAt!(details.globalPosition);
+                          } else {
+                            onMenu?.call();
+                          }
+                        },
+                        child: ProfileCardBottom(
+                          themeColor: bottomData.themeColor,
+                          phoneNumber: bottomData.phoneNumber,
+                          lineExpiry: bottomData.lineExpiry,
+                          balance: bottomData.balance,
+                          packages: bottomData.packages,
+                          inHeroCard: heroMode,
+                        ),
+                      ),
+                    if (heroMode && embeddedVoWifiBay != null)
+                      embeddedVoWifiBay!,
+                  ],
+                ),
+                if (isDeleting)
+                  Positioned.fill(
+                    child: Container(
+                      color: tokens.surface.withValues(alpha: 0.72),
+                      child: Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            LoadingSpinner(
+                              size: 24,
+                              strokeWidth: 2.8,
+                              color: tokens.danger,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              AppLocalizations.of(context)!.deleting,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: tokens.danger,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeroFace(
+    BuildContext context, {
+    required ThemeData theme,
+    required PilotThemeTokens tokens,
+    required String displayName,
+    required String displayIccid,
+    required String? operatorSummary,
+    required List<String> displayTags,
+  }) {
+    final pluginExtras = PluginManager().buildProfileCardExtras(
+      context,
+      profile,
+    );
+
+    return Material(
+      color: Colors.transparent,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            // Left ~82% Interactive Menu Zone (Anti-Mistap Partition)
+            Expanded(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(tokens.smallRadius),
+                onTap: onMenu,
+                onLongPress: onMenu,
+                onSecondaryTapDown: (details) {
+                  if (onSecondaryMenuAt != null) {
+                    onSecondaryMenuAt!(details.globalPosition);
+                  } else {
+                    onMenu?.call();
+                  }
+                },
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 6),
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Stack(
+                      // Hero Top Micro-Header
+                      Row(
                         children: [
-                          Padding(
-                            padding: EdgeInsets.symmetric(
-                              vertical: isCompact ? 8 : 12,
-                              horizontal: 12,
-                            ),
-                            child: Row(
-                              children: [
-                                ProfileIcon(
-                                  profile: profile,
-                                  isCompact: isCompact,
+                          ListenableBuilder(
+                            listenable: Listenable.merge([
+                              RemoteGatewayService
+                                  .instance
+                                  .hasActiveTemporarySession,
+                              RemoteGatewayService
+                                  .instance
+                                  .temporarySessionRevision,
+                            ]),
+                            builder: (context, _) {
+                              final tempSnap = RemoteGatewayService
+                                  .instance
+                                  .activeTemporarySession;
+                              final isTempActive = tempSnap != null;
+                              final tempWaiting =
+                                  tempSnap?['state'] == 'waiting_for_service';
+                              final badgeTone = isTempActive && tempWaiting
+                                  ? tokens.warning
+                                  : tokens.success;
+                              final badgeText = isTempActive
+                                  ? 'ACTIVE · 临时驻网'
+                                  : 'ACTIVE · 当前驻网';
+                              return Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
                                 ),
-
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          _buildFlagWidget(theme),
-                                          const SizedBox(width: 6),
-                                          Flexible(
-                                            child: Text(
-                                              displayName,
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.w700,
-                                                fontSize: isCompact ? 14 : 15.5,
-                                                color: tokens.textPrimary,
-                                              ),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ),
-                                          if (profile.profileClass == 0) ...[
-                                            const SizedBox(width: 6),
-                                            _buildClassBadge(
-                                              'TEST',
-                                              tokens.primary,
-                                              theme,
-                                            ),
-                                          ],
-                                          if (profile.profileClass == 1) ...[
-                                            const SizedBox(width: 6),
-                                            _buildClassBadge(
-                                              'PROV',
-                                              tokens.warning,
-                                              theme,
-                                            ),
-                                          ],
-                                        ],
+                                decoration: tokens.semanticPillDecoration(
+                                  badgeTone,
+                                  radius: 6,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 5.5,
+                                      height: 5.5,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: badgeTone,
                                       ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        IccidFormatter.forDisplay(displayIccid),
-                                        style: tokens.tabularStyle(
-                                          fontSize: 11,
-                                          color: tokens.textSecondary,
+                                    ),
+                                    const SizedBox(width: 4.5),
+                                    Text(
+                                      badgeText,
+                                      style: tokens.tabularStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: badgeTone,
+                                        letterSpacing: 0.3,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                          const SizedBox(width: 6),
+                          _buildFlagWidget(theme, tokens),
+                          if (profile.profileClass == 0) ...[
+                            const SizedBox(width: 6),
+                            _buildClassBadge('TEST', tokens.info, tokens),
+                          ],
+                          if (profile.profileClass == 1) ...[
+                            const SizedBox(width: 6),
+                            _buildClassBadge('PROV', tokens.warning, tokens),
+                          ],
+                          const Spacer(),
+                          if (eid != null)
+                            ProfileSizeBadge(
+                              eid: eid!,
+                              profile: profile,
+                              theme: theme,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          ProfileIcon(
+                            profile: profile,
+                            isCompact: false,
+                            isHero: true,
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        displayName,
+                                        style: TextStyle(
+                                          fontSize: 17,
+                                          fontWeight: FontWeight.w800,
+                                          color: tokens.textPrimary,
+                                          letterSpacing: -0.25,
                                         ),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                       ),
-                                      if (!isCompact &&
-                                          operatorSummary != null &&
-                                          operatorSummary.isNotEmpty) ...[
-                                        const SizedBox(height: 1),
-                                        Text(
-                                          operatorSummary,
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w500,
-                                            color: tokens.textSecondary,
-                                          ),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ],
-
-                                      if (!isCompact &&
-                                          displayTags.isNotEmpty) ...[
-                                        const SizedBox(height: 4),
-                                        _buildTagsSection(
-                                          context,
-                                          theme,
-                                          displayTags,
-                                        ),
-                                      ],
-
-                                      _ProfileLedgerBadges(iccid: profile.iccid),
-
-                                      if (!isCompact)
-                                        ...PluginManager()
-                                            .buildProfileCardExtras(
-                                              context,
-                                              profile,
-                                            ),
-                                    ],
-                                  ),
+                                    ),
+                                    const SizedBox(width: 3),
+                                    Icon(
+                                      Icons.chevron_right_rounded,
+                                      size: 17,
+                                      color: tokens.textTertiary,
+                                    ),
+                                  ],
                                 ),
-                                const SizedBox(width: 8),
-
-                                // Toggle Switch (>= 48x48dp touch target)
-                                _buildToggle(context, theme, displayName),
+                                const SizedBox(height: 2.5),
+                                Text(
+                                  [
+                                    if (operatorSummary != null &&
+                                        operatorSummary.isNotEmpty)
+                                      operatorSummary,
+                                    IccidFormatter.forDisplay(displayIccid),
+                                  ].join(' · '),
+                                  style: tokens.tabularStyle(
+                                    fontSize: 11.5,
+                                    color: tokens.textSecondary,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ],
                             ),
                           ),
-
-                          if (isDeleting)
-                            Positioned.fill(
-                              child: Container(
-                                color: theme.colorScheme.surface.withValues(
-                                  alpha: 0.4,
-                                ),
-                                child: Center(
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      LoadingSpinner(
-                                        size: 24,
-                                        strokeWidth: 3,
-                                        color: theme.colorScheme.error,
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Text(
-                                        AppLocalizations.of(context)!.deleting,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.bold,
-                                          color: theme.colorScheme.error,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-
-                          // Absolute Positioned Storage Badge
-                          if (eid != null)
-                            Positioned(
-                              bottom: 2,
-                              right: 16,
-                              child: ProfileSizeBadge(
-                                eid: eid!,
-                                profile: profile,
-                                theme: theme,
-                              ),
-                            ),
                         ],
                       ),
-                      Builder(
-                        builder: (context) {
-                          final bottomData = PluginManager()
-                              .getMergedProfileCardBottomData(profile);
-                          if (bottomData != null && !bottomData.isEmpty) {
-                            return ProfileCardBottom(
-                              themeColor: bottomData.themeColor,
-                              phoneNumber: bottomData.phoneNumber,
-                              lineExpiry: bottomData.lineExpiry,
-                              balance: bottomData.balance,
-                              packages: bottomData.packages,
-                            );
-                          }
-                          return const SizedBox.shrink();
-                        },
+                      if (displayTags.isNotEmpty ||
+                          pluginExtras.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        if (displayTags.isNotEmpty)
+                          _buildTagsSection(context, tokens, displayTags),
+                        ...pluginExtras,
+                      ],
+                      _ProfileLedgerBadges(
+                        iccid: profile.iccid,
+                        hideVoWifiPill: embeddedVoWifiBay != null,
                       ),
                     ],
                   ),
                 ),
               ),
             ),
-          ),
+            // Physical 1px Anti-Mistap Switch Safety Divider
+            const SizedBox(width: 6),
+            Container(width: 1, height: 34, color: tokens.border),
+            const SizedBox(width: 6),
+            _buildToggle(context, displayName),
+          ],
         ),
-      );
-
-    if (!glass) {
-      return Container(
-        margin: EdgeInsets.only(bottom: isCompact ? 8 : 12),
-        decoration: AppTheme.highlightedCardDecoration(
-          context,
-          enabled: profile.enabled,
-        ),
-        child: body,
-      );
-    }
-
-    return Padding(
-      padding: EdgeInsets.only(bottom: isCompact ? 8 : 12),
-      child: GlassSurface(
-        radius: tokens.cardRadius,
-        accentColor: profile.enabled ? tokens.primary : null,
-        child: body,
       ),
     );
   }
 
-  Widget _buildClassBadge(String label, Color color, ThemeData theme) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: color.withValues(alpha: 0.3), width: 0.5),
+  Widget _buildStandbyOrCompactFace(
+    BuildContext context, {
+    required ThemeData theme,
+    required PilotThemeTokens tokens,
+    required String displayName,
+    required String displayIccid,
+    required String? operatorSummary,
+    required List<String> displayTags,
+  }) {
+    final pluginExtras = isCompact
+        ? const <Widget>[]
+        : PluginManager().buildProfileCardExtras(context, profile);
+
+    return Material(
+      color: Colors.transparent,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          12,
+          isCompact ? 6 : 10,
+          10,
+          isCompact ? 6 : 10,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            // Left ~82% Interactive Menu Zone
+            Expanded(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(tokens.smallRadius),
+                onTap: onMenu,
+                onLongPress: onMenu,
+                onSecondaryTapDown: (details) {
+                  if (onSecondaryMenuAt != null) {
+                    onSecondaryMenuAt!(details.globalPosition);
+                  } else {
+                    onMenu?.call();
+                  }
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(
+                    children: [
+                      ProfileIcon(profile: profile, isCompact: isCompact),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            // Line 1: Monochrome ISO Badge + Card Name + Chevron + Right-aligned Storage KB
+                            Row(
+                              children: [
+                                _buildFlagWidget(theme, tokens),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          displayName,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: isCompact ? 13.5 : 15,
+                                            color: tokens.textPrimary,
+                                            letterSpacing: -0.15,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                      if (profile.profileClass == 0) ...[
+                                        const SizedBox(width: 5),
+                                        _buildClassBadge(
+                                          'TEST',
+                                          tokens.info,
+                                          tokens,
+                                        ),
+                                      ],
+                                      if (profile.profileClass == 1) ...[
+                                        const SizedBox(width: 5),
+                                        _buildClassBadge(
+                                          'PROV',
+                                          tokens.warning,
+                                          tokens,
+                                        ),
+                                      ],
+                                      const SizedBox(width: 2),
+                                      Icon(
+                                        Icons.chevron_right_rounded,
+                                        size: 15,
+                                        color: tokens.textTertiary,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (eid != null) ...[
+                                  const SizedBox(width: 6),
+                                  ProfileSizeBadge(
+                                    eid: eid!,
+                                    profile: profile,
+                                    theme: theme,
+                                  ),
+                                ],
+                              ],
+                            ),
+                            // Line 2: Full-width Tabular 20-digit ICCID + Operator Summary
+                            if (!isCompact) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                [
+                                  IccidFormatter.forDisplay(displayIccid),
+                                  if (operatorSummary != null &&
+                                      operatorSummary.isNotEmpty &&
+                                      operatorSummary != displayName)
+                                    operatorSummary,
+                                ].join(' · '),
+                                style: tokens.tabularStyle(
+                                  fontSize: 11,
+                                  color: tokens.textSecondary,
+                                  letterSpacing: -0.15,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                            if (!isCompact && displayTags.isNotEmpty) ...[
+                              const SizedBox(height: 5),
+                              _buildTagsSection(context, tokens, displayTags),
+                            ],
+                            if (!isCompact)
+                              _ProfileLedgerBadges(iccid: profile.iccid),
+                            ...pluginExtras,
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            // Physical 1px Anti-Mistap Switch Safety Divider
+            const SizedBox(width: 6),
+            Container(
+              width: 1,
+              height: isCompact ? 22 : 28,
+              color: tokens.border,
+            ),
+            const SizedBox(width: 6),
+            _buildToggle(context, displayName),
+          ],
+        ),
       ),
+    );
+  }
+
+  Widget _buildClassBadge(
+    String label,
+    Color color,
+    PilotThemeTokens tokens,
+  ) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1.5),
+      decoration: tokens.semanticPillDecoration(color, radius: 5),
       child: Text(
         label,
-        style: TextStyle(
-          fontSize: 9,
-          fontWeight: FontWeight.w900,
+        style: tokens.tabularStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w800,
           color: color,
         ),
       ),
@@ -318,37 +620,34 @@ class ProfileCard extends StatelessWidget {
 
   Widget _buildTagsSection(
     BuildContext context,
-    ThemeData theme,
+    PilotThemeTokens tokens,
     List<String> tags,
   ) {
     return GestureDetector(
       onTap: onTagTap,
       behavior: HitTestBehavior.opaque,
       child: Wrap(
-        spacing: 4,
+        spacing: 5,
         runSpacing: 4,
         children: tags.map((tagStr) {
           final tag = ProfileTag.parse(tagStr);
-          return _buildTagChip(tag, theme, context);
+          return _buildTagChip(tag, tokens, context);
         }).toList(),
       ),
     );
   }
 
-  Widget _buildFlagWidget(ThemeData theme) {
+  Widget _buildFlagWidget(ThemeData theme, PilotThemeTokens tokens) {
     if (ProfileRedaction.hideFlag) {
       return Container(
-        width: isCompact ? 20.0 : 24.0,
-        height: isCompact ? 14.0 : 16.0,
+        width: isCompact ? 22.0 : 26.0,
+        height: isCompact ? 16.0 : 18.0,
         alignment: Alignment.center,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(4),
-          color: theme.colorScheme.surfaceContainerHighest,
-        ),
+        decoration: tokens.neutralPillDecoration(radius: 5),
         child: Icon(
           Icons.flag_outlined,
-          size: isCompact ? 11 : 13,
-          color: theme.colorScheme.onSurface.withValues(alpha: 0.45),
+          size: isCompact ? 11 : 12,
+          color: tokens.textTertiary,
         ),
       );
     }
@@ -363,39 +662,45 @@ class ProfileCard extends StatelessWidget {
     );
   }
 
-  Widget _buildTagChip(ProfileTag tag, ThemeData theme, BuildContext context) {
+  Widget _buildTagChip(
+    ProfileTag tag,
+    PilotThemeTokens tokens,
+    BuildContext context,
+  ) {
     if (tag is DateTag) {
       final countdown = tag.countdown;
       final isExpired = countdown.isNegative;
-      final color = isExpired ? Colors.red : theme.colorScheme.secondary;
+      final isWarning = !isExpired && countdown.inDays <= 7;
+      final Color fg = isExpired
+          ? tokens.danger
+          : (isWarning ? tokens.warning : tokens.textSecondary);
+      final BoxDecoration deco = (isExpired || isWarning)
+          ? tokens.semanticPillDecoration(fg, radius: 6)
+          : tokens.neutralPillDecoration(radius: 6);
 
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: color.withValues(alpha: 0.3), width: 0.5),
-        ),
+        decoration: deco,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.calendar_today_outlined, size: 10, color: color),
+            Icon(Icons.calendar_today_outlined, size: 10.5, color: fg),
             const SizedBox(width: 4),
             Text(
               tag.displayDate,
-              style: TextStyle(
-                fontSize: 10,
+              style: tokens.tabularStyle(
+                fontSize: 10.5,
                 fontWeight: FontWeight.w600,
-                color: color,
+                color: fg,
               ),
             ),
             const SizedBox(width: 4),
             Text(
               _formatCountdown(context, countdown),
-              style: TextStyle(
-                fontSize: 9,
+              style: tokens.tabularStyle(
+                fontSize: 10.5,
                 fontWeight: FontWeight.w700,
-                color: color.withValues(alpha: 0.8),
+                color: fg,
               ),
             ),
             if (tag.note != null) ...[
@@ -404,9 +709,8 @@ class ProfileCard extends StatelessWidget {
                 child: Text(
                   tag.note!,
                   style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w400,
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.6),
+                    fontSize: 10.5,
+                    color: tokens.textSecondary,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -417,21 +721,14 @@ class ProfileCard extends StatelessWidget {
       );
     } else if (tag is TextTag) {
       return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.primary.withValues(alpha: 0.05),
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(
-            color: theme.colorScheme.primary.withValues(alpha: 0.2),
-            width: 0.5,
-          ),
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 2),
+        decoration: tokens.neutralPillDecoration(radius: 6),
         child: Text(
           tag.text,
           style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w500,
-            color: theme.colorScheme.primary,
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+            color: tokens.textSecondary,
           ),
           overflow: TextOverflow.ellipsis,
           maxLines: 1,
@@ -443,81 +740,22 @@ class ProfileCard extends StatelessWidget {
 
   String _formatCountdown(BuildContext context, Duration d) {
     if (d.isNegative) return AppLocalizations.of(context)!.expired;
-    if (d.inDays > 0) return "${d.inDays}d";
-    if (d.inHours > 0) return "${d.inHours}h";
-    if (d.inMinutes > 0) return "${d.inMinutes}m";
+    if (d.inDays > 0) return '${d.inDays}d';
+    if (d.inHours > 0) return '${d.inHours}h';
+    if (d.inMinutes > 0) return '${d.inMinutes}m';
     return AppLocalizations.of(context)!.soon;
   }
 
-  Widget _buildToggle(
-    BuildContext context,
-    ThemeData theme,
-    String label,
-  ) {
-    final tokens = PilotThemeTokens.of(context);
-    final bool effectivelyLocked = isToggling || isLocked;
-    return Semantics(
-      button: true,
-      toggled: profile.enabled,
-      label: label,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        // Keep taps responsive when locked by VoWiFi so ProfilesScreen can explain
-        // why switching is paused instead of silently ignoring touches.
-        onTap: isToggling ? null : () => onToggle(!profile.enabled),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 52, minHeight: 48),
-          child: Center(
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeInOut,
-              width: 50,
-              height: 28,
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(20),
-                color: profile.enabled
-                    ? tokens.primary.withValues(
-                        alpha: effectivelyLocked ? 0.78 : 1.0,
-                      )
-                    : tokens.textSecondary.withValues(
-                        alpha: effectivelyLocked ? 0.16 : 0.28,
-                      ),
-              ),
-              child: isToggling
-                  ? Center(
-                      child: LoadingSpinner(
-                        size: 18,
-                        strokeWidth: 2.5,
-                        color: tokens.onPrimary,
-                      ),
-                    )
-                  : AnimatedAlign(
-                      duration: const Duration(milliseconds: 220),
-                      curve: Curves.easeInOut,
-                      alignment: profile.enabled
-                          ? Alignment.centerRight
-                          : Alignment.centerLeft,
-                      child: Container(
-                        width: 20,
-                        height: 20,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Colors.white,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black12,
-                              blurRadius: 4,
-                              offset: Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-            ),
-          ),
-        ),
-      ),
+  Widget _buildToggle(BuildContext context, String label) {
+    // Keep taps responsive when `isLocked` by VoWiFi so ProfilesScreen can
+    // offer the 1-tap "断开并继续" confirmation dialog instead of silently
+    // ignoring touches, while displaying the internal `🔒` glyph on the thumb.
+    return PilotSwitch(
+      value: profile.enabled,
+      isLoading: isToggling,
+      isLocked: isLocked,
+      semanticLabel: label,
+      onChanged: isToggling ? null : (next) => onToggle(next),
     );
   }
 }
@@ -525,26 +763,29 @@ class ProfileCard extends StatelessWidget {
 class ProfileIcon extends StatelessWidget {
   final EuiccProfile profile;
   final bool isCompact;
+  final bool isHero;
 
   const ProfileIcon({
     super.key,
     required this.profile,
     required this.isCompact,
+    this.isHero = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final settings = AppSettings();
-    final size = isCompact ? 40.0 : 48.0;
-    final margin = EdgeInsets.only(right: isCompact ? 12 : 16);
-    final radius = isCompact ? 10.0 : 12.0;
+    final size = isHero ? 44.0 : (isCompact ? 34.0 : 38.0);
+    final margin = EdgeInsets.only(right: isCompact ? 10 : 12);
+    final radius = isHero ? 12.0 : (isCompact ? 9.0 : 10.0);
 
     if (ProfileRedaction.hideIcon) {
       return Container(width: size, height: size, margin: margin);
     }
     if (ProfileRedaction.randomIcon) {
-      return _buildRandomizedIcon(theme, size, margin, radius);
+      return _buildRandomizedIcon(tokens, size, margin, radius);
     }
 
     final hasProfileIcon = profile.icon != null;
@@ -555,80 +796,66 @@ class ProfileIcon extends StatelessWidget {
     if (profile.customIcon != null && profile.customIcon!.isNotEmpty) {
       final imageBytes = _Base64ImageCache.decode(profile.customIcon!);
       if (imageBytes != null) {
-        return Container(
-          width: size,
-          height: size,
+        return _wrapIconBox(
+          tokens: tokens,
+          size: size,
           margin: margin,
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(radius),
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(radius),
-            child: Image.memory(
-              imageBytes,
-              fit: BoxFit.cover,
-              gaplessPlayback: true,
-              cacheWidth: (size * 2).toInt(),
-              errorBuilder: (context, error, stackTrace) =>
-                  _buildFallbackProfileIcon(
-                    theme,
-                    isCompact,
-                    loadProfileIcons,
-                    hasProfileIcon,
-                    size,
-                    margin,
-                    radius,
-                    useNekokoIcons,
-                  ),
-            ),
+          radius: radius,
+          child: Image.memory(
+            imageBytes,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            cacheWidth: (size * 2).toInt(),
+            errorBuilder: (context, error, stackTrace) =>
+                _buildFallbackProfileIcon(
+                  theme,
+                  tokens,
+                  loadProfileIcons,
+                  hasProfileIcon,
+                  size,
+                  margin,
+                  radius,
+                  useNekokoIcons,
+                ),
           ),
         );
       }
     }
 
     // Priority 2: Large profile icon from card
-    bool preferProfileIcon = false;
-    if (loadProfileIcons && hasProfileIcon) {
-      if (profile.icon!.lengthInBytes >= 2048) {
-        preferProfileIcon = true;
-      }
-    }
+    final bool preferProfileIcon =
+        loadProfileIcons &&
+        hasProfileIcon &&
+        profile.icon!.lengthInBytes >= 2048;
 
     if (preferProfileIcon) {
-      return Container(
-        width: size,
-        height: size,
+      return _wrapIconBox(
+        tokens: tokens,
+        size: size,
         margin: margin,
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(radius),
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(radius),
-          child: Image.memory(
-            profile.icon!,
-            fit: BoxFit.contain,
-            gaplessPlayback: true,
-            cacheWidth: (size * 2).toInt(),
-            errorBuilder: (context, error, stackTrace) {
-              if (useNekokoIcons &&
-                  profile.mcc != null &&
-                  profile.mnc != null) {
-                return _buildNekokoIcon(
-                  theme,
-                  size,
-                  margin,
-                  radius,
-                  isCompact,
-                  loadProfileIcons,
-                  hasProfileIcon,
-                  useNekokoIcons,
-                );
-              }
-              return _buildPlaceholderIcon(theme, isCompact);
-            },
-          ),
+        radius: radius,
+        child: Image.memory(
+          profile.icon!,
+          fit: BoxFit.contain,
+          gaplessPlayback: true,
+          cacheWidth: (size * 2).toInt(),
+          errorBuilder: (context, error, stackTrace) {
+            if (useNekokoIcons &&
+                profile.mcc != null &&
+                profile.mnc != null) {
+              return _buildNekokoIcon(
+                theme,
+                tokens,
+                size,
+                margin,
+                radius,
+                loadProfileIcons,
+                hasProfileIcon,
+                useNekokoIcons,
+              );
+            }
+            return _buildPlaceholderIcon(tokens, size, margin, radius);
+          },
         ),
       );
     }
@@ -636,10 +863,10 @@ class ProfileIcon extends StatelessWidget {
     if (useNekokoIcons && profile.mcc != null && profile.mnc != null) {
       return _buildNekokoIcon(
         theme,
+        tokens,
         size,
         margin,
         radius,
-        isCompact,
         loadProfileIcons,
         hasProfileIcon,
         useNekokoIcons,
@@ -648,7 +875,7 @@ class ProfileIcon extends StatelessWidget {
 
     return _buildFallbackProfileIcon(
       theme,
-      isCompact,
+      tokens,
       loadProfileIcons,
       hasProfileIcon,
       size,
@@ -658,12 +885,35 @@ class ProfileIcon extends StatelessWidget {
     );
   }
 
+  Widget _wrapIconBox({
+    required PilotThemeTokens tokens,
+    required double size,
+    required EdgeInsets margin,
+    required double radius,
+    required Widget child,
+  }) {
+    return Container(
+      width: size,
+      height: size,
+      margin: margin,
+      decoration: BoxDecoration(
+        color: tokens.surfaceElevated,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: tokens.borderSubtle, width: 1),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(radius - 1),
+        child: child,
+      ),
+    );
+  }
+
   Widget _buildNekokoIcon(
     ThemeData theme,
+    PilotThemeTokens tokens,
     double size,
     EdgeInsets margin,
     double radius,
-    bool isCompact,
     bool loadProfileIcons,
     bool hasProfileIcon,
     bool useNekokoIcons,
@@ -687,39 +937,33 @@ class ProfileIcon extends StatelessWidget {
                 gid2: profile.gid2,
               );
           if (imageBytes != null) {
-            return Container(
-              width: size,
-              height: size,
+            return _wrapIconBox(
+              tokens: tokens,
+              size: size,
               margin: margin,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(radius),
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(radius),
-                child: Image.memory(
-                  imageBytes,
-                  fit: BoxFit.contain,
-                  gaplessPlayback: true,
-                  cacheWidth: (size * 2).toInt(),
-                  errorBuilder: (context, error, stackTrace) =>
-                      _buildFallbackProfileIcon(
-                        theme,
-                        isCompact,
-                        loadProfileIcons,
-                        hasProfileIcon,
-                        size,
-                        margin,
-                        radius,
-                        useNekokoIcons,
-                      ),
-                ),
+              radius: radius,
+              child: Image.memory(
+                imageBytes,
+                fit: BoxFit.contain,
+                gaplessPlayback: true,
+                cacheWidth: (size * 2).toInt(),
+                errorBuilder: (context, error, stackTrace) =>
+                    _buildFallbackProfileIcon(
+                      theme,
+                      tokens,
+                      loadProfileIcons,
+                      hasProfileIcon,
+                      size,
+                      margin,
+                      radius,
+                      useNekokoIcons,
+                    ),
               ),
             );
           }
           return _buildFallbackProfileIcon(
             theme,
-            isCompact,
+            tokens,
             loadProfileIcons,
             hasProfileIcon,
             size,
@@ -737,7 +981,7 @@ class ProfileIcon extends StatelessWidget {
         )) {
           return _buildFallbackProfileIcon(
             theme,
-            isCompact,
+            tokens,
             loadProfileIcons,
             hasProfileIcon,
             size,
@@ -755,68 +999,40 @@ class ProfileIcon extends StatelessWidget {
             gid2: profile.gid2,
           ),
           builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.done) {
-              if (snapshot.hasData &&
-                  snapshot.data != null &&
-                  snapshot.data!.isNotEmpty) {
-                final imageBytes = _Base64ImageCache.decode(snapshot.data!);
-                if (imageBytes != null) {
-                  return Container(
-                    width: size,
-                    height: size,
-                    margin: margin,
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(radius),
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(radius),
-                      child: Image.memory(
-                        imageBytes,
-                        fit: BoxFit.contain,
-                        gaplessPlayback: true,
-                        cacheWidth: (size * 2).toInt(),
-                        errorBuilder: (context, error, stackTrace) =>
-                            _buildFallbackProfileIcon(
-                              theme,
-                              isCompact,
-                              loadProfileIcons,
-                              hasProfileIcon,
-                              size,
-                              margin,
-                              radius,
-                              useNekokoIcons,
-                            ),
-                      ),
-                    ),
-                  );
-                }
-                return _buildFallbackProfileIcon(
-                  theme,
-                  isCompact,
-                  loadProfileIcons,
-                  hasProfileIcon,
-                  size,
-                  margin,
-                  radius,
-                  useNekokoIcons,
+            if (snapshot.connectionState == ConnectionState.done &&
+                snapshot.hasData &&
+                snapshot.data != null &&
+                snapshot.data!.isNotEmpty) {
+              final imageBytes = _Base64ImageCache.decode(snapshot.data!);
+              if (imageBytes != null) {
+                return _wrapIconBox(
+                  tokens: tokens,
+                  size: size,
+                  margin: margin,
+                  radius: radius,
+                  child: Image.memory(
+                    imageBytes,
+                    fit: BoxFit.contain,
+                    gaplessPlayback: true,
+                    cacheWidth: (size * 2).toInt(),
+                    errorBuilder: (context, error, stackTrace) =>
+                        _buildFallbackProfileIcon(
+                          theme,
+                          tokens,
+                          loadProfileIcons,
+                          hasProfileIcon,
+                          size,
+                          margin,
+                          radius,
+                          useNekokoIcons,
+                        ),
+                  ),
                 );
               }
-              return _buildFallbackProfileIcon(
-                theme,
-                isCompact,
-                loadProfileIcons,
-                hasProfileIcon,
-                size,
-                margin,
-                radius,
-                useNekokoIcons,
-              );
             }
-
             return _buildFallbackProfileIcon(
               theme,
-              isCompact,
+              tokens,
               loadProfileIcons,
               hasProfileIcon,
               size,
@@ -832,7 +1048,7 @@ class ProfileIcon extends StatelessWidget {
 
   Widget _buildFallbackProfileIcon(
     ThemeData theme,
-    bool isCompact,
+    PilotThemeTokens tokens,
     bool loadProfileIcons,
     bool hasProfileIcon,
     double size,
@@ -841,38 +1057,33 @@ class ProfileIcon extends StatelessWidget {
     bool useNekokoIcons,
   ) {
     if (loadProfileIcons && hasProfileIcon) {
-      return Container(
-        width: size,
-        height: size,
+      return _wrapIconBox(
+        tokens: tokens,
+        size: size,
         margin: margin,
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(radius),
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(radius),
-          child: Image.memory(
-            profile.icon!,
-            fit: BoxFit.contain,
-            gaplessPlayback: true,
-            cacheWidth: (size * 2).toInt(),
-          ),
+        radius: radius,
+        child: Image.memory(
+          profile.icon!,
+          fit: BoxFit.contain,
+          gaplessPlayback: true,
+          cacheWidth: (size * 2).toInt(),
         ),
       );
     }
 
     if (loadProfileIcons || useNekokoIcons) {
-      return _buildPlaceholderIcon(theme, isCompact);
+      return _buildPlaceholderIcon(tokens, size, margin, radius);
     }
 
     return const SizedBox.shrink();
   }
 
-  Widget _buildPlaceholderIcon(ThemeData theme, bool isCompact) {
-    final size = isCompact ? 38.0 : 48.0;
-    final margin = EdgeInsets.only(right: isCompact ? 10 : 14);
-    final radius = isCompact ? 10.0 : 12.0;
-
+  Widget _buildPlaceholderIcon(
+    PilotThemeTokens tokens,
+    double size,
+    EdgeInsets margin,
+    double radius,
+  ) {
     return Container(
       width: size,
       height: size,
@@ -880,19 +1091,25 @@ class ProfileIcon extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: profile.enabled
-            ? theme.colorScheme.primary.withValues(alpha: 0.14)
-            : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.65),
+            ? tokens.primary.withValues(alpha: tokens.isDark ? 0.16 : 0.10)
+            : tokens.surfaceElevated,
         borderRadius: BorderRadius.circular(radius),
+        border: Border.all(
+          color: profile.enabled
+              ? tokens.primary.withValues(alpha: 0.28)
+              : tokens.borderSubtle,
+          width: 1,
+        ),
       ),
       child: EuiccGoldChipIcon(
-        size: isCompact ? 24 : 30,
+        size: isHero ? 26 : (isCompact ? 20 : 23),
         active: profile.enabled,
       ),
     );
   }
 
   Widget _buildRandomizedIcon(
-    ThemeData theme,
+    PilotThemeTokens tokens,
     double size,
     EdgeInsets margin,
     double radius,
@@ -905,35 +1122,29 @@ class ProfileIcon extends StatelessWidget {
       Icons.shield_outlined,
       Icons.language_outlined,
     ];
-    const colors = <Color>[
-      Colors.blue,
-      Colors.teal,
-      Colors.orange,
-      Colors.pink,
-      Colors.green,
-      Colors.indigo,
-    ];
-
     final iconIndex = ProfileRedaction.stableIndex(profile.iccid, icons.length);
-    final colorIndex = ProfileRedaction.stableIndex(
-      '${profile.iccid}:color',
-      colors.length,
-    );
-    final color = colors[colorIndex];
 
     return Container(
       width: size,
       height: size,
       margin: margin,
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
+        color: tokens.surfaceElevated,
         borderRadius: BorderRadius.circular(radius),
+        border: Border.all(color: tokens.borderSubtle),
       ),
-      child: Icon(icons[iconIndex], color: color, size: isCompact ? 20 : 24),
+      child: Icon(
+        icons[iconIndex],
+        color: tokens.textSecondary,
+        size: isCompact ? 18 : 20,
+      ),
     );
   }
 }
 
+/// Inline right-aligned tabular storage readout (`11sp` `IBMPlexMono`),
+/// replacing the legacy `Positioned(bottom: 2, right: 16)` badge that overlapped
+/// long tags and card bottom content.
 class ProfileSizeBadge extends StatelessWidget {
   final String eid;
   final EuiccProfile profile;
@@ -963,7 +1174,8 @@ class ProfileSizeBadge extends StatelessWidget {
   }
 
   Widget _buildSizeOrPrediction(BuildContext context, int? size) {
-    if (size != null && size > 0) return _buildSizeBadge(size, theme);
+    final tokens = PilotThemeTokens.of(context);
+    if (size != null && size > 0) return _buildSizeBadge(size, tokens);
     if (!AppSettings().estimateProfileSize) return const SizedBox.shrink();
     final predictions = ProfileSizePredictionService();
     predictions.ensureLoaded();
@@ -979,73 +1191,50 @@ class ProfileSizeBadge extends StatelessWidget {
           serviceProviderName: profile.serviceProviderName,
         );
         return predicted != null && predicted > 0
-            ? _buildEstimatedSizeBadge(predicted, theme)
+            ? _buildEstimatedSizeBadge(predicted, tokens)
             : const SizedBox.shrink();
       },
     );
   }
 
-  Widget _buildSizeBadge(int size, ThemeData theme) {
+  Widget _buildSizeBadge(int size, PilotThemeTokens tokens) {
     final sizeStr = SizeFormatter.format(size);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(
-          Icons.storage_rounded,
-          size: 10,
-          color: theme.colorScheme.tertiary,
-        ),
-        const SizedBox(width: 4),
-        Text(
-          sizeStr,
-          style: TextStyle(
-            fontFamily: 'IBMPlexMono',
-            fontFeatures: const [FontFeature.tabularFigures()],
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            color: theme.colorScheme.tertiary,
-          ),
-        ),
-      ],
+    return Text(
+      sizeStr,
+      style: tokens.tabularStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w600,
+        color: tokens.textTertiary,
+      ),
     );
   }
 
-  Widget _buildEstimatedSizeBadge(int size, ThemeData theme) {
-    final sizeStr = "~${SizeFormatter.format(size, precision: 0)}";
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.analytics_outlined,
-            size: 10,
-            color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
-          ),
-          const SizedBox(width: 4),
-          Text(
-            sizeStr,
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w500,
-              fontStyle: FontStyle.italic,
-              color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
-            ),
-          ),
-        ],
+  Widget _buildEstimatedSizeBadge(int size, PilotThemeTokens tokens) {
+    final sizeStr = '~${SizeFormatter.format(size, precision: 0)}';
+    return Text(
+      sizeStr,
+      style: tokens.tabularStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w500,
+        color: tokens.textTertiary,
       ),
     );
   }
 }
 
+/// Calm 90-8-2 Ledger & VoWiFi micro-pills:
+/// - Healthy keep-alive (`> 7d`) and bound service count use monochrome Titanium pills.
+/// - Warning (`0..7d`) lights surgical Amber (`tokens.warning`).
+/// - Expired (`< 0d`) lights Coral-Red (`tokens.danger`).
+/// - Live VoWiFi lights Emerald (`tokens.success`).
 class _ProfileLedgerBadges extends StatelessWidget {
-  const _ProfileLedgerBadges({required this.iccid});
+  const _ProfileLedgerBadges({
+    required this.iccid,
+    this.hideVoWifiPill = false,
+  });
 
   final String iccid;
+  final bool hideVoWifiPill;
 
   @override
   Widget build(BuildContext context) {
@@ -1055,50 +1244,60 @@ class _ProfileLedgerBadges extends StatelessWidget {
         VoWifiSessionOwner.instance,
       ]),
       builder: (context, _) {
+        final tokens = PilotThemeTokens.of(context);
         final snap = CardLedgerService.badgeForIccid(iccid);
         final activeVoWifi = VoWifiSessionOwner.instance.activeService;
         final isVoWifiCard =
+            !hideVoWifiPill &&
             activeVoWifi != null &&
             VoWifiSessionOwner.isLikelyIccid(activeVoWifi.lineKey) &&
             VoWifiSessionOwner.canonicalIccid(activeVoWifi.lineKey) ==
                 VoWifiSessionOwner.canonicalIccid(iccid);
         if (snap.isEmpty && !isVoWifiCard) return const SizedBox.shrink();
-        final theme = Theme.of(context);
+
         final days = snap.daysUntilExpiry;
-        final Color? daysColor = days == null
-            ? null
+        final bool daysAnomaly = days != null && days <= 7;
+        final Color daysFg = days == null
+            ? tokens.textSecondary
             : (days < 0
-                  ? theme.colorScheme.error
-                  : (days <= 7 ? Colors.orange : Colors.teal));
+                  ? tokens.danger
+                  : (days <= 7 ? tokens.warning : tokens.textSecondary));
+
         return Padding(
-          padding: const EdgeInsets.only(top: 4),
+          padding: const EdgeInsets.only(top: 5),
           child: Wrap(
-            spacing: 6,
+            spacing: 5,
             runSpacing: 4,
             children: [
               if (isVoWifiCard)
-                _pill(
+                _buildPill(
+                  tokens: tokens,
                   icon: Icons.wifi_calling_3_rounded,
                   label: activeVoWifi.registered
                       ? 'Wi-Fi通话已就绪'
                       : 'Wi-Fi通话连接中',
-                  color: activeVoWifi.registered
-                      ? Colors.green.shade700
-                      : Colors.orange.shade800,
+                  tone: activeVoWifi.registered
+                      ? tokens.success
+                      : tokens.primary,
+                  semanticHighlight: true,
                 ),
               if (days != null)
-                _pill(
+                _buildPill(
+                  tokens: tokens,
                   icon: Icons.event_repeat_rounded,
                   label: days < 0
                       ? '保号过期 ${-days}天'
                       : (days == 0 ? '今日需保号' : '保号剩 $days天'),
-                  color: daysColor!,
+                  tone: daysFg,
+                  semanticHighlight: daysAnomaly,
                 ),
               if (snap.boundServiceCount > 0)
-                _pill(
+                _buildPill(
+                  tokens: tokens,
                   icon: Icons.link_rounded,
                   label: '已绑 ${snap.boundServiceCount} 服务',
-                  color: theme.colorScheme.primary,
+                  tone: tokens.textSecondary,
+                  semanticHighlight: false,
                 ),
             ],
           ),
@@ -1107,30 +1306,33 @@ class _ProfileLedgerBadges extends StatelessWidget {
     );
   }
 
-  Widget _pill({
+  Widget _buildPill({
+    required PilotThemeTokens tokens,
     required IconData icon,
     required String label,
-    required Color color,
-  }) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: 0.12),
-      borderRadius: BorderRadius.circular(6),
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 11, color: color),
-        const SizedBox(width: 3),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w600,
-            color: color,
+    required Color tone,
+    required bool semanticHighlight,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 2),
+      decoration: semanticHighlight
+          ? tokens.semanticPillDecoration(tone, radius: 6)
+          : tokens.neutralPillDecoration(radius: 6),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 11, color: tone),
+          const SizedBox(width: 3.5),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+              color: tone,
+            ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }

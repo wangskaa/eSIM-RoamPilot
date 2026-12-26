@@ -1,75 +1,69 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
-/// Four signature industrial theme presets for eSIM-RoamPilot V3.
+/// Canonical theme preset identifier for eSIM-RoamPilot's unified flagship
+/// `TITANIUM COCKPIT` skin (retaining legacy enum values so persisted user
+/// preferences and existing callers resolve seamlessly without migration errors).
 enum RoamThemePreset {
-  /// 01 · Tactical Matrix OLED (Hardware Spectrum Analyzer)
+  /// Unified Flagship Skin: Titanium Cockpit (Ceramic Light & Obsidian Dark)
+  titanium,
+
+  /// Legacy aliases — all resolve to the unified Titanium Cockpit design language.
   tactical,
-
-  /// 02 · Bento Precision Swiss (Dual-Mode Precision Engineering — Default)
   bento,
-
-  /// 03 · Spatial Aurora Glass 2.0 (Controlled Optical Liquid Glass)
   aurora,
-
-  /// 04 · Nomad Passport Vault (Black-Gold Aviation Boarding Pass)
   nomad;
 
-  static RoamThemePreset fromName(String? raw) => switch (raw?.toLowerCase()) {
-    'tactical' => RoamThemePreset.tactical,
-    'aurora' => RoamThemePreset.aurora,
-    'nomad' => RoamThemePreset.nomad,
-    _ => RoamThemePreset.bento,
-  };
+  static RoamThemePreset fromName(String? raw) => RoamThemePreset.titanium;
 
-  String get codeLabel => switch (this) {
-    RoamThemePreset.tactical => '01 · TACTICAL',
-    RoamThemePreset.bento => '02 · BENTO SWISS',
-    RoamThemePreset.aurora => '03 · AURORA GLASS',
-    RoamThemePreset.nomad => '04 · NOMAD VAULT',
-  };
+  String get codeLabel => 'TITANIUM COCKPIT';
 
-  String get titleZh => switch (this) {
-    RoamThemePreset.tactical => '战术矩阵 · 硬件频谱仪',
-    RoamThemePreset.bento => '瑞士便当盒 · 双模精工',
-    RoamThemePreset.aurora => '空间极光 · 光学液态玻璃',
-    RoamThemePreset.nomad => '环球黑金护照 · 登机牌',
-  };
+  String get titleZh => '钛金座舱 · 精工旗舰';
 
-  String get subtitleZh => switch (this) {
-    RoamThemePreset.tactical => '点阵坐标底纹 · 四角战术准星 · 12 格发光闪存槽',
-    RoamThemePreset.bento => '低对比漫反射层 · SIM 斜切缺角 · 8 触点芯片金手指',
-    RoamThemePreset.aurora => '受控光学毛玻璃 · 45° 对角镜面边 · 滚动省电自动降级',
-    RoamThemePreset.nomad => '琥珀黑金配色 · 物理登机牌冲孔齿线 · 保号环形表盘',
-  };
+  String get subtitleZh => '90-8-2 航空克制色系 · 一体式读卡座舱 · 主卡通信融合舱';
 }
 
 /// Semantic industrial design tokens shared across all eSIM-RoamPilot screens.
 ///
-/// Guarantees WCAG AA >= 4.5:1 normal text contrast (and >= 5.4:1 frosted
-/// backdrop contrast for [RoamThemePreset.aurora]).
+/// Guarantees WCAG 2.2 AA >= 4.5:1 contrast across `textPrimary`,
+/// `textSecondary`, and `textTertiary` in both Ceramic Light and Obsidian Dark.
 @immutable
 class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
   const PilotThemeTokens({
     required this.preset,
     required this.isDark,
     required this.background,
+    required this.cockpitSurface,
     required this.surface,
+    required this.surfaceSubtle,
     required this.surfaceElevated,
     required this.surfaceActive,
+    required this.heroGradientStart,
+    required this.heroGradientMid,
+    required this.heroGradientEnd,
+    required this.heroBaySurface,
+    required this.floatingDockBg,
     required this.border,
+    required this.borderSubtle,
     required this.borderActive,
     required this.primary,
+    required this.primarySolid,
     required this.onPrimary,
     required this.secondary,
+    required this.success,
     required this.warning,
     required this.danger,
+    required this.info,
     required this.textPrimary,
     required this.textSecondary,
+    required this.textTertiary,
+    required this.textDisabled,
     required this.keycapBg,
     required this.keycapBorder,
     required this.cardRadius,
+    required this.mediumRadius,
     required this.smallRadius,
     this.isGlass = false,
     this.blurSigma = 0,
@@ -82,21 +76,35 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
   final RoamThemePreset preset;
   final bool isDark;
   final Color background;
+  final Color cockpitSurface;
   final Color surface;
+  final Color surfaceSubtle;
   final Color surfaceElevated;
   final Color surfaceActive;
+  final Color heroGradientStart;
+  final Color heroGradientMid;
+  final Color heroGradientEnd;
+  final Color heroBaySurface;
+  final Color floatingDockBg;
   final Color border;
+  final Color borderSubtle;
   final Color borderActive;
   final Color primary;
+  final Color primarySolid;
   final Color onPrimary;
   final Color secondary;
+  final Color success;
   final Color warning;
   final Color danger;
+  final Color info;
   final Color textPrimary;
   final Color textSecondary;
+  final Color textTertiary;
+  final Color textDisabled;
   final Color keycapBg;
   final Color keycapBorder;
   final double cardRadius;
+  final double mediumRadius;
   final double smallRadius;
   final bool isGlass;
   final double blurSigma;
@@ -106,238 +114,188 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
   final bool hasPassportNotch;
 
   /// Resolves [PilotThemeTokens] from [context], falling back safely to
-  /// [RoamThemePreset.bento] when a widget test pumps a bare [MaterialApp].
+  /// [RoamThemePreset.titanium] when a widget test pumps a bare [MaterialApp].
   static PilotThemeTokens of(BuildContext context) {
     final theme = Theme.of(context);
     final ext = theme.extension<PilotThemeTokens>();
     if (ext != null) return ext;
     return resolve(
-      preset: RoamThemePreset.bento,
+      preset: RoamThemePreset.titanium,
       isDark: theme.brightness == Brightness.dark,
     );
   }
 
   static PilotThemeTokens resolve({
-    required RoamThemePreset preset,
+    RoamThemePreset preset = RoamThemePreset.titanium,
     required bool isDark,
     bool forceGlass = false,
   }) {
-    final effectivePreset =
-        forceGlass && preset != RoamThemePreset.aurora
-            ? RoamThemePreset.aurora
-            : preset;
-
-    switch (effectivePreset) {
-      case RoamThemePreset.tactical:
-        if (isDark) {
-          return const PilotThemeTokens(
-            preset: RoamThemePreset.tactical,
-            isDark: true,
-            background: Color(0xFF030712),
-            surface: Color(0xFF0B1220),
-            surfaceElevated: Color(0xFF111C2E),
-            surfaceActive: Color(0xFF091E1A),
-            border: Color(0xFF1E293B),
-            borderActive: Color(0xFF10B981),
-            primary: Color(0xFF10B981),
-            onPrimary: Color(0xFF022C22),
-            secondary: Color(0xFF06B6D4),
-            warning: Color(0xFFF59E0B),
-            danger: Color(0xFFEF4444),
-            textPrimary: Color(0xFFF1F5F9),
-            textSecondary: Color(0xFF94A3B8),
-            keycapBg: Color(0xFF050B14),
-            keycapBorder: Color(0xFF1E3A34),
-            cardRadius: 12,
-            smallRadius: 8,
-            hasDotGrid: true,
-            hasCornerReticles: true,
-          );
-        }
-        return const PilotThemeTokens(
-          preset: RoamThemePreset.tactical,
-          isDark: false,
-          background: Color(0xFFF5F7FA),
-          surface: Color(0xFFFFFFFF),
-          surfaceElevated: Color(0xFFEEF2F6),
-          surfaceActive: Color(0xFFECFDF5),
-          border: Color(0xFFD8E0EA),
-          borderActive: Color(0xFF059669),
-          primary: Color(0xFF047857),
-          onPrimary: Color(0xFFFFFFFF),
-          secondary: Color(0xFF0E7490),
-          warning: Color(0xFFB45309),
-          danger: Color(0xFFDC2626),
-          textPrimary: Color(0xFF0F172A),
-          textSecondary: Color(0xFF475569),
-          keycapBg: Color(0xFFF8FAFC),
-          keycapBorder: Color(0xFFCBD5E1),
-          cardRadius: 12,
-          smallRadius: 8,
-          hasDotGrid: true,
-          hasCornerReticles: true,
-        );
-
-      case RoamThemePreset.bento:
-        if (isDark) {
-          return const PilotThemeTokens(
-            preset: RoamThemePreset.bento,
-            isDark: true,
-            background: Color(0xFF0B1120),
-            surface: Color(0xFF141D30),
-            surfaceElevated: Color(0xFF1A2640),
-            surfaceActive: Color(0xFF172554),
-            border: Color(0xFF25334D),
-            borderActive: Color(0xFF3B82F6),
-            primary: Color(0xFF3B82F6),
-            onPrimary: Color(0xFFFFFFFF),
-            secondary: Color(0xFF10B981),
-            warning: Color(0xFFF59E0B),
-            danger: Color(0xFFEF4444),
-            textPrimary: Color(0xFFF8FAFC),
-            textSecondary: Color(0xFF94A3B8),
-            keycapBg: Color(0xFF0F172A),
-            keycapBorder: Color(0xFF334155),
-            cardRadius: 20,
-            smallRadius: 12,
-            hasSimBevel: true,
-          );
-        }
-        return const PilotThemeTokens(
-          preset: RoamThemePreset.bento,
-          isDark: false,
-          background: Color(0xFFF4F6FA),
-          surface: Color(0xFFFFFFFF),
-          surfaceElevated: Color(0xFFEEF2F7),
-          surfaceActive: Color(0xFFEFF6FF),
-          border: Color(0xFFE2E8F0),
-          borderActive: Color(0xFF2563EB),
-          primary: Color(0xFF2563EB),
-          onPrimary: Color(0xFFFFFFFF),
-          secondary: Color(0xFF15803D),
-          warning: Color(0xFFB45309),
-          danger: Color(0xFFDC2626),
-          textPrimary: Color(0xFF0F172A),
-          textSecondary: Color(0xFF475569),
-          keycapBg: Color(0xFFF8FAFC),
-          keycapBorder: Color(0xFFCBD5E1),
-          cardRadius: 20,
-          smallRadius: 12,
-          hasSimBevel: true,
-        );
-
-      case RoamThemePreset.aurora:
-        if (isDark) {
-          return const PilotThemeTokens(
-            preset: RoamThemePreset.aurora,
-            isDark: true,
-            background: Color(0xFF060814),
-            surface: Color(0xC70F172A),
-            surfaceElevated: Color(0xD61E293B),
-            surfaceActive: Color(0xE01E293B),
-            border: Color(0x29FFFFFF),
-            borderActive: Color(0xFF38BDF8),
-            primary: Color(0xFF38BDF8),
-            onPrimary: Color(0xFF082F49),
-            secondary: Color(0xFFA855F7),
-            warning: Color(0xFFF59E0B),
-            danger: Color(0xFFF87171),
-            textPrimary: Color(0xFFF8FAFC),
-            textSecondary: Color(0xFFCBD5E1),
-            keycapBg: Color(0xE0080F20),
-            keycapBorder: Color(0x6138BDF8),
-            cardRadius: 24,
-            smallRadius: 14,
-            isGlass: true,
-            blurSigma: 17,
-          );
-        }
-        return const PilotThemeTokens(
-          preset: RoamThemePreset.aurora,
-          isDark: false,
-          background: Color(0xFFEEF2FF),
-          surface: Color(0xE0FFFFFF),
-          surfaceElevated: Color(0xF0F8FAFC),
-          surfaceActive: Color(0xF2F0F9FF),
-          border: Color(0x1F0F172A),
-          borderActive: Color(0xFF0284C7),
-          primary: Color(0xFF0284C7),
-          onPrimary: Color(0xFFFFFFFF),
-          secondary: Color(0xFF7E22CE),
-          warning: Color(0xFFB45309),
-          danger: Color(0xFFDC2626),
-          textPrimary: Color(0xFF0F172A),
-          textSecondary: Color(0xFF334155),
-          keycapBg: Color(0xFFFFFFFF),
-          keycapBorder: Color(0xFFBAE6FD),
-          cardRadius: 24,
-          smallRadius: 14,
-          isGlass: true,
-          blurSigma: 16,
-        );
-
-      case RoamThemePreset.nomad:
-        if (isDark) {
-          return const PilotThemeTokens(
-            preset: RoamThemePreset.nomad,
-            isDark: true,
-            background: Color(0xFF0B101B),
-            surface: Color(0xFF151E30),
-            surfaceElevated: Color(0xFF1C263B),
-            surfaceActive: Color(0xFF23304A),
-            border: Color(0xFF28354E),
-            borderActive: Color(0xFFF59E0B),
-            primary: Color(0xFFF59E0B),
-            onPrimary: Color(0xFF1C1917),
-            secondary: Color(0xFF38BDF8),
-            warning: Color(0xFFFBBF24),
-            danger: Color(0xFFEF4444),
-            textPrimary: Color(0xFFFAF8F5),
-            textSecondary: Color(0xFFA8B3C7),
-            keycapBg: Color(0xFF0F1624),
-            keycapBorder: Color(0xFF4A3B22),
-            cardRadius: 18,
-            smallRadius: 10,
-            hasPassportNotch: true,
-          );
-        }
-        return const PilotThemeTokens(
-          preset: RoamThemePreset.nomad,
-          isDark: false,
-          background: Color(0xFFF6F4EF),
-          surface: Color(0xFFFFFFFF),
-          surfaceElevated: Color(0xFFEFECE5),
-          surfaceActive: Color(0xFFFEF7E6),
-          border: Color(0xFFE5DFD3),
-          borderActive: Color(0xFFB45309),
-          primary: Color(0xFFB45309),
-          onPrimary: Color(0xFFFFFFFF),
-          secondary: Color(0xFF0369A1),
-          warning: Color(0xFFB45309),
-          danger: Color(0xFFDC2626),
-          textPrimary: Color(0xFF1C1917),
-          textSecondary: Color(0xFF57534E),
-          keycapBg: Color(0xFFFAF8F3),
-          keycapBorder: Color(0xFFFCD34D),
-          cardRadius: 18,
-          smallRadius: 10,
-          hasPassportNotch: true,
-        );
+    if (isDark) {
+      return PilotThemeTokens(
+        preset: preset,
+        isDark: true,
+        background: const Color(0xFF07090E),
+        cockpitSurface: const Color(0xFF0D111A),
+        surface: const Color(0xFF131824),
+        surfaceSubtle: const Color(0xFF0F141F),
+        surfaceElevated: const Color(0xFF1B2233),
+        surfaceActive: const Color(0xFF161F38),
+        heroGradientStart: const Color(0xFF192238),
+        heroGradientMid: const Color(0xFF111625),
+        heroGradientEnd: const Color(0xFF151E33),
+        heroBaySurface: const Color(0xFF0D121D),
+        floatingDockBg: const Color(0xEB121724),
+        border: const Color(0xFF232C3F),
+        borderSubtle: const Color(0xFF19202F),
+        borderActive: const Color(0xFF6366F1),
+        primary: const Color(0xFF818CF8),
+        primarySolid: const Color(0xFF6366F1),
+        onPrimary: const Color(0xFF080C16),
+        secondary: const Color(0xFF2DD4BF),
+        success: const Color(0xFF34D399),
+        warning: const Color(0xFFFBBF24),
+        danger: const Color(0xFFF87171),
+        info: const Color(0xFF38BDF8),
+        textPrimary: const Color(0xFFF1F5F9),
+        textSecondary: const Color(0xFF94A3B8),
+        textTertiary: const Color(0xFF7E8CA3),
+        textDisabled: const Color(0xFF475569),
+        keycapBg: const Color(0xFF0C1019),
+        keycapBorder: const Color(0xFF2A354B),
+        cardRadius: 18,
+        mediumRadius: 14,
+        smallRadius: 10,
+      );
     }
+
+    return PilotThemeTokens(
+      preset: preset,
+      isDark: false,
+      background: const Color(0xFFF3F4F8),
+      cockpitSurface: const Color(0xFFE7EAF2),
+      surface: const Color(0xFFFFFFFF),
+      surfaceSubtle: const Color(0xFFF7F8FC),
+      surfaceElevated: const Color(0xFFEFF2F8),
+      surfaceActive: const Color(0xFFEEF2FF),
+      heroGradientStart: const Color(0xFFF3F6FF),
+      heroGradientMid: const Color(0xFFFFFFFF),
+      heroGradientEnd: const Color(0xFFEAF0FC),
+      heroBaySurface: const Color(0xFFEDF1FA),
+      floatingDockBg: const Color(0xF0FFFFFF),
+      border: const Color(0xFFDFE3EC),
+      borderSubtle: const Color(0xFFECEFF5),
+      borderActive: const Color(0xFF4F46E5),
+      primary: const Color(0xFF4F46E5),
+      primarySolid: const Color(0xFF4F46E5),
+      onPrimary: const Color(0xFFFFFFFF),
+      secondary: const Color(0xFF0F766E),
+      success: const Color(0xFF059669),
+      warning: const Color(0xFFB45309),
+      danger: const Color(0xFFDC2626),
+      info: const Color(0xFF0369A1),
+      textPrimary: const Color(0xFF0F172A),
+      textSecondary: const Color(0xFF475569),
+      textTertiary: const Color(0xFF5B6B82),
+      textDisabled: const Color(0xFF94A3B8),
+      keycapBg: const Color(0xFFFFFFFF),
+      keycapBorder: const Color(0xFFCBD5E1),
+      cardRadius: 18,
+      mediumRadius: 14,
+      smallRadius: 10,
+    );
+  }
+
+  LinearGradient get heroCardGradient => LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [heroGradientStart, heroGradientMid, heroGradientEnd],
+    stops: const [0.0, 0.54, 1.0],
+  );
+
+  /// Calm semantic pill decoration following the 90-8-2 Dark-Cockpit rule.
+  BoxDecoration semanticPillDecoration(Color tone, {double radius = 6}) {
+    return BoxDecoration(
+      color: tone.withValues(alpha: isDark ? 0.15 : 0.09),
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(
+        color: tone.withValues(alpha: isDark ? 0.36 : 0.26),
+        width: 1,
+      ),
+    );
+  }
+
+  /// Neutral monochrome titanium micro-pill for healthy / normal telemetry.
+  BoxDecoration neutralPillDecoration({double radius = 6}) {
+    return BoxDecoration(
+      color: surfaceElevated,
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(color: borderSubtle, width: 1),
+    );
+  }
+
+  static double _relLum(Color c) {
+    double ch(double v) =>
+        v <= 0.03928 ? v / 12.92 : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
+    return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b);
+  }
+
+  static double _contrast(Color a, Color b) {
+    final l1 = _relLum(a);
+    final l2 = _relLum(b);
+    return (math.max(l1, l2) + 0.05) / (math.min(l1, l2) + 0.05);
+  }
+
+  /// Ensures any dynamic carrier/plugin accent color meets >= 4.8:1 contrast
+  /// against [surface] across all hues (including bright yellow/cyan and deep navy).
+  Color clampReadableAccent(Color raw) {
+    final hsl = HSLColor.fromColor(raw);
+    final sat = hsl.saturation.clamp(isDark ? 0.35 : 0.45, 0.88);
+    var light = hsl.lightness.clamp(
+      isDark ? 0.70 : 0.18,
+      isDark ? 0.90 : 0.36,
+    );
+    var candidate = hsl.withSaturation(sat).withLightness(light).toColor();
+    for (var step = 0; step < 16 && _contrast(candidate, surface) < 4.8; step++) {
+      light = isDark
+          ? (light + 0.025).clamp(0.0, 0.96)
+          : (light - 0.025).clamp(0.10, 1.0);
+      candidate = hsl.withSaturation(sat).withLightness(light).toColor();
+    }
+    return candidate;
   }
 
   TextStyle tabularStyle({
     double? fontSize,
     FontWeight? fontWeight,
+    FontWeight? weight,
     Color? color,
     double? letterSpacing,
+    double? height,
   }) => TextStyle(
     fontFamily: 'IBMPlexMono',
     fontFeatures: const [FontFeature.tabularFigures()],
     fontSize: fontSize,
-    fontWeight: fontWeight,
+    fontWeight: fontWeight ?? weight,
     color: color ?? textPrimary,
     letterSpacing: letterSpacing,
+    height: height,
+  );
+
+  TextStyle monoStyle({
+    double? fontSize,
+    FontWeight? fontWeight,
+    FontWeight? weight,
+    Color? color,
+    double? letterSpacing,
+    double? height,
+  }) => TextStyle(
+    fontFamily: 'IBMPlexMono',
+    fontFeatures: const [FontFeature.tabularFigures()],
+    fontSize: fontSize,
+    fontWeight: fontWeight ?? weight,
+    color: color ?? textPrimary,
+    letterSpacing: letterSpacing,
+    height: height ?? 1.4,
   );
 
   @override
@@ -345,21 +303,35 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
     RoamThemePreset? preset,
     bool? isDark,
     Color? background,
+    Color? cockpitSurface,
     Color? surface,
+    Color? surfaceSubtle,
     Color? surfaceElevated,
     Color? surfaceActive,
+    Color? heroGradientStart,
+    Color? heroGradientMid,
+    Color? heroGradientEnd,
+    Color? heroBaySurface,
+    Color? floatingDockBg,
     Color? border,
+    Color? borderSubtle,
     Color? borderActive,
     Color? primary,
+    Color? primarySolid,
     Color? onPrimary,
     Color? secondary,
+    Color? success,
     Color? warning,
     Color? danger,
+    Color? info,
     Color? textPrimary,
     Color? textSecondary,
+    Color? textTertiary,
+    Color? textDisabled,
     Color? keycapBg,
     Color? keycapBorder,
     double? cardRadius,
+    double? mediumRadius,
     double? smallRadius,
     bool? isGlass,
     double? blurSigma,
@@ -372,21 +344,35 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
       preset: preset ?? this.preset,
       isDark: isDark ?? this.isDark,
       background: background ?? this.background,
+      cockpitSurface: cockpitSurface ?? this.cockpitSurface,
       surface: surface ?? this.surface,
+      surfaceSubtle: surfaceSubtle ?? this.surfaceSubtle,
       surfaceElevated: surfaceElevated ?? this.surfaceElevated,
       surfaceActive: surfaceActive ?? this.surfaceActive,
+      heroGradientStart: heroGradientStart ?? this.heroGradientStart,
+      heroGradientMid: heroGradientMid ?? this.heroGradientMid,
+      heroGradientEnd: heroGradientEnd ?? this.heroGradientEnd,
+      heroBaySurface: heroBaySurface ?? this.heroBaySurface,
+      floatingDockBg: floatingDockBg ?? this.floatingDockBg,
       border: border ?? this.border,
+      borderSubtle: borderSubtle ?? this.borderSubtle,
       borderActive: borderActive ?? this.borderActive,
       primary: primary ?? this.primary,
+      primarySolid: primarySolid ?? this.primarySolid,
       onPrimary: onPrimary ?? this.onPrimary,
       secondary: secondary ?? this.secondary,
+      success: success ?? this.success,
       warning: warning ?? this.warning,
       danger: danger ?? this.danger,
+      info: info ?? this.info,
       textPrimary: textPrimary ?? this.textPrimary,
       textSecondary: textSecondary ?? this.textSecondary,
+      textTertiary: textTertiary ?? this.textTertiary,
+      textDisabled: textDisabled ?? this.textDisabled,
       keycapBg: keycapBg ?? this.keycapBg,
       keycapBorder: keycapBorder ?? this.keycapBorder,
       cardRadius: cardRadius ?? this.cardRadius,
+      mediumRadius: mediumRadius ?? this.mediumRadius,
       smallRadius: smallRadius ?? this.smallRadius,
       isGlass: isGlass ?? this.isGlass,
       blurSigma: blurSigma ?? this.blurSigma,
@@ -404,21 +390,37 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
       preset: t < 0.5 ? preset : other.preset,
       isDark: t < 0.5 ? isDark : other.isDark,
       background: Color.lerp(background, other.background, t)!,
+      cockpitSurface: Color.lerp(cockpitSurface, other.cockpitSurface, t)!,
       surface: Color.lerp(surface, other.surface, t)!,
+      surfaceSubtle: Color.lerp(surfaceSubtle, other.surfaceSubtle, t)!,
       surfaceElevated: Color.lerp(surfaceElevated, other.surfaceElevated, t)!,
       surfaceActive: Color.lerp(surfaceActive, other.surfaceActive, t)!,
+      heroGradientStart:
+          Color.lerp(heroGradientStart, other.heroGradientStart, t)!,
+      heroGradientMid: Color.lerp(heroGradientMid, other.heroGradientMid, t)!,
+      heroGradientEnd: Color.lerp(heroGradientEnd, other.heroGradientEnd, t)!,
+      heroBaySurface: Color.lerp(heroBaySurface, other.heroBaySurface, t)!,
+      floatingDockBg: Color.lerp(floatingDockBg, other.floatingDockBg, t)!,
       border: Color.lerp(border, other.border, t)!,
+      borderSubtle: Color.lerp(borderSubtle, other.borderSubtle, t)!,
       borderActive: Color.lerp(borderActive, other.borderActive, t)!,
       primary: Color.lerp(primary, other.primary, t)!,
+      primarySolid: Color.lerp(primarySolid, other.primarySolid, t)!,
       onPrimary: Color.lerp(onPrimary, other.onPrimary, t)!,
       secondary: Color.lerp(secondary, other.secondary, t)!,
+      success: Color.lerp(success, other.success, t)!,
       warning: Color.lerp(warning, other.warning, t)!,
       danger: Color.lerp(danger, other.danger, t)!,
+      info: Color.lerp(info, other.info, t)!,
       textPrimary: Color.lerp(textPrimary, other.textPrimary, t)!,
       textSecondary: Color.lerp(textSecondary, other.textSecondary, t)!,
+      textTertiary: Color.lerp(textTertiary, other.textTertiary, t)!,
+      textDisabled: Color.lerp(textDisabled, other.textDisabled, t)!,
       keycapBg: Color.lerp(keycapBg, other.keycapBg, t)!,
       keycapBorder: Color.lerp(keycapBorder, other.keycapBorder, t)!,
       cardRadius: lerpDouble(cardRadius, other.cardRadius, t) ?? cardRadius,
+      mediumRadius:
+          lerpDouble(mediumRadius, other.mediumRadius, t) ?? mediumRadius,
       smallRadius: lerpDouble(smallRadius, other.smallRadius, t) ?? smallRadius,
       isGlass: t < 0.5 ? isGlass : other.isGlass,
       blurSigma: lerpDouble(blurSigma, other.blurSigma, t) ?? blurSigma,

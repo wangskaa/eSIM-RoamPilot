@@ -50,4 +50,21 @@ class VowifiAndroidPluginPolicyTest {
         assertNotNull(fgTicket)
         assertEquals(VowifiRecoveryPolicy.Reason.FOREGROUND, fgTicket!!.reason)
     }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun wifiLockUsesPowerSaveFriendlyStandbyAndUpgradesToLowLatencyOnlyInCall() {
+        assertEquals(
+            android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF,
+            VoWiFiEngineForegroundService.wifiLockModeForState(inCall = false, sdkInt = 34),
+        )
+        assertEquals(
+            android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY,
+            VoWiFiEngineForegroundService.wifiLockModeForState(inCall = true, sdkInt = 34),
+        )
+        assertEquals(
+            android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF,
+            VoWiFiEngineForegroundService.wifiLockModeForState(inCall = true, sdkInt = 28),
+        )
+    }
 }

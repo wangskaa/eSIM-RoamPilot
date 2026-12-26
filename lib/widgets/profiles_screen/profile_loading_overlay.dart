@@ -1,7 +1,9 @@
-import 'dart:ui';
 import 'dart:async';
+
 import 'package:flutter/material.dart';
-import '../../utils/platform_adapter.dart';
+
+import '../../l10n/app_localizations.dart';
+import '../../theme/pilot_theme_tokens.dart';
 import '../common/loading_spinner.dart';
 
 class ProfileLoadingOverlay extends StatefulWidget {
@@ -74,74 +76,78 @@ class _ProfileLoadingOverlayState extends State<ProfileLoadingOverlay> {
   Widget build(BuildContext context) {
     if (!widget.isVisible) return const SizedBox.shrink();
 
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
+    final l10n = AppLocalizations.of(context);
 
     return Material(
-      color: Colors.transparent,
-      child: Container(
-        color: theme.colorScheme.surface.withValues(
-          alpha: PlatformX.isAndroid ? 0.9 : 0.6,
-        ),
-        child: PlatformX.isAndroid
-            ? _buildContent(context, theme)
-            : BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 4, sigmaY: 4),
-                child: _buildContent(context, theme),
+      color: tokens.background.withValues(alpha: tokens.isDark ? 0.76 : 0.78),
+      child: Center(
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 320),
+          margin: const EdgeInsets.symmetric(horizontal: 24),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 22),
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(tokens.cardRadius),
+            border: Border.all(color: tokens.border),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(
+                  alpha: tokens.isDark ? 0.42 : 0.08,
+                ),
+                blurRadius: 24,
+                offset: const Offset(0, 10),
               ),
-      ),
-    );
-  }
-
-  Widget _buildContent(BuildContext context, ThemeData theme) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          LoadingSpinner(color: theme.colorScheme.primary),
-          const SizedBox(height: 16),
-          Text(
-            widget.isFetchingNotifications
-                ? "Loading notifications..."
-                : (widget.message ?? "Please wait..."),
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w600,
-              color: theme.colorScheme.onSurface,
-              letterSpacing: -0.2,
-              decoration: TextDecoration.none,
-            ),
+            ],
           ),
-          if (_showActions && !widget.isFetchingNotifications) ...[
-            const SizedBox(height: 24),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (widget.onCancel != null)
-                  TextButton.icon(
-                    onPressed: widget.onCancel,
-                    icon: const Icon(Icons.close),
-                    label: const Text("Cancel"),
-                    style: TextButton.styleFrom(
-                      foregroundColor: theme.colorScheme.error,
-                    ),
-                  ),
-                if (widget.onCancel != null && widget.onRetry != null)
-                  const SizedBox(width: 8),
-                if (widget.onRetry != null)
-                  ElevatedButton.icon(
-                    onPressed: widget.onRetry,
-                    icon: const Icon(Icons.refresh),
-                    label: const Text("Retry"),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: theme.colorScheme.primary,
-                      foregroundColor: Colors.white,
-                    ),
-                  ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              LoadingSpinner(color: tokens.primary),
+              const SizedBox(height: 14),
+              Text(
+                widget.isFetchingNotifications
+                    ? '正在同步通知回执…'
+                    : (widget.message ?? '正在与芯片通信…'),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                  letterSpacing: -0.2,
+                ),
+              ),
+              if (_showActions && !widget.isFetchingNotifications) ...[
+                const SizedBox(height: 18),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.onCancel != null)
+                      OutlinedButton.icon(
+                        onPressed: widget.onCancel,
+                        icon: const Icon(Icons.close_rounded, size: 16),
+                        label: Text(l10n?.cancel ?? '取消'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: tokens.danger,
+                          side: BorderSide(
+                            color: tokens.danger.withValues(alpha: 0.45),
+                          ),
+                        ),
+                      ),
+                    if (widget.onCancel != null && widget.onRetry != null)
+                      const SizedBox(width: 10),
+                    if (widget.onRetry != null)
+                      FilledButton.icon(
+                        onPressed: widget.onRetry,
+                        icon: const Icon(Icons.refresh_rounded, size: 16),
+                        label: Text(l10n?.retry ?? '重试'),
+                      ),
+                  ],
+                ),
               ],
-            ),
-          ],
-        ],
+            ],
+          ),
+        ),
       ),
     );
   }

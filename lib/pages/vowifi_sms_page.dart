@@ -7,6 +7,7 @@ import 'package:nlpa2/vowifi_sms/vowifi_sms_plugin.dart';
 
 import '../services/vowifi_sms_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/common/pilot_visuals.dart';
 import '../widgets/styled_header_scaffold.dart';
 
 class VowifiSmsPage extends StatefulWidget {
@@ -37,8 +38,12 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
     super.dispose();
   }
 
+  bool get _isZh =>
+      Localizations.localeOf(context).languageCode.startsWith('zh');
+
   @override
   Widget build(BuildContext context) {
+    final isZh = _isZh;
     return ListenableBuilder(
       listenable: _service,
       builder: (context, _) {
@@ -53,11 +58,13 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
         return StyledHeaderScaffold(
           showBackButton: false,
           compact: true,
-          title: 'VoWiFi',
-          subtitle: '${sessions.length} active session(s)',
+          title: isZh ? 'VoWiFi 短信会话' : 'VoWiFi',
+          subtitle: isZh
+              ? '当前 ${sessions.length} 个活动会话'
+              : '${sessions.length} active session(s)',
           actions: [
             IconButton(
-              tooltip: 'Disconnect all',
+              tooltip: isZh ? '全部断开' : 'Disconnect all',
               onPressed: _service.busy || sessions.isEmpty
                   ? null
                   : _service.disconnectAll,
@@ -105,33 +112,40 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
   }
 
   Widget _buildEmptyState(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(20),
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(color: tokens.border),
       ),
       child: Column(
         children: [
-          Icon(
-            Icons.wifi_calling_3_outlined,
-            size: 42,
-            color: AppTheme.onSurfaceSubtle(context),
+          PilotIconBox(
+            icon: Icons.wifi_calling_3_outlined,
+            tone: tokens.textTertiary,
+            size: 52,
+            iconSize: 24,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Text(
-            'No active VoWiFi sessions.',
-            style: theme.textTheme.titleSmall?.copyWith(
+            _isZh ? '暂无活动的 VoWiFi 会话' : 'No active VoWiFi sessions.',
+            style: TextStyle(
+              fontSize: 15.5,
               fontWeight: FontWeight.w700,
+              color: tokens.textPrimary,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
-            'Load a SIM into VoWiFi from the device page.',
+            _isZh
+                ? '请在读卡器或卡片菜单中将 SIM 卡载入 VoWiFi 会话。'
+                : 'Load a SIM into VoWiFi from the device page.',
             textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: AppTheme.onSurfaceSubtle(context),
+            style: TextStyle(
+              fontSize: 12.5,
+              color: tokens.textSecondary,
             ),
           ),
         ],
@@ -143,125 +157,132 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
     BuildContext context,
     List<VowifiSessionInfo> sessions,
   ) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3),
-        ),
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(color: tokens.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
             child: Text(
-              'Sessions',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
+              _isZh ? '活动会话列表' : 'SESSIONS',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 1.0,
+                color: tokens.textSecondary,
               ),
             ),
           ),
           for (final session in sessions) _buildSessionCard(context, session),
+          const SizedBox(height: 6),
         ],
       ),
     );
   }
 
   Widget _buildSessionCard(BuildContext context, VowifiSessionInfo session) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final selected = session.id == _selectedSessionId;
-    return InkWell(
-      onTap: () => setState(() => _selectedSessionId = session.id),
-      child: Container(
-        margin: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: selected
-              ? theme.colorScheme.primary.withValues(alpha: 0.08)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: selected
-                ? theme.colorScheme.primary.withValues(alpha: 0.28)
-                : Colors.transparent,
-          ),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildProfileAvatarWithBadge(
-              context,
-              session,
-              badgeCount: _messageCount(session),
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: () => setState(() => _selectedSessionId = session.id),
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: selected ? tokens.surfaceActive : tokens.cockpitSurface,
+            borderRadius: BorderRadius.circular(tokens.mediumRadius),
+            border: Border.all(
+              color: selected ? tokens.borderActive : tokens.borderSubtle,
+              width: selected ? 1.4 : 1.0,
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildProfileAvatarWithBadge(
+                context,
+                session,
+                badgeCount: _messageCount(session),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      session.profileName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _associatedLabel(session),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tokens.monoStyle(
+                        fontSize: 11.5,
+                        color: tokens.primary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      session.readerName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(
-                    session.profileName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall?.copyWith(
+                  _SessionCountdownText(
+                    remainingProvider: () => session.remaining,
+                    formatter: _formatRemaining,
+                    style: tokens.tabularStyle(
+                      fontSize: 12,
                       fontWeight: FontWeight.w700,
+                      color: tokens.textPrimary,
                     ),
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    _associatedLabel(session),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: AppTheme.onSurfaceSubtle(context),
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2.5,
                     ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    session.readerName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: AppTheme.onSurfaceSubtle(context),
+                    decoration: tokens.neutralPillDecoration(radius: 6),
+                    child: Text(
+                      _stateLabel(session.state),
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.textSecondary,
+                      ),
                     ),
                   ),
                 ],
               ),
-            ),
-            const SizedBox(width: 8),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                _SessionCountdownText(
-                  remainingProvider: () => session.remaining,
-                  formatter: _formatRemaining,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHighest.withValues(
-                      alpha: 0.55,
-                    ),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    _stateLabel(session.state),
-                    style: theme.textTheme.labelSmall,
-                  ),
-                ),
-              ],
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -360,7 +381,7 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
     required bool wide,
     required double conversationHeight,
   }) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     if (session == null) {
       return _buildEmptyState(context);
     }
@@ -368,18 +389,9 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
     final deliveryStatuses = _deliveryStatusByMessage(session);
     return Container(
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(28),
-        boxShadow: [
-          BoxShadow(
-            color: theme.colorScheme.shadow.withValues(alpha: 0.08),
-            blurRadius: 24,
-            offset: const Offset(0, 12),
-          ),
-        ],
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.25),
-        ),
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(color: tokens.border),
       ),
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(18),
@@ -393,16 +405,21 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
             ],
             const SizedBox(height: 18),
             Text(
-              'Messages',
-              style: theme.textTheme.titleMedium?.copyWith(
+              _isZh ? '短信时间线' : 'Messages',
+              style: TextStyle(
+                fontSize: 15.5,
                 fontWeight: FontWeight.w800,
+                color: tokens.textPrimary,
               ),
             ),
             const SizedBox(height: 4),
             Text(
-              'Conversation timeline with network delivery updates.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: AppTheme.onSurfaceSubtle(context),
+              _isZh
+                  ? '实时会话收发记录与网络送达回执'
+                  : 'Conversation timeline with network delivery updates.',
+              style: TextStyle(
+                fontSize: 12.5,
+                color: tokens.textSecondary,
               ),
             ),
             const SizedBox(height: 14),
@@ -411,18 +428,17 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
                 width: double.infinity,
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.surface.withValues(alpha: 0.72),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: theme.colorScheme.outlineVariant.withValues(
-                      alpha: 0.18,
-                    ),
-                  ),
+                  color: tokens.cockpitSurface,
+                  borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                  border: Border.all(color: tokens.border),
                 ),
                 child: Text(
-                  'No messages for ${_associatedLabel(session)}.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppTheme.onSurfaceSubtle(context),
+                  _isZh
+                      ? '${_associatedLabel(session)} 暂无短信记录。'
+                      : 'No messages for ${_associatedLabel(session)}.',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: tokens.textSecondary,
                   ),
                 ),
               )
@@ -456,16 +472,15 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
     VowifiSessionInfo session, {
     required bool wide,
   }) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
+    final isZh = _isZh;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3),
-        ),
+        color: tokens.cockpitSurface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(color: tokens.borderSubtle),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -475,24 +490,27 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
             session,
             badgeCount: _messageCount(session),
           ),
-          const SizedBox(width: 14),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   session.profileName,
-                  style: theme.textTheme.headlineSmall?.copyWith(
+                  style: TextStyle(
+                    fontSize: 17,
                     fontWeight: FontWeight.w800,
+                    color: tokens.textPrimary,
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 5),
                 _associatedIdentityRow(context, session),
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
                 Text(
                   _heroMetadataLine(session),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppTheme.onSurfaceSubtle(context),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: tokens.textSecondary,
                   ),
                   overflow: TextOverflow.ellipsis,
                   maxLines: 1,
@@ -513,40 +531,42 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
                       onPressed: _service.busy
                           ? null
                           : () => _service.refreshSession(session.id),
-                      icon: const Icon(Icons.refresh_rounded),
-                      label: const Text('Refresh'),
+                      icon: const Icon(Icons.refresh_rounded, size: 16),
+                      label: Text(isZh ? '刷新' : 'Refresh'),
                     ),
                     OutlinedButton.icon(
                       onPressed: _service.busy
                           ? null
                           : () => _service.disconnectSession(session.id),
-                      icon: const Icon(Icons.link_off_rounded),
-                      label: const Text('Disconnect'),
+                      icon: const Icon(Icons.link_off_rounded, size: 16),
+                      label: Text(isZh ? '断开' : 'Disconnect'),
                     ),
                   ] else ...[
                     IconButton.outlined(
                       onPressed: _service.busy
                           ? null
                           : () => _service.refreshSession(session.id),
-                      icon: const Icon(Icons.refresh_rounded),
-                      tooltip: 'Refresh',
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      tooltip: isZh ? '刷新' : 'Refresh',
                     ),
                     IconButton.outlined(
                       onPressed: _service.busy
                           ? null
                           : () => _service.disconnectSession(session.id),
-                      icon: const Icon(Icons.link_off_rounded),
-                      tooltip: 'Disconnect',
+                      icon: const Icon(Icons.link_off_rounded, size: 18),
+                      tooltip: isZh ? '断开' : 'Disconnect',
                     ),
                   ],
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               _SessionCountdownText(
                 remainingProvider: () => session.remaining,
                 formatter: _formatRemaining,
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
+                style: tokens.tabularStyle(
+                  fontSize: 16,
+                  weight: FontWeight.w800,
+                  color: tokens.textPrimary,
                 ),
               ),
             ],
@@ -560,7 +580,7 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
     BuildContext context,
     VowifiSessionInfo session,
   ) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final identities = _sortedIdentities(session);
     return InkWell(
       borderRadius: BorderRadius.circular(999),
@@ -575,9 +595,10 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
             Flexible(
               child: Text(
                 _associatedLabel(session),
-                style: theme.textTheme.titleSmall?.copyWith(
-                  color: theme.colorScheme.primary,
-                  fontWeight: FontWeight.w700,
+                style: tokens.monoStyle(
+                  fontSize: 13,
+                  weight: FontWeight.w700,
+                  color: tokens.primary,
                 ),
                 overflow: TextOverflow.ellipsis,
               ),
@@ -585,17 +606,20 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
             if (identities.isNotEmpty) ...[
               const SizedBox(width: 8),
               Text(
-                '${identities.length} identities',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: theme.colorScheme.primary,
+                _isZh
+                    ? '${identities.length} 个身份标识'
+                    : '${identities.length} identities',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: tokens.primary,
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 5),
               Icon(
                 Icons.swap_horiz_rounded,
                 size: 16,
-                color: theme.colorScheme.primary,
+                color: tokens.primary,
               ),
             ],
           ],
@@ -605,27 +629,26 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
   }
 
   Widget _buildErrorBanner(BuildContext context, String text) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.errorContainer.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: theme.colorScheme.error.withValues(alpha: 0.22),
-        ),
+      padding: const EdgeInsets.all(13),
+      decoration: tokens.semanticPillDecoration(
+        tokens.danger,
+        radius: tokens.mediumRadius,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.error_outline, color: theme.colorScheme.error, size: 18),
+          Icon(Icons.error_outline_rounded, color: tokens.danger, size: 18),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
               text,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onErrorContainer,
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.45,
+                color: tokens.textPrimary,
               ),
             ),
           ),
@@ -640,38 +663,30 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
     VowifiSmsMessage message, {
     String? deliveryStatus,
   }) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final outgoing = message.direction == VowifiSmsDirection.outbound;
     final status = _isStatusMessage(message);
     final fill = status
-        ? theme.colorScheme.tertiary.withValues(alpha: 0.12)
+        ? tokens.info.withValues(alpha: tokens.isDark ? 0.14 : 0.08)
         : outgoing
-        ? theme.colorScheme.primary.withValues(alpha: 0.08)
-        : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.24);
+        ? tokens.surfaceActive
+        : tokens.cockpitSurface;
     return Container(
       constraints: BoxConstraints(
         maxWidth: status ? 760 : 680,
-        minWidth: status ? 360 : 260,
       ),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: fill,
         borderRadius: BorderRadius.only(
-          topLeft: const Radius.circular(20),
-          topRight: const Radius.circular(20),
-          bottomLeft: Radius.circular(outgoing ? 20 : 6),
-          bottomRight: Radius.circular(outgoing ? 6 : 20),
+          topLeft: Radius.circular(tokens.mediumRadius),
+          topRight: Radius.circular(tokens.mediumRadius),
+          bottomLeft: Radius.circular(outgoing ? tokens.mediumRadius : 5),
+          bottomRight: Radius.circular(outgoing ? 5 : tokens.mediumRadius),
         ),
         border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.22),
+          color: outgoing ? tokens.borderActive : tokens.borderSubtle,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: theme.colorScheme.shadow.withValues(alpha: 0.04),
-            blurRadius: 12,
-            offset: const Offset(0, 6),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -680,29 +695,26 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
             children: [
               Container(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
+                  horizontal: 9,
+                  vertical: 4,
                 ),
-                decoration: BoxDecoration(
-                  color: status
-                      ? theme.colorScheme.tertiary.withValues(alpha: 0.16)
-                      : outgoing
-                      ? theme.colorScheme.primary.withValues(alpha: 0.16)
-                      : theme.colorScheme.surface.withValues(alpha: 0.7),
-                  borderRadius: BorderRadius.circular(999),
+                decoration: tokens.semanticPillDecoration(
+                  _messageDirectionColor(context, message),
+                  radius: 999,
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
                       _messageDirectionIcon(message),
-                      size: 14,
+                      size: 13,
                       color: _messageDirectionColor(context, message),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 5),
                     Text(
                       _messageDirectionLabel(message),
-                      style: theme.textTheme.labelSmall?.copyWith(
+                      style: TextStyle(
+                        fontSize: 11,
                         color: _messageDirectionColor(context, message),
                         fontWeight: FontWeight.w800,
                       ),
@@ -710,10 +722,10 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
                   ],
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Expanded(
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(8),
                   onTap: _isStatusMessage(message)
                       ? null
                       : () => _populateRecipientFromMessage(message, session),
@@ -721,20 +733,23 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
                     padding: const EdgeInsets.symmetric(vertical: 2),
                     child: Text(
                       _messageTitle(message, session),
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        decoration: _isStatusMessage(message)
-                            ? null
-                            : TextDecoration.underline,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tokens.tabularStyle(
+                        fontSize: 12.5,
+                        weight: FontWeight.w700,
+                        color: tokens.textPrimary,
                       ),
                     ),
                   ),
                 ),
               ),
+              const SizedBox(width: 6),
               Text(
                 _formatTimestamp(message.timestamp),
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: AppTheme.onSurfaceSubtle(context),
+                style: tokens.tabularStyle(
+                  fontSize: 11,
+                  color: tokens.textTertiary,
                 ),
               ),
             ],
@@ -742,22 +757,29 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
           const SizedBox(height: 6),
           if (_isBinaryMessage(message)) ...[
             Text(
-              'Carrier service SMS',
-              style: theme.textTheme.bodyMedium?.copyWith(
+              _isZh ? '运营商服务二进制短信' : 'Carrier service SMS',
+              style: TextStyle(
+                fontSize: 13,
                 fontWeight: FontWeight.w700,
+                color: tokens.textPrimary,
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 3),
             Text(
-              'Binary payload hidden',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: AppTheme.onSurfaceSubtle(context),
+              _isZh ? '二进制负载已隐藏' : 'Binary payload hidden',
+              style: TextStyle(
+                fontSize: 12,
+                color: tokens.textSecondary,
               ),
             ),
           ] else
             SelectableText(
               _displayMessageText(message),
-              style: theme.textTheme.bodyMedium,
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.45,
+                color: tokens.textPrimary,
+              ),
             ),
           if (((deliveryStatus ?? '').isNotEmpty ||
                   (message.status).isNotEmpty) &&
@@ -767,8 +789,9 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
               (deliveryStatus ?? '').isNotEmpty
                   ? deliveryStatus!
                   : message.status,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: AppTheme.onSurfaceSubtle(context),
+              style: TextStyle(
+                fontSize: 11,
+                color: tokens.textSecondary,
               ),
             ),
           ],
@@ -778,16 +801,15 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
   }
 
   Widget _buildComposerCard(BuildContext context, VowifiSessionInfo? session) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
+    final isZh = _isZh;
     final associated = session == null ? '' : _associatedLabel(session);
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.2),
-        ),
+        color: tokens.cockpitSurface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(color: tokens.borderSubtle),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -796,109 +818,86 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
             children: [
               Expanded(
                 child: Text(
-                  'Compose SMS',
-                  style: theme.textTheme.titleSmall?.copyWith(
+                  isZh ? '发送短信' : 'Compose SMS',
+                  style: TextStyle(
+                    fontSize: 14.5,
                     fontWeight: FontWeight.w800,
+                    color: tokens.textPrimary,
                   ),
                 ),
               ),
-              Text(
-                'Tap a sender to reuse it',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: AppTheme.onSurfaceSubtle(context),
+              Flexible(
+                child: Text(
+                  isZh ? '点击上方号码可快速填入' : 'Tap a sender to reuse it',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: tokens.textSecondary,
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 10),
-          TextField(
-            controller: _messageController,
-            minLines: 3,
-            maxLines: 5,
-            decoration: const InputDecoration(
-              labelText: 'Message',
-              isDense: true,
-              alignLabelWithHint: true,
+          PilotLabeledField(
+            label: isZh ? '短信内容' : 'Message',
+            child: TextField(
+              controller: _messageController,
+              minLines: 2,
+              maxLines: 4,
+              decoration: InputDecoration(
+                hintText: isZh ? '输入短信正文…' : 'Enter message text…',
+              ),
             ),
           ),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _toController,
-                  keyboardType: TextInputType.phone,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'[0-9+\s()-]')),
-                  ],
-                  decoration: InputDecoration(
-                    labelText: 'Recipient',
-                    isDense: true,
-                    prefixIcon: const Icon(
-                      Icons.alternate_email_rounded,
-                      size: 18,
-                    ),
-                    // helperText removed here to fix height/alignment
-                    hintText: _formatE164Display(associated).isEmpty
-                        ? '+12025550123'
-                        : _formatE164Display(associated),
-                    // Make it look attached to the button on the right
-                    border: OutlineInputBorder(
-                      borderRadius: const BorderRadius.horizontal(
-                        left: Radius.circular(12),
-                        right: Radius.zero,
+          const SizedBox(height: 10),
+          PilotLabeledField(
+            label: isZh ? '收件号码 (E.164)' : 'Recipient (E.164)',
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _toController,
+                    keyboardType: TextInputType.phone,
+                    style: tokens.tabularStyle(fontSize: 13.5),
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[0-9+\s()-]')),
+                    ],
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(
+                        Icons.alternate_email_rounded,
+                        size: 18,
                       ),
-                      borderSide: BorderSide(
-                        color: theme.colorScheme.outlineVariant,
-                      ),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: const BorderRadius.horizontal(
-                        left: Radius.circular(12),
-                        right: Radius.zero,
-                      ),
-                      borderSide: BorderSide(
-                        color: theme.colorScheme.outlineVariant,
-                      ),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: const BorderRadius.horizontal(
-                        left: Radius.circular(12),
-                        right: Radius.zero,
-                      ),
-                      borderSide: BorderSide(
-                        color: theme.colorScheme.primary,
-                        width: 2,
-                      ),
+                      hintText: _formatE164Display(associated).isEmpty
+                          ? '+12025550123'
+                          : _formatE164Display(associated),
                     ),
                   ),
                 ),
-              ),
-              SizedBox(
-                height: 54, // Match TextField height with label + isDense
-                child: FilledButton(
-                  onPressed: session == null || _service.busy
-                      ? null
-                      : _sendMessage,
-                  style: FilledButton.styleFrom(
-                    shape: const RoundedRectangleBorder(
-                      borderRadius: BorderRadius.horizontal(
-                        left: Radius.zero,
-                        right: Radius.circular(12),
-                      ),
-                    ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  height: 46,
+                  child: FilledButton.icon(
+                    onPressed: session == null || _service.busy
+                        ? null
+                        : _sendMessage,
+                    icon: const Icon(Icons.send_rounded, size: 17),
+                    label: Text(isZh ? '发送' : 'Send'),
                   ),
-                  child: const Icon(Icons.send_rounded),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           const SizedBox(height: 8),
           Text(
-            'Sent over the selected session with E.164 (+12025550123).',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: AppTheme.onSurfaceSubtle(context),
+            isZh
+                ? '通过当前选中的 VoWiFi 会话以国际 E.164 号码格式（如 +447700900000）发送。'
+                : 'Sent over the selected session with E.164 (+12025550123).',
+            style: TextStyle(
+              fontSize: 11.5,
+              color: tokens.textSecondary,
             ),
           ),
         ],
@@ -910,7 +909,8 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
     BuildContext context,
     VowifiSessionInfo session,
   ) async {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
+    final isZh = _isZh;
     final identities = _sortedIdentities(session);
     if (identities.isEmpty) {
       return;
@@ -923,29 +923,38 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      backgroundColor: theme.colorScheme.surface,
-      builder: (context) {
+      backgroundColor: tokens.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) {
+        final sTokens = PilotThemeTokens.of(sheetCtx);
         return SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+            padding: const EdgeInsets.fromLTRB(18, 4, 18, 20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Select sending identity',
-                  style: theme.textTheme.titleMedium?.copyWith(
+                  isZh ? '选择发送身份标识' : 'Select sending identity',
+                  style: TextStyle(
+                    fontSize: 16,
                     fontWeight: FontWeight.w800,
+                    color: sTokens.textPrimary,
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 4),
                 Text(
-                  'P-Associated-URI values starting with + are listed first.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: AppTheme.onSurfaceSubtle(context),
+                  isZh
+                      ? '以 + 开头的 P-Associated-URI 国际号码优先置顶。'
+                      : 'P-Associated-URI values starting with + are listed first.',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: sTokens.textSecondary,
                   ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
                 Flexible(
                   child: ListView.separated(
                     shrinkWrap: true,
@@ -956,45 +965,44 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
                       final identity = identities[index];
                       final active = identity == selected;
                       return Material(
-                        color: Colors.transparent,
+                        color: active
+                            ? sTokens.surfaceActive
+                            : sTokens.cockpitSurface,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(
+                            sTokens.mediumRadius,
+                          ),
+                          side: BorderSide(
+                            color: active
+                                ? sTokens.borderActive
+                                : sTokens.borderSubtle,
+                          ),
+                        ),
                         child: InkWell(
-                          borderRadius: BorderRadius.circular(18),
+                          borderRadius: BorderRadius.circular(
+                            sTokens.mediumRadius,
+                          ),
                           onTap: () {
                             _service.selectSessionIdentity(
                               session.id,
                               identity,
                             );
-                            Navigator.of(context).pop();
+                            Navigator.of(sheetCtx).pop();
                           },
-                          child: Container(
-                            padding: const EdgeInsets.all(14),
-                            decoration: BoxDecoration(
-                              color: active
-                                  ? theme.colorScheme.primaryContainer
-                                        .withValues(alpha: 0.68)
-                                  : theme.colorScheme.surfaceContainerHighest
-                                        .withValues(alpha: 0.38),
-                              borderRadius: BorderRadius.circular(18),
-                              border: Border.all(
-                                color: active
-                                    ? theme.colorScheme.primary.withValues(
-                                        alpha: 0.28,
-                                      )
-                                    : theme.colorScheme.outlineVariant
-                                          .withValues(alpha: 0.18),
-                              ),
-                            ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
                             child: Row(
                               children: [
                                 Icon(
                                   active
-                                      ? Icons.check_circle_rounded
-                                      : Icons.alternate_email_rounded,
+                                      ? Icons.radio_button_checked_rounded
+                                      : Icons.radio_button_off_rounded,
+                                  size: 19,
                                   color: active
-                                      ? theme.colorScheme.primary
-                                      : theme.colorScheme.onSurfaceVariant,
+                                      ? sTokens.primary
+                                      : sTokens.textTertiary,
                                 ),
-                                const SizedBox(width: 12),
+                                const SizedBox(width: 11),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment:
@@ -1002,20 +1010,19 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
                                     children: [
                                       Text(
                                         _formatIdentityChoice(identity),
-                                        style: theme.textTheme.titleSmall
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w800,
-                                            ),
+                                        style: sTokens.tabularStyle(
+                                          fontSize: 13.5,
+                                          weight: FontWeight.w800,
+                                          color: sTokens.textPrimary,
+                                        ),
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
                                         identity,
-                                        style: theme.textTheme.bodySmall
-                                            ?.copyWith(
-                                              color: AppTheme.onSurfaceSubtle(
-                                                context,
-                                              ),
-                                            ),
+                                        style: sTokens.monoStyle(
+                                          fontSize: 11.5,
+                                          color: sTokens.textSecondary,
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -1047,8 +1054,13 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Recipient must be an E.164 number like +12025550123'),
+        SnackBar(
+          backgroundColor: PilotThemeTokens.of(context).danger,
+          content: Text(
+            _isZh
+                ? '收件号码需为国际 E.164 格式（例如 +447700900000）'
+                : 'Recipient must be an E.164 number like +12025550123',
+          ),
         ),
       );
       return;
@@ -1062,12 +1074,13 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
   }
 
   String _stateLabel(VowifiSmsConnectionState state) {
+    final isZh = _isZh;
     return switch (state) {
-      VowifiSmsConnectionState.disconnected => 'Disconnected',
-      VowifiSmsConnectionState.connecting => 'Connecting',
-      VowifiSmsConnectionState.connected => 'Connected',
-      VowifiSmsConnectionState.registered => 'Registered',
-      VowifiSmsConnectionState.error => 'Error',
+      VowifiSmsConnectionState.disconnected => isZh ? '未连接' : 'Disconnected',
+      VowifiSmsConnectionState.connecting => isZh ? '连接中' : 'Connecting',
+      VowifiSmsConnectionState.connected => isZh ? '已连接' : 'Connected',
+      VowifiSmsConnectionState.registered => isZh ? '已注册' : 'Registered',
+      VowifiSmsConnectionState.error => isZh ? '异常' : 'Error',
     };
   }
 
@@ -1101,7 +1114,9 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
   }
 
   String _heroMetadataLine(VowifiSessionInfo session) {
-    return 'Registered over ${session.readerName}, ICCID ${session.iccid}, ready for SMS traffic.';
+    return _isZh
+        ? '已通过 ${session.readerName} 注册 · ICCID ${session.iccid} · 短信通道就绪'
+        : 'Registered over ${session.readerName}, ICCID ${session.iccid}, ready for SMS traffic.';
   }
 
   List<String> _sortedIdentities(VowifiSessionInfo session) {
@@ -1211,20 +1226,23 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
   String _displayMessageText(VowifiSmsMessage message) {
     final text = message.text.trim();
     final upper = text.toUpperCase();
+    final isZh = _isZh;
     if (upper.startsWith('SMS-SUBMIT-REPORT ACCEPTED')) {
-      return 'Message accepted by the network.';
+      return isZh ? '运营商网络已接收该短信。' : 'Message accepted by the network.';
     }
     if (upper.startsWith('SMS-SUBMIT-REPORT FAILURE')) {
-      return 'Message submission failed.\n$text';
+      return isZh
+          ? '短信提交失败。\n$text'
+          : 'Message submission failed.\n$text';
     }
     if (upper.startsWith('SMS-STATUS-REPORT')) {
       return text.replaceFirst('SMS-STATUS-REPORT ', '');
     }
     if (upper.startsWith('SMS-RPDU HEX:')) {
-      return 'Carrier submit report received.';
+      return isZh ? '已收到运营商提交回执。' : 'Carrier submit report received.';
     }
     if (text.startsWith('hex:')) {
-      return 'Carrier service SMS';
+      return isZh ? '运营商服务二进制短信' : 'Carrier service SMS';
     }
     return text;
   }
@@ -1239,11 +1257,11 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
 
   String _messageDirectionLabel(VowifiSmsMessage message) {
     if (_isStatusMessage(message)) {
-      return 'Update';
+      return _isZh ? '回执' : 'Update';
     }
     return message.direction == VowifiSmsDirection.outbound
-        ? 'Sent'
-        : 'Received';
+        ? (_isZh ? '发出' : 'Sent')
+        : (_isZh ? '收到' : 'Received');
   }
 
   IconData _messageDirectionIcon(VowifiSmsMessage message) {
@@ -1256,21 +1274,23 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
   }
 
   Color _messageDirectionColor(BuildContext context, VowifiSmsMessage message) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     if (_isStatusMessage(message)) {
-      return theme.colorScheme.tertiary;
+      return tokens.info;
     }
     return message.direction == VowifiSmsDirection.outbound
-        ? theme.colorScheme.primary
-        : AppTheme.onSurfaceSubtle(context);
+        ? tokens.primary
+        : tokens.secondary;
   }
 
   String _messageTitle(VowifiSmsMessage message, VowifiSessionInfo session) {
     if (_isStatusMessage(message)) {
-      return 'Delivery Update';
+      return _isZh ? '送达状态回执' : 'Delivery Update';
     }
     if (message.direction == VowifiSmsDirection.outbound) {
-      return 'To ${_messagePeerLabel(message, session)}';
+      return _isZh
+          ? '发往 ${_messagePeerLabel(message, session)}'
+          : 'To ${_messagePeerLabel(message, session)}';
     }
     return _messagePeerLabel(message, session);
   }

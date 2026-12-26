@@ -4,8 +4,11 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 
 class MainActivity : FlutterActivity() {
-    override fun getCachedEngineId(): String? =
-        if (BuildConfig.FLAVOR == "m") MainApplication.FLUTTER_ENGINE_ID else null
+    override fun getCachedEngineId(): String? {
+        if (BuildConfig.FLAVOR != "m") return null
+        MainApplication.ensureFlutterEngine(applicationContext)
+        return MainApplication.FLUTTER_ENGINE_ID
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         if (BuildConfig.FLAVOR == "m") return

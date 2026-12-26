@@ -119,7 +119,7 @@ class TelegramBotClientTest {
         assertEquals(1, firstRow.length())
         val copyBtn = firstRow.getJSONObject(0)
         assertTrue(copyBtn.getString("text").contains("482910"))
-        assertEquals("primary", copyBtn.getString("style"))
+        assertEquals("success", copyBtn.getString("style"))
         assertEquals("482910", copyBtn.getJSONObject("copy_text").getString("text"))
 
         val stripped = TelegramBotClient.stripButtonStyles(otpMarkup)

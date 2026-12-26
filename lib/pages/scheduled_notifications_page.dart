@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
-import '../services/tag_notification_service.dart';
-import '../theme/app_theme.dart';
-import '../widgets/styled_header_scaffold.dart';
 import 'package:intl/intl.dart';
-import '../utils/iccid_formatter.dart';
+
 import '../l10n/app_localizations.dart';
+import '../services/tag_notification_service.dart';
+import '../theme/pilot_theme_tokens.dart';
+import '../utils/iccid_formatter.dart';
+import '../widgets/common/loading_spinner.dart';
+import '../widgets/common/pilot_visuals.dart';
+import '../widgets/styled_header_scaffold.dart';
 
 class ScheduledNotificationsPage extends StatefulWidget {
   const ScheduledNotificationsPage({super.key});
@@ -37,128 +40,171 @@ class _ScheduledNotificationsPageState
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
+    final bottomPad = MediaQuery.paddingOf(context).bottom + 28;
+
     return StyledHeaderScaffold(
-      title: AppLocalizations.of(context)!.tagReminders,
-      subtitle: AppLocalizations.of(
-        context,
-      )!.activeReminders(_notifications.length),
+      title: l10n.tagReminders,
+      subtitle: l10n.activeReminders(_notifications.length),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? Center(child: LoadingSpinner(color: tokens.primary))
           : _notifications.isEmpty
-          ? _buildEmptyState()
+          ? _buildEmptyState(tokens, l10n)
           : ListView.builder(
-              padding: const EdgeInsets.all(20),
+              padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPad),
               itemCount: _notifications.length,
               itemBuilder: (context, index) {
                 final notif = _notifications[index];
-                return _buildNotificationTile(notif);
+                return _buildNotificationTile(tokens, l10n, notif);
               },
             ),
     );
   }
 
-  Widget _buildEmptyState() {
+  Widget _buildEmptyState(PilotThemeTokens tokens, AppLocalizations l10n) {
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.notification_important_outlined,
-            size: 64,
-            color: AppTheme.onSurfaceVerySubtle(context),
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 360),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(tokens.cardRadius),
+            border: Border.all(color: tokens.border),
           ),
-          const SizedBox(height: 16),
-          Text(
-            AppLocalizations.of(context)!.noScheduledReminders,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-              color: AppTheme.onSurfaceSubtle(context),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 40),
-            child: Text(
-              AppLocalizations.of(context)!.remindersAppearWhen,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 14,
-                color: AppTheme.onSurfaceVerySubtle(context),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              PilotIconBox(
+                icon: Icons.notifications_paused_outlined,
+                tone: tokens.textTertiary,
+                size: 52,
+                iconSize: 24,
               ),
-            ),
+              const SizedBox(height: 14),
+              Text(
+                l10n.noScheduledReminders,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                l10n.remindersAppearWhen,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.45,
+                  color: tokens.textSecondary,
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildNotificationTile(ScheduledNotification notif) {
-    final theme = Theme.of(context);
+  Widget _buildNotificationTile(
+    PilotThemeTokens tokens,
+    AppLocalizations l10n,
+    ScheduledNotification notif,
+  ) {
     final isExpired = notif.scheduledDate.isBefore(DateTime.now());
+    final tone = isExpired ? tokens.danger : tokens.primary;
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.surfaceSubtle(context)),
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(
+          color: isExpired
+              ? tokens.danger.withValues(alpha: 0.4)
+              : tokens.border,
+        ),
       ),
-      child: ListTile(
-        leading: Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: (isExpired ? Colors.red : theme.colorScheme.primary)
-                .withValues(alpha: 0.1),
-            shape: BoxShape.circle,
-          ),
-          child: Icon(
-            isExpired ? Icons.event_busy : Icons.event_available,
-            size: 20,
-            color: isExpired ? Colors.red : theme.colorScheme.primary,
-          ),
-        ),
-        title: Text(
-          notif.text,
-          style: TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
-            color: theme.colorScheme.onSurface,
-          ),
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Row(
           children: [
-            const SizedBox(height: 2),
-            Text(
-              "Date: ${DateFormat('yyyy-MM-dd').format(notif.scheduledDate)}",
-              style: TextStyle(
-                fontSize: 12,
-                color: isExpired
-                    ? Colors.red
-                    : AppTheme.onSurfaceSubtle(context),
+            PilotIconBox(
+              icon: isExpired
+                  ? Icons.event_busy_rounded
+                  : Icons.event_available_rounded,
+              tone: tone,
+              size: 38,
+              iconSize: 19,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    notif.text,
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 1.5,
+                        ),
+                        decoration: tokens.semanticPillDecoration(
+                          tone,
+                          radius: 5,
+                        ),
+                        child: Text(
+                          DateFormat('yyyy-MM-dd').format(notif.scheduledDate),
+                          style: tokens.tabularStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: tone,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${l10n.iccid}: ${IccidFormatter.forDisplay(notif.iccid)}',
+                    style: tokens.monoStyle(
+                      fontSize: 11.5,
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                ],
               ),
             ),
-            Text(
-              "${AppLocalizations.of(context)!.iccid}: ${IccidFormatter.forDisplay(notif.iccid)}",
-              style: AppTheme.mono(
-                TextStyle(
-                  fontSize: 11,
-                  color: AppTheme.onSurfaceVerySubtle(context),
-                ),
+            IconButton(
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              icon: Icon(
+                Icons.delete_outline_rounded,
+                color: tokens.danger,
+                size: 20,
               ),
+              onPressed: () async {
+                await TagNotificationService().deleteNotification(
+                  notif.text,
+                  notif.scheduledDate,
+                );
+                _loadNotifications();
+              },
             ),
           ],
-        ),
-        trailing: IconButton(
-          icon: Icon(Icons.delete_outline, color: theme.colorScheme.error),
-          onPressed: () async {
-            await TagNotificationService().deleteNotification(
-              notif.text,
-              notif.scheduledDate,
-            );
-            _loadNotifications();
-          },
         ),
       ),
     );

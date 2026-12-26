@@ -11,7 +11,9 @@ import '../adapter/ble/bee_sim_adapter.dart';
 import '../adapter/euicc_adapter.dart';
 import '../l10n/app_localizations.dart';
 import '../models/euicc_profile.dart';
+import '../theme/pilot_theme_tokens.dart';
 import '../utils/hex_utils.dart';
+import '../widgets/common/pilot_visuals.dart';
 import '../widgets/profiles_screen/action_button.dart';
 import 'plugin_base.dart';
 
@@ -305,14 +307,41 @@ class _BeeSimUpgradeDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
+
     return ValueListenableBuilder<bool>(
       valueListenable: done,
       builder: (context, isDone, _) => PopScope(
         canPop: isDone,
         child: AlertDialog(
-          title: Text(l10n.beeSimFirmwareTitle),
+          backgroundColor: tokens.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: BorderSide(color: tokens.border),
+          ),
+          title: Row(
+            children: [
+              PilotIconBox(
+                icon: Icons.memory_rounded,
+                tone: tokens.primary,
+                size: 36,
+                iconSize: 18,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  l10n.beeSimFirmwareTitle,
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
           content: SizedBox(
-            width: 480,
+            width: 460,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -321,26 +350,30 @@ class _BeeSimUpgradeDialog extends StatelessWidget {
                   valueListenable: awaitingConfirmation,
                   builder: (_, needsConfirmation, _) {
                     if (!needsConfirmation) return const SizedBox.shrink();
-                    final colors = Theme.of(context).colorScheme;
                     return Container(
                       margin: const EdgeInsets.only(bottom: 12),
                       padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: colors.errorContainer,
-                        borderRadius: BorderRadius.circular(12),
+                      decoration: tokens.semanticPillDecoration(
+                        tokens.warning,
+                        radius: tokens.mediumRadius,
                       ),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Icon(
                             Icons.warning_amber_rounded,
-                            color: colors.onErrorContainer,
+                            color: tokens.warning,
+                            size: 20,
                           ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               l10n.beeSimFirmwareWarning,
-                              style: TextStyle(color: colors.onErrorContainer),
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                height: 1.45,
+                                color: tokens.textPrimary,
+                              ),
                             ),
                           ),
                         ],
@@ -358,25 +391,50 @@ class _BeeSimUpgradeDialog extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          LinearProgressIndicator(value: fraction),
-                          const SizedBox(height: 4),
-                          Text('Row ${p.current} / ${p.total}'),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(999),
+                            child: LinearProgressIndicator(
+                              value: fraction,
+                              minHeight: 5,
+                              backgroundColor: tokens.borderSubtle,
+                              color: tokens.primary,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            Localizations.localeOf(
+                                      context,
+                                    ).languageCode.startsWith('zh')
+                                ? '固件帧 ${p.current} / ${p.total}'
+                                : 'Row ${p.current} / ${p.total}',
+                            style: tokens.tabularStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.textSecondary,
+                            ),
+                          ),
                         ],
                       ),
                     );
                   },
                 ),
-                ConstrainedBox(
+                Container(
                   constraints: const BoxConstraints(maxHeight: 240),
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: tokens.cockpitSurface,
+                    borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                    border: Border.all(color: tokens.border),
+                  ),
                   child: ValueListenableBuilder<List<String>>(
                     valueListenable: logs,
                     builder: (_, lines, _) => SingleChildScrollView(
                       reverse: true,
                       child: Text(
                         lines.join('\n'),
-                        style: const TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: 12,
+                        style: tokens.monoStyle(
+                          fontSize: 11.5,
+                          color: tokens.textPrimary,
                         ),
                       ),
                     ),
@@ -403,6 +461,15 @@ class _BeeSimUpgradeDialog extends StatelessWidget {
                       const SizedBox(width: 8),
                       FilledButton(
                         onPressed: () => onConfirmation(true),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: tokens.primarySolid,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(
+                              tokens.smallRadius,
+                            ),
+                          ),
+                        ),
                         child: Text(l10n.beeSimFirmwareConfirm),
                       ),
                     ],
