@@ -294,7 +294,11 @@ class _AidSettingsPageState extends State<AidSettingsPage> {
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
-                                            Row(
+                                            Wrap(
+                                              spacing: 6,
+                                              runSpacing: 4,
+                                              crossAxisAlignment:
+                                                  WrapCrossAlignment.center,
                                               children: [
                                                 Container(
                                                   padding:
@@ -317,7 +321,6 @@ class _AidSettingsPageState extends State<AidSettingsPage> {
                                                     ),
                                                   ),
                                                 ),
-                                                const SizedBox(width: 6),
                                                 Container(
                                                   padding:
                                                       const EdgeInsets.symmetric(
@@ -339,18 +342,14 @@ class _AidSettingsPageState extends State<AidSettingsPage> {
                                                     ),
                                                   ),
                                                 ),
-                                                const SizedBox(width: 6),
-                                                Expanded(
-                                                  child: Text(
-                                                    '$byteCount Bytes · ${isZh ? '点击复制' : 'Tap to copy'}',
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: tokens.tabularStyle(
-                                                      fontSize: 11,
-                                                      color:
-                                                          tokens.textTertiary,
-                                                    ),
+                                                Text(
+                                                  '$byteCount Bytes · ${isZh ? '点击复制' : 'Tap to copy'}',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: tokens.tabularStyle(
+                                                    fontSize: 11,
+                                                    color: tokens.textTertiary,
                                                   ),
                                                 ),
                                               ],

@@ -11,6 +11,7 @@ import 'package:nlpa2/adapter/euicc_adapter.dart';
 import 'package:nlpa2/l10n/app_localizations.dart';
 import 'package:nlpa2/plugins/bee_sim_plugin.dart';
 import 'package:nlpa2/plugins/plugin_base.dart';
+import 'package:nlpa2/widgets/common/simple_dialog_container.dart';
 
 void main() {
   testWidgets('requires explicit confirmation before any firmware write', (
@@ -30,7 +31,7 @@ void main() {
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
 
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(SimpleDialogContainer), findsNothing);
     expect(adapter.writtenRows, isEmpty);
     expect(adapter.resetCount, 0);
   });
@@ -46,7 +47,7 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 
-    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.byType(SimpleDialogContainer), findsOneWidget);
     expect(find.text('Update firmware'), findsOneWidget);
     expect(adapter.writtenRows, isEmpty);
 

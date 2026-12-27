@@ -2,8 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nlpa2/services/location_mapping_resolver.dart';
 import 'package:nlpa2/settings/app_settings.dart';
+import 'package:nlpa2/widgets/common/pilot_visuals.dart';
 import 'package:nlpa2/widgets/profiles_screen/location_picker_dialog.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+Finder _labeledTextField(String label) {
+  return find.descendant(
+    of: find.ancestor(
+      of: find.text(label),
+      matching: find.byType(PilotLabeledField),
+    ),
+    matching: find.byType(TextField),
+  );
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -98,9 +109,9 @@ void main() {
       expect(find.text('经度 (Longitude)'), findsOneWidget);
 
       // Enter coordinates for Wan Chai
-      await tester.enterText(find.widgetWithText(TextField, '纬度 (Latitude)'), '22.2783');
-      await tester.enterText(find.widgetWithText(TextField, '经度 (Longitude)'), '114.1747');
-      await tester.enterText(find.widgetWithText(TextField, '地点/备注名称'), '香港湾仔');
+      await tester.enterText(_labeledTextField('纬度 (Latitude)'), '22.2783');
+      await tester.enterText(_labeledTextField('经度 (Longitude)'), '114.1747');
+      await tester.enterText(_labeledTextField('地点/备注名称'), '香港湾仔');
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('确定绑定'));
@@ -117,8 +128,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Enter invalid latitude (> 90.0)
-      await tester.enterText(find.widgetWithText(TextField, '纬度 (Latitude)'), '95.5');
-      await tester.enterText(find.widgetWithText(TextField, '经度 (Longitude)'), '114.0');
+      await tester.enterText(_labeledTextField('纬度 (Latitude)'), '95.5');
+      await tester.enterText(_labeledTextField('经度 (Longitude)'), '114.0');
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('确定绑定'));
