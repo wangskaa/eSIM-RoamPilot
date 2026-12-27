@@ -2,6 +2,22 @@
 
 All notable changes to **eSIM-RoamPilot** are documented in this file.
 
+## [v1.1.3] - 2026-12-27
+
+### English
+
+1. **Persisted SMS Watchdog Revival Cursor & 1:1 Inbox Pairing**: Persist the SMS inbox cursor across OEM background terminations, trigger an immediate 20-minute recovery sweep on watchdog revival without replaying historic messages, and bind system inbox `_id` 1:1 so duplicate broadcast pushes are suppressed without swallowing resent identical OTPs.
+2. **Headless Keep-Alive Expiry Alerts & Interactive Multi-Turn USSD**: Add daily headless Telegram V5 expiry warnings (`<= 7` days) listing bound accounts at risk, and wire `/ussd` multi-turn interactive carrier menu buttons, text replies, and 60-second automatic `SIP BYE` session cleanup.
+3. **eUICC CI Root Issuer Recognition & 360dp Dynamic Type Hardening**: Identify GSMA Live, Chinese Carrier/CAICT, OEM/Vendor, and SGP.26 Test Certificate Issuers in `EuiccInfoDialog` with Titanium Cockpit neutral pills and zero-overflow `360dp @ 1.35x` wrapping.
+4. **Read-Only Process Exit & 3-Cert ARA-M Diagnostics + VoWiFi Proxy Hint**: Surface Android 11+ `ApplicationExitInfo` termination reasons and 3-certificate ARA-M SHA-1 summaries in read-only hardware diagnostics, plus actionable SOCKS5 UDP timeout hints during VoWiFi `IKE_SA_INIT`.
+
+### 简体中文
+
+1. **短信看门狗复活游标持久化与收件箱 `inboxId` 1:1 精准去重**：跨进程强杀持久化短信游标，在看门狗唤醒复活时立即执行 20 分钟回溯补扫（首次启用不重放旧短信），并通过系统收件箱 `_id` 1:1 认领配对，彻底消除广播重复推送且绝不误吞重发的相同验证码。
+2. **无头后台保号到期 Telegram 预警与多轮交互式 USSD**：新增后台每日一次保号临期/逾期（`<= 7` 天）Telegram V5 主动告警并自动列出关联绑定账号；打通 `/ussd` 多轮交互式菜单按钮、文字回复续回及 60 秒无操作自动 `SIP BYE` 释放会话。
+3. **eUICC 根证书签发机构（CI）自动识别与 `360dp` 大字号加固**：在芯片信息弹窗自动识别 GSMA 生产根、泰尔及国内三大运营商、OEM/厂商与 SGP.26 测试根证书机构，严格对齐钛金座舱中性胶囊规范并通过 `360dp @ 1.35x` 零溢出校验。
+4. **只读历史退出原因与三证书签名诊断 + VoWiFi 代理 UDP 排障提示**：在只读硬件诊断中补充 Android 11+ `ApplicationExitInfo` 后台退出记录与三证书 ARA-M SHA-1 掩码摘要（全程零新增 OMAPI 会话），并在 VoWiFi 代理模式 `IKE_SA_INIT` 超时时输出 SOCKS5 UDP 排查提示。
+
 ## [v1.1.2] - 2026-12-27
 
 ### English

@@ -128,6 +128,42 @@ void main() {
       expect(hints.any((h) => h.titleZh.contains('底层返回 0 个读卡器')), isTrue);
       expect(hints.any((h) => h.titleZh.contains('未声明 OMAPI UICC')), isTrue);
     });
+
+    test('surfaces visual hints when recent background kill is recorded by OS', () {
+      final settings = AppSettings();
+      settings.setEnableOmapiConnector(true);
+
+      final hints = DiagnosticsService.deriveHints(
+        discovery: null,
+        native: const {
+          'device': {
+            'sdkInt': 34,
+            'signingCertSummary':
+                '3 signer(s) [8901ABCD…8902EF01, 11223344…AABBCCDD, 55667788…EEFF0011]',
+            'recentProcessExits': [
+              '2026-12-27T02:10:00Z reason=LOW_MEMORY(3) status=9',
+            ],
+          },
+          'se': {
+            'serviceCreated': true,
+            'serviceConnected': true,
+            'readers': [
+              {
+                'name': 'SIM1',
+                'secureElementPresent': true,
+                'acceptedBySimFilter': true,
+              },
+            ],
+          },
+        },
+        settings: settings,
+      );
+
+      expect(
+        hints.any((h) => h.titleZh.contains('后台进程曾被回收')),
+        isTrue,
+      );
+    });
   });
 
   group('DiagnosticsService.formatReport', () {
@@ -167,6 +203,12 @@ void main() {
             'romDisplay': 'UKQ1.230804.001',
             'securityPatch': '2026-10-01',
             'featureOmapiUicc': true,
+            'signingCertSummary':
+                '3 signer(s) [8901ABCD…8902EF01, 11223344…AABBCCDD, 55667788…EEFF0011]',
+            'recentProcessExits': [
+              '2026-11-03T06:15:00Z reason=USER_REQUESTED(10) status=0 note="remove task"',
+              '2026-11-02T23:40:12Z reason=LOW_MEMORY(3) status=9',
+            ],
           },
           'telephony': {
             'modemCount': 2,
@@ -212,6 +254,16 @@ void main() {
       expect(report, contains('Built-in OMAPI'));
       expect(report, contains('5. Device & ROM Details'));
       expect(report, contains('Redmi 22011211C'));
+      expect(
+        report,
+        contains(
+          'APK Signers (ARA-M): 3 signer(s) [8901ABCD…8902EF01, 11223344…AABBCCDD, 55667788…EEFF0011]',
+        ),
+      );
+      expect(report, isNot(contains('[ID masked]')));
+      expect(report, contains('Recent Process Exits:'));
+      expect(report, contains('reason=USER_REQUESTED(10)'));
+      expect(report, contains('reason=LOW_MEMORY(3)'));
       expect(report, contains('8. Recent Filtered Logs'));
     });
   });

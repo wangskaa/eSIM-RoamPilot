@@ -10,6 +10,7 @@ import 'package:logging/logging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/otp.dart';
+import '../utils/swallowed_error.dart';
 import '../utils/zxing_decoder.dart'
     if (dart.library.js_interop) '../utils/zxing_decoder_web.dart';
 import '../adapter/omapi/omapi_safety.dart';
@@ -159,6 +160,15 @@ class RemoteGatewayService {
       Future<void> Function(String peer, String message) sendSms,
     })?
     voWifiSmsBackendOverride,
+    @visibleForTesting
+    ({
+      bool Function() isRegistered,
+      Future<Map<String, dynamic>> Function(String code) sendUssd,
+      Future<Map<String, dynamic>> Function(String sessionId, String reply)
+      continueUssd,
+      Future<void> Function(String sessionId) cancelUssd,
+    })?
+    voWifiUssdBackendOverride,
   }) : _smsRelay = smsRelay,
        _profiles = profiles ?? LpaRemoteProfileControl(),
        _bindAddressOverride = bindAddress,
@@ -167,6 +177,7 @@ class RemoteGatewayService {
            adbBootstrapTicketValidator ??
            AdbBridgeService.consumeGatewayBootstrapTicket,
        _voWifiSmsBackendOverride = voWifiSmsBackendOverride,
+       _voWifiUssdBackendOverride = voWifiUssdBackendOverride,
        _autoRevertRetryBackoffs =
            autoRevertRetryBackoffs ?? _defaultAutoRevertRetryBackoffs;
 
@@ -179,6 +190,14 @@ class RemoteGatewayService {
     Future<void> Function(String peer, String message) sendSms,
   })?
   _voWifiSmsBackendOverride;
+  final ({
+    bool Function() isRegistered,
+    Future<Map<String, dynamic>> Function(String code) sendUssd,
+    Future<Map<String, dynamic>> Function(String sessionId, String reply)
+    continueUssd,
+    Future<void> Function(String sessionId) cancelUssd,
+  })?
+  _voWifiUssdBackendOverride;
   final int _listenPort;
 
   /// Actual bound TCP port (useful when tests pass `listenPort: 0`).
@@ -212,6 +231,8 @@ class RemoteGatewayService {
   static const String _keepAliveKey = 'remote_gateway.keepalive.v1';
   static const String _pendingKeepAliveRestoreKey =
       'remote_gateway.keepalive_restore.v1';
+  static const String _ledgerExpiryAlertDayKey =
+      'remote_gateway.ledger_expiry_alert_day.v1';
   static final Logger _log = Logger('RemoteGatewayService');
 
   static const String _estkAidSe0 = 'A06573746B6D65FFFF4953442D522030';
@@ -383,7 +404,10 @@ class RemoteGatewayService {
   _RemoteSession? _session;
   _PendingDeletion? _pendingDeletion;
   _PendingVoWifiSms? _pendingVoWifiSms;
+  _ActiveVoWifiUssdSession? _activeVoWifiUssd;
+  Timer? _voWifiUssdExpiryTimer;
   static const Duration voWifiSmsConfirmTtl = Duration(minutes: 2);
+  static const Duration voWifiUssdSessionTtl = Duration(seconds: 60);
   static const Duration _wifiHeartbeatThreshold = Duration(seconds: 55);
   static const Duration _cellularStandbyHeartbeatThreshold = Duration(
     seconds: 295,
@@ -555,6 +579,9 @@ class RemoteGatewayService {
     _webhookBoostTimer?.cancel();
     _webhookBoostTimer = null;
     _webhookBoostUntil = null;
+    _voWifiUssdExpiryTimer?.cancel();
+    _voWifiUssdExpiryTimer = null;
+    _activeVoWifiUssd = null;
     await _stopNetworkWatch();
     await _server?.close(force: true);
     _server = null;
@@ -2645,6 +2672,7 @@ class RemoteGatewayService {
       // wait for it.
       unawaited(_retryFailedSms(automatic: true));
       await _checkScheduledKeepAlive();
+      await _checkLedgerExpiryAlerts();
       if (_webhookBoostTimer == null &&
           shouldSendAdaptiveWebhookHeartbeat(
             lastSentAt: _lastWebhookHeartbeatAt,
@@ -2659,6 +2687,138 @@ class RemoteGatewayService {
       unawaited(_checkForUpdateRelease());
     } finally {
       _maintenanceInFlight = false;
+    }
+  }
+
+  /// Headless daily inspection of the Keep-Alive Ledger: sends at most one
+  /// consolidated Telegram V5 alert per calendar day when any card is overdue
+  /// or expiring within 7 days, including any bound accounts at risk.
+  @visibleForTesting
+  Future<bool> checkLedgerExpiryAlertsForTesting({
+    List<ProfileLedgerEntry>? ledgersOverride,
+    List<BoundServiceEntry>? bindingsOverride,
+    DateTime? now,
+    Future<void> Function(Map<String, Object?> payload)? onSendPayload,
+  }) => _checkLedgerExpiryAlerts(
+    ledgersOverride: ledgersOverride,
+    bindingsOverride: bindingsOverride,
+    now: now,
+    onSendPayload: onSendPayload,
+  );
+
+  Future<bool> _checkLedgerExpiryAlerts({
+    List<ProfileLedgerEntry>? ledgersOverride,
+    List<BoundServiceEntry>? bindingsOverride,
+    DateTime? now,
+    Future<void> Function(Map<String, Object?> payload)? onSendPayload,
+  }) async {
+    final config = _configuration;
+    final hasTelegram =
+        config?.telegramToken != null &&
+        config!.telegramToken!.isNotEmpty &&
+        config.telegramChatId != null &&
+        config.telegramChatId!.isNotEmpty;
+    if (!hasTelegram && onSendPayload == null) return false;
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final refNow = now ?? DateTime.now();
+      final todayKey =
+          '${refNow.year}-${refNow.month.toString().padLeft(2, '0')}-${refNow.day.toString().padLeft(2, '0')}';
+      if (prefs.getString(_ledgerExpiryAlertDayKey) == todayKey) {
+        return false;
+      }
+
+      final ledgers =
+          ledgersOverride ?? await CardLedgerService().listLedgers();
+      final urgent = <({ProfileLedgerEntry entry, int days})>[];
+      var expiredCount = 0;
+      for (final entry in ledgers) {
+        final days = entry.daysUntilExpiry(now: refNow);
+        if (days != null && days <= 7) {
+          urgent.add((entry: entry, days: days));
+          if (days < 0) expiredCount++;
+        }
+      }
+      if (urgent.isEmpty) return false;
+      urgent.sort((a, b) => a.days.compareTo(b.days));
+
+      final bindings =
+          bindingsOverride ?? await CardLedgerService().listAllBindings();
+      final bindingsByKey = <String, List<BoundServiceEntry>>{};
+      for (final b in bindings) {
+        final key = CardLedgerService.canonicalIccidKey(b.iccid);
+        if (key.isNotEmpty) {
+          bindingsByKey.putIfAbsent(key, () => <BoundServiceEntry>[]).add(b);
+        }
+      }
+
+      final headTag = expiredCount > 0
+          ? '🔴 $expiredCount 张已逾期'
+          : '🟡 ${urgent.length} 张临期';
+      final buf = StringBuffer()
+        ..writeln('🛡️ <b>SimPilot · 保号到期预警</b>  <code>$headTag</code>')
+        ..writeln('<blockquote>');
+      for (final item in urgent.take(5)) {
+        final rawLabel = (item.entry.displayLabel?.trim().isNotEmpty ?? false)
+            ? item.entry.displayLabel!.trim()
+            : _maskIccid(item.entry.iccid);
+        final flag = _flagForProfile(rawLabel, item.entry.iccid);
+        final safeName = _escapeHtml(_shortAlias(rawLabel, maxLen: 14));
+        final daysBadge = item.days < 0
+            ? '<code>🔴 逾期 ${-item.days}d</code>'
+            : (item.days == 0
+                  ? '<code>🔴 今日到期</code>'
+                  : '<code>🟡 剩 ${item.days}d</code>');
+        buf.writeln('• $flag <b>$safeName</b>  $daysBadge');
+        final cardBindings =
+            bindingsByKey[CardLedgerService.canonicalIccidKey(
+              item.entry.iccid,
+            )] ??
+            const <BoundServiceEntry>[];
+        if (cardBindings.isNotEmpty) {
+          final svcText = cardBindings
+              .take(3)
+              .map(
+                (b) =>
+                    '${_iconForBoundService(b.serviceName)} ${_escapeHtml(_shortAlias(b.serviceName, maxLen: 10))}',
+              )
+              .join(' · ');
+          final more = cardBindings.length > 3
+              ? ' <i>等${cardBindings.length}项</i>'
+              : '';
+          buf.writeln('  🔗 <i>绑定：</i>$svcText$more');
+        }
+      }
+      if (urgent.length > 5) {
+        buf.writeln('<i>…共 ${urgent.length} 张卡片需保号，请打开账本查看。</i>');
+      }
+      buf
+        ..writeln('</blockquote>')
+        ..write('💡 <i>可点击下方启动保号巡航或在账本顺延到期日。</i>');
+
+      final reply = _TelegramReply(
+        buf.toString(),
+        keyboard: [
+          const [
+            _TelegramButton('⏱️ 保号巡航', 'cmd:keepalive', style: 'primary'),
+            _TelegramButton('📒 保号账本', 'cmd:ledger'),
+          ],
+          _primaryNavRow('vault'),
+        ],
+      );
+      if (onSendPayload != null) {
+        await onSendPayload(
+          reply.toPayload(config?.telegramChatId ?? '0'),
+        );
+      } else {
+        await _sendTelegramReply(reply);
+      }
+      await prefs.setString(_ledgerExpiryAlertDayKey, todayKey);
+      return true;
+    } catch (error, stackTrace) {
+      logSwallowed(_log, 'ledger_expiry_alert', error, stackTrace);
+      return false;
     }
   }
 
@@ -3689,6 +3849,10 @@ class RemoteGatewayService {
       toast = '正在从芯片抹除卡片...';
     } else if (data == 'del_cancel') {
       toast = '已取消删除';
+    } else if (data.startsWith('vwussd_r:')) {
+      toast = '正在回复 USSD 菜单...';
+    } else if (data.startsWith('vwussd_end:')) {
+      toast = '正在结束 USSD 会话...';
     }
 
     if (token != null && callbackId is String && callbackId.isNotEmpty) {
@@ -3803,6 +3967,19 @@ class RemoteGatewayService {
           [_TelegramButton('⬅️ 查看状态', 'cmd:vowifi', style: 'primary')],
         ],
       );
+    } else if (data.startsWith('vwussd_r:')) {
+      final rest = data.substring(9);
+      final sep = rest.indexOf(':');
+      if (sep > 0 && sep + 1 < rest.length) {
+        reply = await _handleTelegramVoWifiUssdCallbackReply(
+          nonce: rest.substring(0, sep),
+          menuChoice: rest.substring(sep + 1),
+        );
+      }
+    } else if (data.startsWith('vwussd_end:')) {
+      reply = await _handleTelegramVoWifiUssdCallbackCancel(
+        data.substring(11).trim(),
+      );
     }
     if (reply != null && editableMessageId != null) {
       return reply.withEditMessageId(editableMessageId);
@@ -3860,7 +4037,7 @@ class RemoteGatewayService {
         ? ''
         : trimmedText.substring(firstNewline + 1).trim();
     final command = RegExp(
-      r'^/(start|help|menu|list|status|use|use_temp|back|default|rename|keepalive|keepalive_now|ledger|vault|bindings|vowifi|vowifi_check|vowifi_on|vowifi_off|vowifi_logs|vowifisms|vowifiussd|readers|reader|retry_sms|sms|sms_recent|download|download_test|delete|delete_confirm|delete_cancel|announce|guard|guard_toggle|guard_restore_toggle|guard_now|proxy|proxy_toggle|proxy_restore_toggle|proxy_group|proxy_node|location|location_stop|location_link_toggle|location_restore_toggle|location_mode_toggle|tunnel|kick)(?:@[A-Za-z0-9_]+)?(?:\s+(.*))?$',
+      r'^/(start|help|menu|list|status|use|use_temp|back|default|rename|keepalive|keepalive_now|ledger|vault|bindings|vowifi|vowifi_check|vowifi_on|vowifi_off|vowifi_logs|vowifisms|vowifiussd|ussd|readers|reader|retry_sms|sms|sms_recent|download|download_test|delete|delete_confirm|delete_cancel|announce|guard|guard_toggle|guard_restore_toggle|guard_now|proxy|proxy_toggle|proxy_restore_toggle|proxy_group|proxy_node|location|location_stop|location_link_toggle|location_restore_toggle|location_mode_toggle|tunnel|kick)(?:@[A-Za-z0-9_]+)?(?:\s+(.*))?$',
       caseSensitive: false,
     ).firstMatch(commandLine);
     if (command == null) return null;
@@ -5184,7 +5361,7 @@ class RemoteGatewayService {
         '<blockquote expandable>💡 <i>远控发信与拨码指令速查</i>\n'
         '📤 <b>二步发信：</b><code>/vowifisms +号码 内容</code>\n'
         '（先回显号码与正文，点确认后才真正发送）\n'
-        '🔢 <b>USSD 查询：</b><code>/vowifiussd *#100#</code></blockquote>',
+        '🔢 <b>USSD 菜单：</b><code>/ussd *#100#</code> <i>(支持多轮交互)</i></blockquote>',
       )
       ..write('💡 <i>入站 VoWiFi 短信与呼入来电将自动实时推送至此会话。</i>');
     return _TelegramReply(
@@ -5220,10 +5397,149 @@ class RemoteGatewayService {
     );
   }
 
-  Future<_TelegramReply> _handleTelegramVoWifiUssd(String argument) async {
-    final code = argument.trim().isEmpty ? '*#100#' : argument.trim();
+  bool _isVoWifiUssdRegistered() {
+    final override = _voWifiUssdBackendOverride;
+    if (override != null) return override.isRegistered();
+    final svc = VoWifiSessionOwner.instance.activeService;
+    return svc != null && svc.registered;
+  }
+
+  Future<Map<String, dynamic>> _sendVoWifiUssd(String code) async {
+    final override = _voWifiUssdBackendOverride;
+    if (override != null) return override.sendUssd(code);
     final svc = VoWifiSessionOwner.instance.activeService;
     if (svc == null || !svc.registered) {
+      throw const RemoteGatewayException('vowifi_not_ready');
+    }
+    return svc.sendUssd(code);
+  }
+
+  Future<Map<String, dynamic>> _continueVoWifiUssd(
+    String sessionId,
+    String replyText,
+  ) async {
+    final override = _voWifiUssdBackendOverride;
+    if (override != null) return override.continueUssd(sessionId, replyText);
+    final svc = VoWifiSessionOwner.instance.activeService;
+    if (svc == null || !svc.registered) {
+      throw const RemoteGatewayException('vowifi_not_ready');
+    }
+    return svc.continueUssd(sessionId, replyText);
+  }
+
+  Future<void> _cancelVoWifiUssd(String sessionId) async {
+    final override = _voWifiUssdBackendOverride;
+    if (override != null) {
+      await override.cancelUssd(sessionId);
+      return;
+    }
+    final svc = VoWifiSessionOwner.instance.activeService;
+    if (svc != null && svc.registered) {
+      await svc.cancelUssd(sessionId);
+    }
+  }
+
+  Future<void> _closeActiveVoWifiUssdSession({required bool sendCancel}) async {
+    _voWifiUssdExpiryTimer?.cancel();
+    _voWifiUssdExpiryTimer = null;
+    final prev = _activeVoWifiUssd;
+    _activeVoWifiUssd = null;
+    if (sendCancel && prev != null && _isVoWifiUssdRegistered()) {
+      try {
+        await _cancelVoWifiUssd(prev.sessionId);
+      } catch (error, stackTrace) {
+        logSwallowed(_log, 'vowifi_ussd_cancel', error, stackTrace);
+      }
+    }
+  }
+
+  void _armVoWifiUssdSession({
+    required String nonce,
+    required String sessionId,
+    required String initialCode,
+  }) {
+    _voWifiUssdExpiryTimer?.cancel();
+    _activeVoWifiUssd = _ActiveVoWifiUssdSession(
+      nonce: nonce,
+      sessionId: sessionId,
+      initialCode: initialCode,
+      expiresAt: DateTime.now().add(voWifiUssdSessionTtl),
+    );
+    _voWifiUssdExpiryTimer = Timer(voWifiUssdSessionTtl, () {
+      unawaited(_closeActiveVoWifiUssdSession(sendCancel: true));
+    });
+  }
+
+  _TelegramReply _formatVoWifiUssdTelegramReply({
+    required String labelCode,
+    required Map<String, dynamic> res,
+  }) {
+    final txt = res['text']?.toString().trim() ?? '';
+    final errCode = res['error_code']?.toString().trim() ?? '';
+    final ended = res['ended'] != false;
+    final returnedSid = res['session_id']?.toString().trim() ?? '';
+    final replyBody = txt.isNotEmpty
+        ? _escapeHtml(txt)
+        : (errCode.isNotEmpty
+              ? '运营商返回错误码：${_escapeHtml(errCode)}'
+              : '已发送（SIP ${_escapeHtml('${res['sip_code'] ?? '-'}')}）');
+
+    if (!ended && returnedSid.isNotEmpty) {
+      final nonce = _generateShortHexNonce(4);
+      _armVoWifiUssdSession(
+        nonce: nonce,
+        sessionId: returnedSid,
+        initialCode: labelCode,
+      );
+      return _TelegramReply(
+        '📶 <b>SimPilot · USSD 交互菜单</b>  <code>${_escapeHtml(labelCode)}</code>\n'
+        '<pre>$replyBody</pre>\n'
+        '💡 <i>点选按钮或发 <code>/ussd 序号</code> 回复（60s 自动结束）</i>',
+        keyboard: [
+          [
+            _TelegramButton('1️⃣ 选 1', 'vwussd_r:$nonce:1'),
+            _TelegramButton('2️⃣ 选 2', 'vwussd_r:$nonce:2'),
+            _TelegramButton('3️⃣ 选 3', 'vwussd_r:$nonce:3'),
+          ],
+          [
+            _TelegramButton('4️⃣ 选 4', 'vwussd_r:$nonce:4'),
+            _TelegramButton('5️⃣ 选 5', 'vwussd_r:$nonce:5'),
+            _TelegramButton('6️⃣ 选 6', 'vwussd_r:$nonce:6'),
+          ],
+          [
+            _TelegramButton('0️⃣ 选 0', 'vwussd_r:$nonce:0'),
+            _TelegramButton('🛑 结束会话', 'vwussd_end:$nonce', style: 'danger'),
+            const _TelegramButton('📶 返回面板', 'cmd:vowifi', style: 'primary'),
+          ],
+        ],
+      );
+    }
+
+    _voWifiUssdExpiryTimer?.cancel();
+    _voWifiUssdExpiryTimer = null;
+    _activeVoWifiUssd = null;
+    return _TelegramReply(
+      '📶 <b>SimPilot · USSD 响应</b>  <code>${_escapeHtml(labelCode)}</code>\n<pre>$replyBody</pre>',
+      keyboard: const [
+        [_TelegramButton('⬅️ 返回 VoWiFi 面板', 'cmd:vowifi', style: 'primary')],
+      ],
+    );
+  }
+
+  Future<_TelegramReply> _handleTelegramVoWifiUssd(String argument) async {
+    final trimmed = argument.trim();
+    final lower = trimmed.toLowerCase();
+    if (const {'cancel', 'stop', 'end', 'off'}.contains(lower)) {
+      await _closeActiveVoWifiUssdSession(sendCancel: true);
+      return const _TelegramReply(
+        '⚪ 已结束当前 VoWiFi USSD 交互会话。',
+        keyboard: [
+          [_TelegramButton('⬅️ 返回 VoWiFi 面板', 'cmd:vowifi', style: 'primary')],
+        ],
+      );
+    }
+    if (!_isVoWifiUssdRegistered()) {
+      await _closeActiveVoWifiUssdSession(sendCancel: false);
       return const _TelegramReply(
         '⚠️ <b>SimPilot · VoWiFi 尚未注册</b>\n'
         '<blockquote>💡 请先发送 <code>/vowifi on</code> 拉起 IMS 连接后再下发 USSD 指令。</blockquote>',
@@ -5232,26 +5548,89 @@ class RemoteGatewayService {
         ],
       );
     }
+
+    final active = _activeVoWifiUssd;
+    final isMenuReply =
+        active != null &&
+        !active.isExpired &&
+        trimmed.isNotEmpty &&
+        !trimmed.startsWith('*') &&
+        !trimmed.startsWith('#');
     try {
-      final res = await svc.sendUssd(code);
-      final txt = res['text']?.toString().trim() ?? '';
-      final errCode = res['error_code']?.toString().trim() ?? '';
-      final reply = txt.isNotEmpty
-          ? _escapeHtml(txt)
-          : (errCode.isNotEmpty
-              ? '运营商返回错误码：${_escapeHtml(errCode)}'
-              : '已发送（SIP ${_escapeHtml('${res['sip_code'] ?? '-'}')}）');
-      return _TelegramReply(
-        '📶 <b>SimPilot · USSD 响应</b>  <code>${_escapeHtml(code)}</code>\n<pre>$reply</pre>',
-        keyboard: const [
-          [_TelegramButton('⬅️ 返回 VoWiFi 面板', 'cmd:vowifi', style: 'primary')],
-        ],
-      );
+      if (isMenuReply) {
+        final res = await _continueVoWifiUssd(active.sessionId, trimmed);
+        return _formatVoWifiUssdTelegramReply(
+          labelCode: '${active.initialCode} ➔ $trimmed',
+          res: res,
+        );
+      }
+      if (active != null) {
+        await _closeActiveVoWifiUssdSession(sendCancel: true);
+      }
+      final code = trimmed.isEmpty ? '*#100#' : trimmed;
+      final res = await _sendVoWifiUssd(code);
+      return _formatVoWifiUssdTelegramReply(labelCode: code, res: res);
     } catch (e) {
+      await _closeActiveVoWifiUssdSession(sendCancel: false);
       return _TelegramReply(
         '🚨 USSD 执行失败：<code>${_escapeHtml(_redactSensitiveText(e.toString()))}</code>',
       );
     }
+  }
+
+  Future<_TelegramReply> _handleTelegramVoWifiUssdCallbackReply({
+    required String nonce,
+    required String menuChoice,
+  }) async {
+    final active = _activeVoWifiUssd;
+    if (active == null || active.isExpired) {
+      await _closeActiveVoWifiUssdSession(sendCancel: false);
+      return const _TelegramReply(
+        '⏳ 该 USSD 交互菜单已超时结束，请重新发送 <code>/ussd</code> 查询。',
+        keyboard: [
+          [_TelegramButton('⬅️ 返回 VoWiFi 面板', 'cmd:vowifi', style: 'primary')],
+        ],
+      );
+    }
+    if (!_constantTimeEquals(active.nonce, nonce)) {
+      return const _TelegramReply('⚠️ USSD 会话凭证已更新，请在最新菜单面板操作。');
+    }
+    if (!_isVoWifiUssdRegistered()) {
+      await _closeActiveVoWifiUssdSession(sendCancel: false);
+      return const _TelegramReply(
+        '⚠️ VoWiFi 通道已断开，无法继续回复 USSD 菜单。',
+        keyboard: [
+          [_TelegramButton('📶 拉起直连 VoWiFi', 'cmd:vowifi_on', style: 'success')],
+        ],
+      );
+    }
+    try {
+      final res = await _continueVoWifiUssd(active.sessionId, menuChoice);
+      return _formatVoWifiUssdTelegramReply(
+        labelCode: '${active.initialCode} ➔ $menuChoice',
+        res: res,
+      );
+    } catch (e) {
+      await _closeActiveVoWifiUssdSession(sendCancel: false);
+      return _TelegramReply(
+        '🚨 USSD 菜单回复失败：<code>${_escapeHtml(_redactSensitiveText(e.toString()))}</code>',
+      );
+    }
+  }
+
+  Future<_TelegramReply> _handleTelegramVoWifiUssdCallbackCancel(
+    String nonce,
+  ) async {
+    final active = _activeVoWifiUssd;
+    if (active != null && _constantTimeEquals(active.nonce, nonce)) {
+      await _closeActiveVoWifiUssdSession(sendCancel: true);
+    }
+    return const _TelegramReply(
+      '⚪ 已结束当前 VoWiFi USSD 交互会话。',
+      keyboard: [
+        [_TelegramButton('⬅️ 返回 VoWiFi 面板', 'cmd:vowifi', style: 'primary')],
+      ],
+    );
   }
 
   bool _isVoWifiMessagingReady() {
@@ -6740,6 +7119,7 @@ class RemoteGatewayService {
           return await _handleTelegramVoWifiCommand('vowifi_off', argument);
         case 'vowifisms':
           return await _handleTelegramVoWifiSms(argument);
+        case 'ussd':
         case 'vowifiussd':
           return await _handleTelegramVoWifiUssd(argument);
         case 'ledger':
@@ -8848,6 +9228,22 @@ class _PendingVoWifiSms {
   final String nonce;
   final String peer;
   final String text;
+  final DateTime expiresAt;
+
+  bool get isExpired => DateTime.now().isAfter(expiresAt);
+}
+
+class _ActiveVoWifiUssdSession {
+  const _ActiveVoWifiUssdSession({
+    required this.nonce,
+    required this.sessionId,
+    required this.initialCode,
+    required this.expiresAt,
+  });
+
+  final String nonce;
+  final String sessionId;
+  final String initialCode;
   final DateTime expiresAt;
 
   bool get isExpired => DateTime.now().isAfter(expiresAt);

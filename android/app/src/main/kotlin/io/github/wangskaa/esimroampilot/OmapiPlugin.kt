@@ -37,6 +37,61 @@ private fun hexStringToByteArray(hex: String): ByteArray {
     }
 }
 
+internal fun applicationExitReasonLabel(reason: Int): String =
+        when (reason) {
+            1 -> "EXIT_SELF"
+            2 -> "SIGNALED"
+            3 -> "LOW_MEMORY"
+            4 -> "CRASH"
+            5 -> "CRASH_NATIVE"
+            6 -> "ANR"
+            7 -> "INIT_FAILURE"
+            8 -> "PERMISSION_CHANGE"
+            9 -> "EXCESSIVE_RESOURCE"
+            10 -> "USER_REQUESTED"
+            11 -> "USER_STOPPED"
+            12 -> "DEPENDENCY_DIED"
+            13 -> "OTHER"
+            14 -> "FREEZER"
+            15 -> "PKG_STATE_CHANGE"
+            16 -> "PKG_UPDATED"
+            else -> "REASON_$reason"
+        }
+
+internal fun formatApplicationExitSummary(
+        reason: Int,
+        status: Int,
+        timestampMillis: Long,
+        description: String?,
+): String {
+    val stamp =
+            if (timestampMillis > 0L) {
+                java.time.Instant.ofEpochMilli(timestampMillis).toString()
+            } else {
+                "unknown-time"
+            }
+    val cleanDesc =
+            description
+                    ?.replace(Regex("[\\r\\n\\t]+"), " ")
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { if (it.length <= 48) it else "${it.take(48)}…" }
+    return buildString {
+        append(stamp)
+        append(" reason=")
+        append(applicationExitReasonLabel(reason))
+        append("(")
+        append(reason)
+        append(") status=")
+        append(status)
+        if (cleanDesc != null) {
+            append(" note=\"")
+            append(cleanDesc)
+            append("\"")
+        }
+    }
+}
+
 class OmapiPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
     private var methodChannel: MethodChannel? = null
     private var eventChannel: EventChannel? = null
@@ -591,6 +646,31 @@ class OmapiPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
         map["readPhoneStateGranted"] =
                 ctx.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) ==
                         PackageManager.PERMISSION_GRANTED
+        map["signingCertSummary"] =
+                runCatching {
+                    CertificatePlugin.summarizeSha1HashesForDiagnostics(
+                            CertificatePlugin.readAramSha1Hashes(ctx),
+                    )
+                }.getOrNull()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            map["recentProcessExits"] =
+                    runCatching {
+                        val am =
+                                ctx.getSystemService(Context.ACTIVITY_SERVICE) as?
+                                        android.app.ActivityManager
+                        am?.getHistoricalProcessExitReasons(ctx.packageName, 0, 3)
+                                .orEmpty()
+                                .take(3)
+                                .map { info ->
+                                    formatApplicationExitSummary(
+                                            reason = info.reason,
+                                            status = info.status,
+                                            timestampMillis = info.timestamp,
+                                            description = info.description,
+                                    )
+                                }
+                    }.getOrNull()
+        }
         return map
     }
 

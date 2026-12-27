@@ -1,10 +1,10 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../l10n/app_localizations.dart';
 import '../models/asn1/rsp_definitions.g.dart';
 import '../theme/pilot_theme_tokens.dart';
+import '../utils/euicc_ci_registry.dart';
 import '../utils/hex_utils.dart';
 import 'common/pilot_visuals.dart';
 
@@ -14,12 +14,16 @@ class EuiccInfoDialog {
     EUICCInfo2 info2, {
     EuiccConfiguredDataResponse? configured,
   }) {
+    final disableAnimations =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     showGeneralDialog(
       context: context,
       barrierDismissible: true,
       barrierLabel: AppLocalizations.of(context)!.dismiss,
-      barrierColor: Colors.black.withValues(alpha: 0.54),
-      transitionDuration: const Duration(milliseconds: 220),
+      barrierColor: Colors.black.withValues(alpha: 0.64),
+      transitionDuration: disableAnimations
+          ? Duration.zero
+          : const Duration(milliseconds: 220),
       pageBuilder: (context, anim1, anim2) {
         final tokens = PilotThemeTokens.of(context);
         final l10n = AppLocalizations.of(context)!;
@@ -48,17 +52,22 @@ class EuiccInfoDialog {
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    color: tokens.textSecondary,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
+                Expanded(
+                  flex: 55,
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      color: tokens.textSecondary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 Expanded(
+                  flex: 45,
                   child: Text(
                     value,
                     textAlign: TextAlign.right,
@@ -264,7 +273,22 @@ class EuiccInfoDialog {
                     height: 46,
                     child: FilledButton(
                       onPressed: () => Navigator.pop(context),
-                      child: Text(l10n.done),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: tokens.primarySolid,
+                        foregroundColor: tokens.onPrimary,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(
+                            tokens.smallRadius + 1,
+                          ),
+                        ),
+                      ),
+                      child: Text(
+                        l10n.done,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -303,7 +327,7 @@ class _AddressRow extends StatelessWidget {
             style: TextStyle(
               color: tokens.textSecondary,
               fontSize: 12,
-              fontWeight: FontWeight.w500,
+              fontWeight: FontWeight.w600,
             ),
           ),
           const SizedBox(height: 4),
@@ -356,40 +380,50 @@ class _CiExpandableRowState extends State<_CiExpandableRow> {
     return Column(
       children: [
         InkWell(
-          onTap: hasItems ? () => setState(() => _expanded = !_expanded) : null,
+          onTap: hasItems
+              ? () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _expanded = !_expanded);
+                }
+              : null,
           borderRadius: BorderRadius.circular(8),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 9),
-            child: Row(
-              children: [
-                Text(
-                  widget.label,
-                  style: TextStyle(
-                    color: tokens.textSecondary,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 9),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.label,
+                      style: TextStyle(
+                        color: tokens.textSecondary,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
-                ),
-                const Spacer(),
-                Text(
-                  widget.countValue,
-                  style: tokens.tabularStyle(
-                    color: tokens.textPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
+                  const SizedBox(width: 8),
+                  Text(
+                    widget.countValue,
+                    style: tokens.tabularStyle(
+                      color: tokens.textPrimary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
-                if (hasItems) ...[
-                  const SizedBox(width: 6),
-                  Icon(
-                    _expanded
-                        ? Icons.keyboard_arrow_up_rounded
-                        : Icons.keyboard_arrow_down_rounded,
-                    size: 18,
-                    color: tokens.primary,
-                  ),
+                  if (hasItems) ...[
+                    const SizedBox(width: 6),
+                    Icon(
+                      _expanded
+                          ? Icons.keyboard_arrow_up_rounded
+                          : Icons.keyboard_arrow_down_rounded,
+                      size: 18,
+                      color: tokens.primary,
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -406,25 +440,75 @@ class _CiExpandableRowState extends State<_CiExpandableRow> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: widget.items!.map((ski) {
+                final skiHex = HexUtils.bytesToHex(ski).toUpperCase();
+                final ciInfo = EuiccCiRegistry.lookupHex(skiHex);
                 return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 3.5),
-                  child: Row(
+                  padding: const EdgeInsets.symmetric(vertical: 4.5),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
-                        Icons.key_outlined,
-                        size: 12,
-                        color: tokens.textTertiary,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: SelectableText(
-                          HexUtils.bytesToHex(ski).toUpperCase(),
-                          style: tokens.tabularStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: tokens.textSecondary,
-                          ),
+                      if (ciInfo != null) ...[
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Icon(
+                              ciInfo.isTestCi
+                                  ? Icons.science_outlined
+                                  : Icons.verified_outlined,
+                              size: 13,
+                              color: tokens.primary,
+                            ),
+                            Text(
+                              ciInfo.displayName,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: tokens.textPrimary,
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 1.5,
+                              ),
+                              decoration: tokens.neutralPillDecoration(
+                                radius: 5,
+                              ),
+                              child: Text(
+                                ciInfo.tierTag,
+                                style: tokens.tabularStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: tokens.textSecondary,
+                                  letterSpacing: 0.3,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
+                        const SizedBox(height: 3),
+                      ],
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.key_outlined,
+                            size: 12,
+                            color: tokens.textTertiary,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: SelectableText(
+                              skiHex,
+                              style: tokens.tabularStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: tokens.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),

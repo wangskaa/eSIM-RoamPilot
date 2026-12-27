@@ -897,13 +897,33 @@ extension _RemoteGatewayHttpRoutes on RemoteGatewayService {
 
   Future<void> _handleExternalVoWifiUssdPost(HttpRequest request) async {
     final body = await _readJsonBody(request);
-    final code = (body['code'] as String?)?.trim() ?? '';
-    if (code.isEmpty) throw const RemoteGatewayException('ussd_code_required');
-    final svc = VoWifiSessionOwner.instance.activeService;
-    if (svc == null || !svc.registered) {
+    final sessionId = (body['sessionId'] as String?)?.trim() ?? '';
+    final cancel = body['cancel'] == true;
+    if (cancel && sessionId.isNotEmpty) {
+      await _cancelVoWifiUssd(sessionId);
+      await _writeJson(request.response, HttpStatus.ok, {
+        'status': 'cancelled',
+        'sessionId': sessionId,
+      });
+      return;
+    }
+    if (!_isVoWifiUssdRegistered()) {
       throw const RemoteGatewayException('vowifi_not_ready');
     }
-    final res = await svc.sendUssd(code);
+    final reply = (body['reply'] as String?)?.trim() ?? '';
+    if (sessionId.isNotEmpty && reply.isNotEmpty) {
+      final res = await _continueVoWifiUssd(sessionId, reply);
+      await _writeJson(request.response, HttpStatus.ok, {
+        'status': 'ok',
+        'sessionId': sessionId,
+        'reply': reply,
+        'result': res,
+      });
+      return;
+    }
+    final code = (body['code'] as String?)?.trim() ?? '';
+    if (code.isEmpty) throw const RemoteGatewayException('ussd_code_required');
+    final res = await _sendVoWifiUssd(code);
     await _writeJson(request.response, HttpStatus.ok, {
       'status': 'ok',
       'code': code,

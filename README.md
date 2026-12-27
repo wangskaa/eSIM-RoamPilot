@@ -65,7 +65,7 @@
 
 ### 3. Roaming Card Asset Suite: Pending LPA Vault, Keep-Alive Ledger, Binding Registry & Home Widget
 - **Pending LPA Card Vault**: Hardware-encrypted custody for uninstalled `LPA:1$...` activation codes, purchase sources, face values, and latest activation deadlines; supports automatic clipboard detection, live eUICC free NVRAM capacity checks, one-tap "Save to Pending Vault" from the QR scan dialog, and automatic archiving once installed.
-- **Keep-Alive Ledger & Dynamic Rolling Extension**: Tracks primary/secondary phone numbers, balances, billing cycles, and keep-alive actions for every card; supports **dynamic full-cycle extension starting from the actual completion date** (e.g., completing a 180-day keep-alive early automatically extends the next due date 180 days from that completion day), with real-time bidirectional sync across profile expiry tags and scheduled keep-alive jobs.
+- **Keep-Alive Ledger & Dynamic Rolling Extension**: Tracks primary/secondary phone numbers, balances, billing cycles, and keep-alive actions for every card; supports **dynamic full-cycle extension starting from the actual completion date** (e.g., completing a 180-day keep-alive early automatically extends the next due date 180 days from that completion day), with real-time bidirectional sync across profile expiry tags, scheduled keep-alive jobs, and headless daily Telegram expiry alerts listing bound accounts at risk.
 - **Service Binding Anti-Delete Registry**: Records critical online accounts linked to each phone number along with rebinding history; automatically checks and displays a prominent warning before deleting an eSIM profile that still has bound services.
 - **Home Screen Keep-Alive Widget**: Displays managed card counts, expiring/overdue alerts, remaining days, and balances directly on the Android home screen.
 
@@ -114,6 +114,7 @@ Temp Session Expires or Tap [ 🏠 Switch Back to Primary ]
 | `/keepalive` / `/ledger` | Manage scheduled auto-rotation keep-alive jobs / View Keep-Alive Ledger expiry summary |
 | `/vowifi` / `/vowifi_on` / `/vowifi_off` | Check VoWiFi status or remotely start/stop Wi-Fi Calling |
 | `/vowifisms <number> <text>` | Remotely send an SMS over the active VoWiFi session |
+| `/ussd <code>` | Run single-shot or multi-turn interactive USSD menus over active VoWiFi (auto-closes idle sessions after 60s) |
 | `/proxy` / `/location` / `/guard` | Remotely inspect or toggle proxy nodes, mock location, and Roaming Data Guardian |
 | *Send QR photo or `LPA:1$...`* | Remotely parse activation code and download/install a new eSIM profile |
 

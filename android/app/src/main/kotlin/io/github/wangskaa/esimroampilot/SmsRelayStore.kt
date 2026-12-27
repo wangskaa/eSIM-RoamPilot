@@ -117,7 +117,13 @@ internal object SmsRelayStore {
     private const val KEY_GATEWAY_TOKEN_CIPHERTEXT = "gateway_token_ciphertext"
     private val apiTokenPattern = Regex("^[A-Za-z0-9_-]{43}$")
     private const val KEY_SMS_HISTORY = "sms_history_v1"
+    internal const val KEY_LAST_OBSERVED_SMS_ID = "last_observed_sms_id"
     private const val MAX_HISTORY_ITEMS = 100
+
+    internal data class IncomingRecordOutcome(
+        val newEntryId: String?,
+        val updatedHistory: JSONArray?,
+    )
 
     @Synchronized
     fun load(context: Context): SmsRelaySettings {
@@ -260,6 +266,9 @@ internal object SmsRelayStore {
             .putString(KEY_MODE, mode)
             .putBoolean(KEY_ENABLED, enabled)
             .remove(KEY_LAST_ERROR)
+        if (!enabled) {
+            editor.remove(KEY_LAST_OBSERVED_SMS_ID)
+        }
         if (mode == SmsRelayMode.CF_WORKER) {
             editor.putString(KEY_CF_ENDPOINT, endpoint)
             editor.putString(KEY_CF_CHANNEL_ID, cfChannelId)
@@ -344,6 +353,7 @@ internal object SmsRelayStore {
     fun clearToken(context: Context) {
         val committed = preferences(context).edit()
             .putBoolean(KEY_ENABLED, false)
+            .remove(KEY_LAST_OBSERVED_SMS_ID)
             .remove(KEY_WEBHOOK_TOKEN_IV)
             .remove(KEY_WEBHOOK_TOKEN_CIPHERTEXT)
             .remove(KEY_TELEGRAM_TOKEN_IV)
@@ -404,22 +414,41 @@ internal object SmsRelayStore {
     }
 
     @Synchronized
-    fun recordIncomingIfNew(
-        context: Context,
+    fun loadLastObservedSmsId(context: Context): Long {
+        val prefs = preferences(context)
+        return if (prefs.contains(KEY_LAST_OBSERVED_SMS_ID)) {
+            prefs.getLong(KEY_LAST_OBSERVED_SMS_ID, -1L)
+        } else {
+            -1L
+        }
+    }
+
+    @Synchronized
+    fun saveLastObservedSmsId(context: Context, smsId: Long) {
+        if (smsId < 0L) return
+        preferences(context).edit().putLong(KEY_LAST_OBSERVED_SMS_ID, smsId).commit()
+    }
+
+    internal fun evaluateAndRecordIncomingJson(
+        existingArr: JSONArray,
         sender: String,
         body: String,
         slotIndex: Int? = null,
         carrierName: String? = null,
-        receivedAtMillis: Long = System.currentTimeMillis(),
+        receivedAtMillis: Long,
         mode: String = SmsRelayMode.TELEGRAM,
         dedupWindowMillis: Long = 0L,
-    ): String? {
-        if (sender.isBlank() || body.isBlank()) return null
-        val prefs = preferences(context)
-        val existingRaw = prefs.getString(KEY_SMS_HISTORY, null)
-        val existingArr = runCatching {
-            if (existingRaw.isNullOrBlank()) JSONArray() else JSONArray(existingRaw)
-        }.getOrDefault(JSONArray())
+        inboxId: Long? = null,
+    ): IncomingRecordOutcome {
+        val validInboxId = inboxId?.takeIf { it > 0L }
+        if (validInboxId != null) {
+            for (i in 0 until existingArr.length()) {
+                val obj = existingArr.optJSONObject(i) ?: continue
+                if (!obj.isNull("inboxId") && obj.optLong("inboxId", -1L) == validInboxId) {
+                    return IncomingRecordOutcome(newEntryId = null, updatedHistory = null)
+                }
+            }
+        }
         if (dedupWindowMillis > 0L) {
             val checkCount = minOf(existingArr.length(), 25)
             for (i in 0 until checkCount) {
@@ -427,10 +456,28 @@ internal object SmsRelayStore {
                 val prevSender = obj.optString("sender", "")
                 val prevBody = obj.optString("body", "")
                 val prevTime = obj.optLong("receivedAtMillis", 0L)
-                if (prevSender == sender && prevBody == body &&
-                    kotlin.math.abs(receivedAtMillis - prevTime) <= dedupWindowMillis
+                if (prevSender != sender || prevBody != body ||
+                    kotlin.math.abs(receivedAtMillis - prevTime) > dedupWindowMillis
                 ) {
-                    return null
+                    continue
+                }
+                if (validInboxId != null) {
+                    val existingInboxId = if (obj.isNull("inboxId")) -1L else obj.optLong("inboxId", -1L)
+                    if (existingInboxId <= 0L) {
+                        // Claim this broadcast-originated row 1-to-1 for validInboxId so a second
+                        // legitimate "Resend OTP" SMS with a new _id is never swallowed.
+                        obj.put("inboxId", validInboxId)
+                        return IncomingRecordOutcome(newEntryId = null, updatedHistory = existingArr)
+                    }
+                } else {
+                    val existingInboxId = if (obj.isNull("inboxId")) -1L else obj.optLong("inboxId", -1L)
+                    if (existingInboxId > 0L && !obj.optBoolean("broadcastClaimed", false)) {
+                        obj.put("broadcastClaimed", true)
+                        return IncomingRecordOutcome(newEntryId = null, updatedHistory = existingArr)
+                    }
+                    if (existingInboxId <= 0L) {
+                        return IncomingRecordOutcome(newEntryId = null, updatedHistory = null)
+                    }
                 }
             }
         }
@@ -446,13 +493,49 @@ internal object SmsRelayStore {
             .put("mode", mode)
             .put("delivered", false)
             .put("errorCode", "sending")
+            .put("inboxId", validInboxId ?: JSONObject.NULL)
+            .put("broadcastClaimed", validInboxId == null)
         nextArr.put(item)
         val limit = minOf(existingArr.length(), MAX_HISTORY_ITEMS - 1)
         for (i in 0 until limit) {
             existingArr.optJSONObject(i)?.let(nextArr::put)
         }
-        prefs.edit().putString(KEY_SMS_HISTORY, nextArr.toString()).commit()
-        return id
+        return IncomingRecordOutcome(newEntryId = id, updatedHistory = nextArr)
+    }
+
+    @Synchronized
+    fun recordIncomingIfNew(
+        context: Context,
+        sender: String,
+        body: String,
+        slotIndex: Int? = null,
+        carrierName: String? = null,
+        receivedAtMillis: Long = System.currentTimeMillis(),
+        mode: String = SmsRelayMode.TELEGRAM,
+        dedupWindowMillis: Long = 0L,
+        inboxId: Long? = null,
+    ): String? {
+        if (sender.isBlank() || body.isBlank()) return null
+        val prefs = preferences(context)
+        val existingRaw = prefs.getString(KEY_SMS_HISTORY, null)
+        val existingArr = runCatching {
+            if (existingRaw.isNullOrBlank()) JSONArray() else JSONArray(existingRaw)
+        }.getOrDefault(JSONArray())
+        val outcome = evaluateAndRecordIncomingJson(
+            existingArr = existingArr,
+            sender = sender,
+            body = body,
+            slotIndex = slotIndex,
+            carrierName = carrierName,
+            receivedAtMillis = receivedAtMillis,
+            mode = mode,
+            dedupWindowMillis = dedupWindowMillis,
+            inboxId = inboxId,
+        )
+        if (outcome.updatedHistory != null) {
+            prefs.edit().putString(KEY_SMS_HISTORY, outcome.updatedHistory.toString()).commit()
+        }
+        return outcome.newEntryId
     }
 
     @Synchronized

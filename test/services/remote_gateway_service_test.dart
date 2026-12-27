@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:nlpa2/services/card_ledger_service.dart';
 import 'package:nlpa2/services/network_status_service.dart';
 import 'package:nlpa2/services/remote_gateway_service.dart';
 import 'package:nlpa2/services/remote_profile_controller.dart';
@@ -950,6 +951,245 @@ void main() {
         const Duration(seconds: 45),
       );
     });
+  });
+
+  group('Headless daily keep-alive expiry alert & multi-turn interactive USSD', () {
+    int mobileButtonUnits(String label) {
+      var units = 0;
+      for (final cp in label.trim().runes) {
+        if (cp == 0xFE0F || cp == 0x200D) continue;
+        units +=
+            (cp > 0x2E7F || (cp >= 0x1100 && cp <= 0x11FF) || cp >= 0x2300)
+                ? 2
+                : 1;
+      }
+      return units;
+    }
+
+    test(
+      'headless ledger expiry alert pushes V5 message with bound accounts once per calendar day',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final profiles = MockProfileControl(profiles: const []);
+        final service = RemoteGatewayService(
+          smsRelay: const FakeSmsRelay(),
+          profiles: profiles,
+          listenPort: 0,
+        );
+        await service.start();
+        addTearDown(() => service.stop());
+
+        final refDay1 = DateTime(2026, 12, 27, 10, 0);
+        final ledgers = <ProfileLedgerEntry>[
+          ProfileLedgerEntry(
+            iccid: '89441000400316802273',
+            displayLabel: 'VOXI UK 主力',
+            nextExpiryMs: DateTime(2026, 12, 25).millisecondsSinceEpoch,
+            updatedAtMs: refDay1.millisecondsSinceEpoch,
+          ),
+          ProfileLedgerEntry(
+            iccid: '8985200000000000008',
+            displayLabel: 'ClubSIM 港卡',
+            nextExpiryMs: DateTime(2026, 12, 31).millisecondsSinceEpoch,
+            updatedAtMs: refDay1.millisecondsSinceEpoch,
+          ),
+          ProfileLedgerEntry(
+            iccid: '8901260000000000099',
+            displayLabel: 'T-Mobile 远期卡',
+            nextExpiryMs: DateTime(2027, 6, 1).millisecondsSinceEpoch,
+            updatedAtMs: refDay1.millisecondsSinceEpoch,
+          ),
+        ];
+        final bindings = <BoundServiceEntry>[
+          BoundServiceEntry(
+            iccid: '89441000400316802273F',
+            serviceName: 'HSBC UK',
+            createdAtMs: 1,
+            updatedAtMs: 1,
+          ),
+          BoundServiceEntry(
+            iccid: '89441000400316802273',
+            serviceName: 'Telegram',
+            createdAtMs: 1,
+            updatedAtMs: 1,
+          ),
+        ];
+
+        final sentPayloads = <Map<String, Object?>>[];
+        final sentFirst = await service.checkLedgerExpiryAlertsForTesting(
+          ledgersOverride: ledgers,
+          bindingsOverride: bindings,
+          now: refDay1,
+          onSendPayload: (payload) async => sentPayloads.add(payload),
+        );
+        expect(sentFirst, isTrue);
+        expect(sentPayloads, hasLength(1));
+
+        final text = '${sentPayloads.single['text']}';
+        expect(text, contains('保号到期预警'));
+        expect(text, contains('VOXI UK 主力'));
+        expect(text, contains('逾期 2d'));
+        expect(text, contains('HSBC UK'));
+        expect(text, contains('Telegram'));
+        expect(text, contains('ClubSIM 港卡'));
+        expect(text, contains('剩 4d'));
+        expect(text, isNot(contains('T-Mobile 远期卡')));
+        for (final banned in const ['◈', '▲', '▪', '█']) {
+          expect(text.contains(banned), isFalse);
+        }
+
+        final rows =
+            (sentPayloads.single['reply_markup'] as Map)['inline_keyboard']
+                as List;
+        for (final row in rows) {
+          final rowList = row as List;
+          for (final btn in rowList.cast<Map>()) {
+            final u = mobileButtonUnits('${btn['text']}');
+            if (rowList.length == 4) expect(u, lessThanOrEqualTo(7));
+            if (rowList.length == 3) expect(u, lessThanOrEqualTo(12));
+          }
+        }
+
+        // Same calendar day: deduplicated (zero spam)
+        final sentSameDay = await service.checkLedgerExpiryAlertsForTesting(
+          ledgersOverride: ledgers,
+          bindingsOverride: bindings,
+          now: DateTime(2026, 12, 27, 22, 30),
+          onSendPayload: (payload) async => sentPayloads.add(payload),
+        );
+        expect(sentSameDay, isFalse);
+        expect(sentPayloads, hasLength(1));
+
+        // Next calendar day: sends once again
+        final sentNextDay = await service.checkLedgerExpiryAlertsForTesting(
+          ledgersOverride: ledgers,
+          bindingsOverride: bindings,
+          now: DateTime(2026, 12, 28, 9, 0),
+          onSendPayload: (payload) async => sentPayloads.add(payload),
+        );
+        expect(sentNextDay, isTrue);
+        expect(sentPayloads, hasLength(2));
+      },
+    );
+
+    test(
+      'supports /ussd alias, multi-turn interactive USSD menu buttons, text reply, and clean cancelUssd',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        const allowedChat = '10000001';
+        final profiles = MockProfileControl(profiles: const []);
+        final sentCodes = <String>[];
+        final continuedCalls = <(String, String)>[];
+        final cancelledSessions = <String>[];
+
+        final service = RemoteGatewayService(
+          smsRelay: const FakeSmsRelay(),
+          profiles: profiles,
+          listenPort: 0,
+          voWifiUssdBackendOverride: (
+            isRegistered: () => true,
+            sendUssd: (code) async {
+              sentCodes.add(code);
+              if (code == '*111#') {
+                return <String, dynamic>{
+                  'text': '1. Check Balance\n2. Data Packs',
+                  'ended': false,
+                  'session_id': 'sid_menu_1',
+                };
+              }
+              return <String, dynamic>{
+                'text': 'MSISDN: +447700900123',
+                'ended': true,
+              };
+            },
+            continueUssd: (sessionId, reply) async {
+              continuedCalls.add((sessionId, reply));
+              if (reply == '1') {
+                return <String, dynamic>{
+                  'text': 'Balance: GBP 15.00\n0. Back',
+                  'ended': false,
+                  'session_id': sessionId,
+                };
+              }
+              return <String, dynamic>{
+                'text': 'Thank you!',
+                'ended': true,
+              };
+            },
+            cancelUssd: (sessionId) async {
+              cancelledSessions.add(sessionId);
+            },
+          ),
+        );
+        await service.start();
+        addTearDown(() => service.stop());
+
+        Future<Map<String, Object?>> sendText(int id, String text) async {
+          final res = await service.handleTelegramUpdateForTesting({
+            'update_id': id,
+            'message': {
+              'message_id': id,
+              'chat': {'id': int.parse(allowedChat), 'type': 'private'},
+              'from': {'id': int.parse(allowedChat), 'is_bot': false},
+              'text': text,
+            },
+          }, allowedChat);
+          return res!;
+        }
+
+        Future<Map<String, Object?>> tapCallback(int id, String data) async {
+          final res = await service.handleTelegramUpdateForTesting({
+            'update_id': id,
+            'callback_query': {
+              'id': 'cb_$id',
+              'from': {'id': int.parse(allowedChat), 'is_bot': false},
+              'message': {
+                'message_id': 900,
+                'chat': {'id': int.parse(allowedChat), 'type': 'private'},
+                'text': 'SimPilot USSD',
+              },
+              'data': data,
+            },
+          }, allowedChat);
+          return res!;
+        }
+
+        // 1. Single-shot USSD via /ussd alias
+        final single = await sendText(1, '/ussd *#100#');
+        expect('${single['text']}', contains('+447700900123'));
+        expect(sentCodes, ['*#100#']);
+
+        // 2. Interactive USSD menu (*111#) renders mobile-budget-compliant buttons
+        final menu = await sendText(2, '/ussd *111#');
+        expect('${menu['text']}', contains('USSD 交互菜单'));
+        expect('${menu['text']}', contains('1. Check Balance'));
+        final rows =
+            ((menu['reply_markup'] as Map)['inline_keyboard'] as List)
+                .cast<List>();
+        expect(rows, hasLength(3));
+        String? button1Cb;
+        for (final row in rows) {
+          expect(row.length, 3);
+          for (final btn in row.cast<Map>()) {
+            expect(mobileButtonUnits('${btn['text']}'), lessThanOrEqualTo(12));
+            final cb = '${btn['callback_data']}';
+            if (cb.endsWith(':1')) button1Cb = cb;
+          }
+        }
+        expect(button1Cb, isNotNull);
+
+        // 3. Tap button 1 -> continues session sid_menu_1 and returns next sub-menu
+        final subMenu = await tapCallback(3, button1Cb!);
+        expect(continuedCalls, [('sid_menu_1', '1')]);
+        expect('${subMenu['text']}', contains('GBP 15.00'));
+
+        // 4. Starting a brand-new *#100# query while sid_menu_1 is still open
+        //    cleanly cancels sid_menu_1 via SIP BYE before sending the new USSD!
+        final nextSingle = await sendText(4, '/ussd *#100#');
+        expect(cancelledSessions, ['sid_menu_1']);
+        expect('${nextSingle['text']}', contains('+447700900123'));
+      },
+    );
   });
 }
 

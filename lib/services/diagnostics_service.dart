@@ -312,6 +312,42 @@ class DiagnosticsService {
       );
     }
 
+    // 11. ARA-M 3-certificate co-signing check on .multi flavor
+    final signingSummary = device['signingCertSummary']?.toString() ?? '';
+    if (settings.packageName.endsWith('.multi') &&
+        signingSummary.startsWith('1 signer(')) {
+      hints.add(
+        DiagnosticHint(
+          severity: DiagnosticSeverity.warning,
+          titleEn: 'Single APK signer detected on multi build',
+          titleZh: '当前 multi 包仅检测到单证书签名',
+          detailEn: signingSummary,
+          detailZh: '部分实体 eUICC（9eSIM / SakuraSIM / 社区卡）依赖三证书 ARA-M 联合签名验签：$signingSummary',
+          actionZh: '若内置卡槽报权限拒绝（SecurityException），请覆盖安装正式三证书 v2 联合签名发布包。',
+        ),
+      );
+    }
+
+    // 12. Recent OEM / low-memory background termination observation
+    final recentExits = device['recentProcessExits'];
+    if (recentExits is List && recentExits.isNotEmpty) {
+      final latestExit = recentExits.first.toString();
+      if (latestExit.contains('reason=USER_REQUESTED') ||
+          latestExit.contains('reason=LOW_MEMORY') ||
+          latestExit.contains('reason=EXCESSIVE_RESOURCE')) {
+        hints.add(
+          DiagnosticHint(
+            severity: DiagnosticSeverity.info,
+            titleEn: 'Recent background process termination recorded by OS',
+            titleZh: '系统记录到近期后台进程曾被回收',
+            detailEn: latestExit,
+            detailZh: '上次退出记录：$latestExit',
+            actionZh: '若启用了后台短信转发或远控网关，建议在系统设置中开启「省电无限制」并锁定最近任务卡片。',
+          ),
+        );
+      }
+    }
+
     return hints;
   }
 
@@ -404,6 +440,16 @@ class DiagnosticsService {
       buf.writeln('OMAPI Features:     UICC=${device['featureOmapiUicc']}, eSE=${device['featureOmapiEse']}, SD=${device['featureOmapiSd']}');
       buf.writeln('Telephony eUICC:    ${device['featureTelephonyEuicc']}');
       buf.writeln('READ_PHONE_STATE:   ${device['readPhoneStateGranted']}');
+      if (device['signingCertSummary'] != null) {
+        buf.writeln('APK Signers (ARA-M): ${device['signingCertSummary']}');
+      }
+      final recentExits = device['recentProcessExits'];
+      if (recentExits is List && recentExits.isNotEmpty) {
+        buf.writeln('Recent Process Exits:');
+        for (final item in recentExits) {
+          buf.writeln('  - $item');
+        }
+      }
       buf.writeln();
     }
 

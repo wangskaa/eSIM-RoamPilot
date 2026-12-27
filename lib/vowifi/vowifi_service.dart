@@ -1148,6 +1148,23 @@ class VoWifiService extends ChangeNotifier {
         '$newError$diagDetail',
         level: VoWifiLogLevel.error,
       );
+      final policy = event['connection_policy'];
+      final proxyEnabled = policy is Map && policy['proxy_enabled'] == true;
+      final effectiveStage = newStage.isNotEmpty
+          ? newStage
+          : (_lastLoggedIkeStage ?? '');
+      final lowerErr = newError.toLowerCase();
+      final isTimeout =
+          lowerErr.contains('timeout') ||
+          lowerErr.contains('timed out') ||
+          lowerErr.contains('deadline exceeded');
+      if (proxyEnabled && effectiveStage == 'ike_sa_init' && isTimeout) {
+        VoWifiLogStore.instance.add(
+          'IKEv2',
+          '排查提示：当前已启用 SOCKS5 代理且卡在 IKE_SA_INIT 握手超时，通常表示所选代理节点不支持 UDP 转发（端口 500/4500）或出口受限，建议切换支持 UDP 的代理节点或尝试直连免代理。',
+          level: VoWifiLogLevel.warn,
+        );
+      }
     } else if (newError.isEmpty) {
       _lastLoggedError = null;
     }

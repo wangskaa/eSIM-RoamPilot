@@ -35,12 +35,33 @@ internal class RemoteGatewayForegroundService : Service() {
         internal const val COLD_REVIVAL_WINDOW_MS = 60_000L
         internal const val OBSERVER_ACTIVE_POLL_SECONDS = 60L
         internal const val OBSERVER_MISSING_POLL_SECONDS = 15L
-        internal const val INBOX_SCAN_LOOKBACK_MS = 180_000L
+        /**
+         * 20-minute lookback safely spans the 15-minute watchdog revival heartbeat
+         * (`GatewayWatchdogAlarm.HEARTBEAT_INTERVAL_MS`) so OTPs received while the
+         * process was killed by OEM background management are recovered on revival,
+         * while stale multi-hour messages after power-off are still skipped.
+         */
+        internal const val INBOX_SCAN_LOOKBACK_MS = 20 * 60 * 1000L
         internal const val INBOX_DEDUP_WINDOW_MS = 60_000L
         private val SMS_URI: Uri
             get() = Uri.parse("content://sms")
         private val SMS_INBOX_URI: Uri
             get() = Uri.parse("content://sms/inbox")
+
+        internal fun shouldTriggerImmediateInboxScan(action: String?): Boolean =
+            action == ACTION_RECOVER || action == ACTION_WATCHDOG_HEARTBEAT
+
+        internal fun resolveRestoredSmsCursor(
+            persistedCursorId: Long,
+            currentLatestInboxId: Long,
+        ): Long {
+            val safeLatest = currentLatestInboxId.coerceAtLeast(0L)
+            if (persistedCursorId < 0L) return safeLatest
+            if (currentLatestInboxId >= 0L && persistedCursorId > currentLatestInboxId) {
+                return safeLatest
+            }
+            return persistedCursorId
+        }
 
         internal fun recoveryWakeLockTimeoutMs(
             action: String?,
@@ -133,6 +154,8 @@ internal class RemoteGatewayForegroundService : Service() {
         }
         if (smsObserver == null) {
             initSmsInboxObserver()
+        } else if (shouldTriggerImmediateInboxScan(intent?.action) && !inboxScanner.isShutdown) {
+            runCatching { inboxScanner.execute { scanNewInboxSms() } }
         }
         GatewayWatchdogAlarm.scheduleHeartbeat(applicationContext)
         val elapsedSinceCreateMs = (SystemClock.elapsedRealtime() - createdAtElapsedMs).coerceAtLeast(0L)
@@ -164,7 +187,12 @@ internal class RemoteGatewayForegroundService : Service() {
 
     private fun initSmsInboxObserver() {
         if (!inboxScanner.isShutdown) {
-            runCatching { inboxScanner.execute { seedLatestSmsId() } }
+            runCatching {
+                inboxScanner.execute {
+                    restoreOrSeedSmsCursor()
+                    scanNewInboxSms()
+                }
+            }
         }
         val observer = object : ContentObserver(mainHandler) {
             override fun onChange(selfChange: Boolean) {
@@ -205,8 +233,8 @@ internal class RemoteGatewayForegroundService : Service() {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
             checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
 
-    private fun seedLatestSmsId() {
-        if (!hasReadSmsPermission()) return
+    private fun queryLatestInboxId(): Long {
+        if (!hasReadSmsPermission()) return -1L
         try {
             val cursor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val args = Bundle().apply {
@@ -224,7 +252,7 @@ internal class RemoteGatewayForegroundService : Service() {
                 )
             }
             cursor?.use {
-                lastObservedSmsId = if (it.moveToFirst()) it.getLong(0) else 0L
+                return if (it.moveToFirst()) it.getLong(0) else 0L
             }
         } catch (_: Exception) {
             runCatching {
@@ -235,25 +263,43 @@ internal class RemoteGatewayForegroundService : Service() {
                     null,
                     "_id DESC",
                 )?.use {
-                    lastObservedSmsId = if (it.moveToFirst()) it.getLong(0) else 0L
+                    return if (it.moveToFirst()) it.getLong(0) else 0L
                 }
             }
+        }
+        return -1L
+    }
+
+    private fun restoreOrSeedSmsCursor() {
+        val persisted = runCatching {
+            SmsRelayStore.loadLastObservedSmsId(applicationContext)
+        }.getOrDefault(-1L)
+        val latest = queryLatestInboxId()
+        if (latest < 0L && persisted < 0L) return
+        val resolved = resolveRestoredSmsCursor(
+            persistedCursorId = persisted,
+            currentLatestInboxId = latest,
+        )
+        lastObservedSmsId = resolved
+        if (resolved != persisted) {
+            runCatching { SmsRelayStore.saveLastObservedSmsId(applicationContext, resolved) }
         }
     }
 
     private fun scanNewInboxSms() {
         if (!hasReadSmsPermission()) return
         if (lastObservedSmsId < 0L) {
-            seedLatestSmsId()
+            restoreOrSeedSmsCursor()
             if (lastObservedSmsId < 0L) lastObservedSmsId = 0L
         }
         try {
             val cutoffMillis = System.currentTimeMillis() - INBOX_SCAN_LOOKBACK_MS
+            var maxSeenId = lastObservedSmsId
             contentResolver.query(
                 SMS_INBOX_URI,
                 arrayOf("_id", "address", "body", "date", "sub_id"),
-                "_id > ? AND date >= ?",
-                arrayOf(lastObservedSmsId.toString(), cutoffMillis.toString()),
+                "_id > ?",
+                arrayOf(lastObservedSmsId.toString()),
                 "_id ASC",
             )?.use { cursor ->
                 while (cursor.moveToNext()) {
@@ -262,10 +308,10 @@ internal class RemoteGatewayForegroundService : Service() {
                     val body = cursor.getString(2).orEmpty()
                     val date = cursor.getLong(3).takeIf { it > 0L } ?: System.currentTimeMillis()
                     val subId = if (!cursor.isNull(4)) cursor.getInt(4).takeIf { it >= 0 } else null
-                    if (id > lastObservedSmsId) {
-                        lastObservedSmsId = id
+                    if (id > maxSeenId) {
+                        maxSeenId = id
                     }
-                    if (address.isNotEmpty() && body.isNotEmpty()) {
+                    if (date >= cutoffMillis && address.isNotEmpty() && body.isNotEmpty()) {
                         val origin = resolveOriginFromSubId(subId)
                         SmsRelayReceiver.enqueueIncomingSms(
                             context = applicationContext,
@@ -274,9 +320,14 @@ internal class RemoteGatewayForegroundService : Service() {
                             origin = origin,
                             receivedAtMillis = date,
                             dedupWindowMillis = INBOX_DEDUP_WINDOW_MS,
+                            inboxId = id,
                         )
                     }
                 }
+            }
+            if (maxSeenId > lastObservedSmsId) {
+                lastObservedSmsId = maxSeenId
+                runCatching { SmsRelayStore.saveLastObservedSmsId(applicationContext, maxSeenId) }
             }
         } catch (e: Exception) {
             Log.w(TAG, "scanNewInboxSms failed: ${e.message}")

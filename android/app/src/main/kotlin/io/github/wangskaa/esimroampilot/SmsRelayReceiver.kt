@@ -516,6 +516,7 @@ internal class SmsRelayReceiver : BroadcastReceiver() {
             origin: SmsRelayOrigin,
             receivedAtMillis: Long,
             dedupWindowMillis: Long = 0L,
+            inboxId: Long? = null,
         ): Boolean {
             val applicationContext = context.applicationContext
             val settings = try {
@@ -533,6 +534,7 @@ internal class SmsRelayReceiver : BroadcastReceiver() {
                 receivedAtMillis = receivedAtMillis,
                 mode = settings.mode,
                 dedupWindowMillis = dedupWindowMillis,
+                inboxId = inboxId,
             ) ?: return false
 
             val wakeLockDeadlineNanos = System.nanoTime() +

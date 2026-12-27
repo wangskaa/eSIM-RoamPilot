@@ -10,6 +10,7 @@ import 'package:nlpa2/vowifi/message_store.dart';
 import 'package:nlpa2/vowifi/call_store.dart';
 import 'package:nlpa2/vowifi/notifications.dart';
 import 'package:nlpa2/vowifi/settings_store.dart';
+import 'package:nlpa2/vowifi/vowifi_log_store.dart';
 import 'package:nlpa2/vowifi/vowifi_service.dart';
 
 class _MessageStore extends VoWifiMessageStore {
@@ -1148,6 +1149,52 @@ void main() {
       expect(tmoStart['epdg_port'], 4500);
       expect(tmoStart['proxy'], 'socks5://127.0.0.1:7890');
       expect(tmoStart['smsc'], '+12063130004');
+      await service.stop();
+    },
+  );
+
+  test(
+    'logs actionable SOCKS5 UDP hint only when proxy_enabled ike_sa_init times out without altering status error',
+    () async {
+      VoWifiLogStore.instance.clear();
+      await service.start({'proxy': 'socks5://127.0.0.1:7890'});
+      await emit({
+        'type': 'status',
+        'generation': generation,
+        'phase': 'failed',
+        'ike_stage': 'ike_sa_init',
+        'registered': false,
+        'connection_policy': {'proxy_enabled': true},
+        'error': 'IKE_SA_INIT exchange timed out waiting for ePDG response',
+      });
+
+      expect(
+        service.error,
+        'IKE_SA_INIT exchange timed out waiting for ePDG response',
+      );
+      final proxyLogs = VoWifiLogStore.instance.entries
+          .map((e) => e.message)
+          .toList();
+      expect(
+        proxyLogs.any((m) => m.contains('SOCKS5 代理') && m.contains('UDP')),
+        isTrue,
+      );
+
+      // Direct mode (proxy_enabled: false) must NOT emit a false SOCKS5 UDP hint.
+      VoWifiLogStore.instance.clear();
+      await emit({
+        'type': 'status',
+        'generation': generation,
+        'phase': 'failed',
+        'ike_stage': 'ike_sa_init',
+        'registered': false,
+        'connection_policy': {'proxy_enabled': false},
+        'error': 'direct IKE_SA_INIT deadline exceeded',
+      });
+      final directLogs = VoWifiLogStore.instance.entries
+          .map((e) => e.message)
+          .toList();
+      expect(directLogs.any((m) => m.contains('SOCKS5 代理')), isFalse);
       await service.stop();
     },
   );
