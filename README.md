@@ -1,180 +1,184 @@
 # eSIM-RoamPilot
 
 <p align="center">
-  <b>全通道 eSIM / 实体 SIM 管理 · Android 原生 VoWiFi 通话短信控制台 · 卡片资产保险箱与保号账本 · 多维环境协同与远程网关</b><br/>
+  <b>Full-Channel eSIM & Physical SIM Manager · Native Android VoWiFi Call & SMS Console · Card Asset Vault & Keep-Alive Ledger · Multi-Domain Environment Orchestration & Remote Gateway</b><br/>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/Release-v1.0.0-0ea5e9?style=flat-square" alt="Release v1.0.0" />
   <a href="https://github.com/iebb/NekokoLPA2"><img src="https://img.shields.io/badge/Upstream-NekokoLPA2-6E56CF?style=flat-square" alt="Based on NekokoLPA2" /></a>
 </p>
 
-> **独立包名与共存说明**：`eSIM-RoamPilot` 采用独立应用包名（`io.github.****.esimroampilot.multi`），内置主流可写 eUICC 多证书兼容签名（`****`），支持插卡即用，且可与其它 LPA 客户端在同一台手机上**完全隔离共存**（数据库、Keystore 密钥空间、常驻服务与更新通道互不干扰）。
+<p align="center">
+  <b>English</b> · <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-> **开源与商标声明**：本项目基于 [iebb/NekokoLPA2](https://github.com/iebb/NekokoLPA2)（及 [OTBridge](https://github.com/iebb/OTBridge)、[remocard](https://github.com/iebb/remocard)）二次开发，遵循 [MIT License](LICENSE)。`NekokoLPA` 为 `SIMLINK LTD.` 注册商标，本项目由第三方独立开发维护，并非官方产品（详见 [`NOTICE`](NOTICE) 与 [`docs/UPSTREAM_BRANDING.md`](docs/UPSTREAM_BRANDING.md)）。仅供个人管理自有合法 SIM / eSIM 卡片与合规漫游通信测试，严禁用于任何非法用途。
+> **Standalone Package & Isolated Coexistence**: `eSIM-RoamPilot` uses an independent application ID (`io.github.****.esimroampilot.multi`) signed with multi-certificate ARA-M keys compatible with mainstream writable eUICC cards (`****`). It works out of the box and **coexists in full isolation** alongside other LPA clients on the same phone (separate databases, Android Keystore keyspaces, background services, and update channels with zero interference).
+
+> **Open-Source & Trademark Notice**: This project is an open-source derivative built upon [iebb/NekokoLPA2](https://github.com/iebb/NekokoLPA2) (along with [OTBridge](https://github.com/iebb/OTBridge) and [remocard](https://github.com/iebb/remocard)) under the [MIT License](LICENSE). `NekokoLPA` is a registered trademark of `SIMLINK LTD.`; this project is independently developed and maintained by a third party and is not an official product (see [`NOTICE`](NOTICE) and [`docs/UPSTREAM_BRANDING.md`](docs/UPSTREAM_BRANDING.md) for details). Intended strictly for managing your own legitimate SIM / eSIM cards and compliant roaming tests; any unlawful use is strictly prohibited.
 
 ---
 
-## 一、功能全景概览
+## 1. Feature Overview
 
-`eSIM-RoamPilot` 由 **Flutter (Dart)** 跨端交互层、**Rust (`flutter_rust_bridge`)** 底层硬件总线层与 **Go (`mobilecore` / `gomobile`)** 嵌入式通信协议栈协同驱动，覆盖六大核心能力域：
+`eSIM-RoamPilot` is collaboratively powered by a **Flutter (Dart)** cross-platform UI layer, a **Rust (`flutter_rust_bridge`)** low-level hardware bus layer, and a **Go (`mobilecore` / `gomobile`)** embedded telecom protocol stack across six core capability domains:
 
-| 功能域 | 核心能力摘要 |
+| Domain | Core Capabilities |
 | :--- | :--- |
-| **1. 全通道 Android VoWiFi** | 支持本机卡槽 OMAPI、外接 USB CCID 与蓝牙读卡器拉起海外运营商 Wi-Fi 通话；鉴权完成后即刻释放读卡逻辑通道；提供首页内嵌状态卡片 + 独立 4 页控制台（连接日志与 USSD / 短信收发与验证码提取 / 明文拨号与通话 / 按 `ICCID` 独立隔离配置），长连稳态保活不断线。 |
-| **2. 全通道 LPA & 实体卡 / PIN 管理** | 支持 Android OMAPI（含双芯片 `SE0/SE1` 切换）、USB CCID、BLE 蓝牙读卡器、QRTR / SE HAL、远程读卡器与桌面 PC/SC；支持非 eUICC 普通实体 SIM 探测与芯片内短信读取；支持 Keystore 硬件加密 SIM PIN / PUK 托管与拉起 VoWiFi 前自动静默解锁。 |
-| **3. 卡片资产库与保号防误删体系** | **未启用 LPA 保险箱**（硬件加密保管待写 `LPA:1$...` 激活码与激活期限，联动芯片剩余容量预估）；**保号账本**（按实际完成日动态顺延周期，与到期标签及定时保号双向同步）；**绑定备忘台账**（删卡前强提醒防误删）；**Android 桌面保号看板小组件**。 |
-| **4. 多维网络与位置协同联动** | 切卡时可原子级协同切换 **物理 SIM Profile + 本地代理控制器节点（支持按 `ICCID` 专属绑定）+ 开发者模拟位置注入**，内置**漫游流量卫士**自动关闭蜂窝移动数据防漫游资费消耗，临时切卡结束后全自动快照回滚。 |
-| **5. 多路转发与远程无人值守网关** | 基带短信 + VoWiFi 短信 + 呼入来电自动提取验证码，多路推送至 Telegram Bot、自定义 Webhook 与自建端到端加密接码看板（`https://****`）；支持 Telegram 按钮化远控、发二维码图片远程写卡、定时轮巡保号及内网暗色 Web 控制台。 |
-| **6. 离线排障工具箱与存储维护** | 内置常用海外运营商离线参数速查（PLMN / APN / ePDG / 保号周期）与多芯片容量对比、10 类硬件/ROM 接口自检与脱敏排查报告导出、日志/数据库分项体积统计与一键清理，以及 `1.25x+` 大字体自适应布局。 |
+| **1. Full-Channel Android VoWiFi** | Brings up overseas carrier Wi-Fi Calling via built-in OMAPI SIM slots, external USB CCID readers, and BLE Bluetooth readers; releases logical SIM channels immediately after AKA authentication; provides an inline Home status card + a dedicated 4-tab console (Connection Logs & USSD / SMS Inbox & OTP Extraction / Plain-Text Keypad & Voice Calls / Per-`ICCID` Isolated Configuration) with steady long-lived keep-alive. |
+| **2. Full-Channel LPA, Physical SIM & PIN Management** | Supports Android OMAPI (including `SE0/SE1` dual-chip switching), USB CCID, BLE Bluetooth readers, QRTR / SE HAL, remote readers, and desktop PC/SC; probes non-eUICC physical SIMs and reads on-card SMS; provides Android Keystore hardware-encrypted SIM PIN / PUK custody with silent auto-unlock before launching VoWiFi. |
+| **3. Card Asset Vault, Keep-Alive & Anti-Delete Suite** | **Pending LPA Vault** (hardware-encrypted custody for uninstalled `LPA:1$...` activation codes and expiry deadlines, linked with remaining eUICC storage estimation); **Keep-Alive Ledger** (dynamically extends cycles from the actual completion date, synced bidirectionally with expiry tags and scheduled keep-alive jobs); **Account Binding Registry** (strong pre-delete warnings to prevent accidental removal); **Android Home Screen Keep-Alive Widget**. |
+| **4. Multi-Domain Network & Location Orchestration** | Atomically coordinates **Physical SIM Profile + Local Proxy Controller Node (with per-`ICCID` dedicated binding) + Developer Mock Location Injection** upon switching cards; built-in **Roaming Data Guardian** automatically disables cellular data to prevent unexpected roaming charges, with full snapshot rollback after temporary sessions. |
+| **5. Multi-Channel Relay & Unattended Remote Gateway** | Automatically extracts OTP codes from baseband SMS, VoWiFi SMS, and incoming calls, pushing concurrently to Telegram Bot, custom Webhooks, and a self-hosted end-to-end encrypted OTP dashboard (`https://****`); supports button-driven Telegram remote control, remote eSIM provisioning via QR photos, scheduled keep-alive rotation, and a dark LAN Web console. |
+| **6. Offline Troubleshooting Toolkit & Storage Maintenance** | Built-in offline reference directory for major international carriers (PLMN / APN / ePDG / keep-alive cycles) and multi-chip capacity comparison, 10-category hardware/ROM interface self-diagnostics with redacted report export, itemized log/database size breakdown with one-tap cleanup, and `1.25x+` large-font adaptive layouts. |
 
 ---
 
-## 二、核心功能模块详解
+## 2. Core Modules in Detail
 
-### 1. Android 全通道 Wi-Fi 通话 (VoWiFi)
-- **多读卡通道无缝支持**：打通 Android 本机卡槽 OMAPI、外接 USB CCID 读卡器与 BLE 蓝牙读卡器。
-- **OMAPI 逻辑通道无感桥接**：
-  - 自动将基础读卡指令转换为 Android OMAPI 逻辑通道调用（`A000000087****`），兼容不同基带的参数回退与 `ICCID` 编码合成；
-  - **零占道长连待机**：每次 AKA 鉴权指令执行完毕后**立即主动关闭并释放 OMAPI 逻辑通道**，长连待机期间不占用手机卡槽通道。
-- **原生前台保活与双向语音**：
-  - 内置独立前台保活服务（低延迟 Wi-Fi 锁与唤醒锁）及来电通知提醒；
-  - 原生双向音频链路（支持通话静音、免提切换与 DTMF 按键音）+ Android Telecom 自托管通话服务与紧急呼叫护栏。
-- **首页内嵌卡片 + 4 页全功能控制台**：
-  - **首页内嵌卡片**：位于「管理」页顶部，直观展示国旗、当前启用卡别名徽章、运营商与 `PLMN`、一键开关、6 阶段连接进度链（`解析 → IKE → 认证 → 隧道 → IMS → 就绪`）、本机号码（点按复制）、实时在线计时与短信/拨号快捷入口；下方对应 Profile 卡片同步高亮显示就绪徽章。
-  - **独立 4 页控制台**（底部导航直达，无卡或离线时也可查阅历史消息与预配参数）：
-    1. **连接日志**：读卡器/卡槽切换、阶段进度、USSD 指令收发（内置常用查号与查余额快捷码）、连通性检测、彩色环形缓冲日志终端（自动脱敏密钥字段，支持筛选/全屏/一键复制）。
-    2. **信息**：离线与实时短信会话收件箱、全文搜索、自动提取 4–8 位验证码一键复制、发送短信与会话内回复、缺 SMSC 自动引导配置、发信后快捷顺延保号账本周期。
-    3. **拨号键盘**：可编辑号码输入框（支持光标处插入/退格、粘贴、长按 `0` 输入 `+`、空按拨号键回填最近号码、`*...#` 自动跳转 USSD）、通话控制条与最近通话记录。
-    4. **配置**：**严格按单卡 `ICCID` 独立隔离持久化**（多卡切换绝不串改 ePDG / 代理 / SMSC / 设备标识）；内置主流海外运营商一键预设模式（支持免代理直连模板与服务端证书校验保护），支持一键切换该卡绑定的代理 UDP 节点、SMSC 覆盖及可折叠高级参数（自定义端口 / YAML 覆盖）。
-- **稳态长连保活与切卡闭环**：
-  - 针对不同运营商 IMS 特性采用 NAT-T 保活 + TCP 保活 + 被动响应入站信令 + 到期自动 `SIP REGISTER` 续期机制，并过滤 Wi-Fi 信号波动噪音，避免周期性误拆链重连；
-  - VoWiFi 运行期间若触发切卡、切双芯片、写新卡或管理 PIN，自动弹出**「断开并继续」**一键确认框；收到的 VoWiFi 短信自动触发本地通知并同步进入多渠道转发队列，IMS 下发的本机号自动同步回写保号账本。
+### 1. Full-Channel Android Wi-Fi Calling (VoWiFi)
+- **Seamless Multi-Reader Support**: Works across built-in Android OMAPI SIM slots, external USB CCID readers, and BLE Bluetooth readers.
+- **Transparent OMAPI Logical Channel Bridging**:
+  - Automatically translates standard card commands into Android OMAPI logical channel calls (`A000000087****`), with baseband parameter fallback and `ICCID` encoding synthesis;
+  - **Zero-Occupancy Long-Lived Standby**: Actively closes and releases the OMAPI logical channel **immediately after each AKA authentication exchange**, leaving the phone's SIM slot channel completely free during standby.
+- **Native Foreground Keep-Alive & Two-Way Voice**:
+  - Built-in dedicated foreground keep-alive service (low-latency Wi-Fi lock and wake lock) with incoming call notifications;
+  - Native bidirectional audio pipeline (mute, speakerphone toggle, and DTMF tones) + Android Telecom self-managed `ConnectionService` with emergency-call guardrails.
+- **Inline Home Card + 4-Tab Full-Featured Console**:
+  - **Inline Home Card**: Pinned at the top of the **Manage** tab, displaying country flag, active profile alias badge, carrier & `PLMN`, one-tap toggle, 6-stage handshake progress chain (`Resolve → IKE → Auth → Tunnel → IMS → Ready`), subscriber phone number (tap to copy), live online timer, and SMS/Keypad shortcuts; the active profile card below highlights a synchronized ready badge.
+  - **Dedicated 4-Tab Console** (accessible directly from the bottom navigation bar; historical messages and pre-configured parameters remain accessible even offline or without a card):
+    1. **Connection Logs**: Reader/slot switcher, handshake stage progress, USSD command send/receive (with built-in number and balance check shortcuts), connectivity probe, and colorized ring-buffer log terminal (auto-redacts secret keys, with filtering, fullscreen view, and one-tap copy).
+    2. **Messages**: Offline and real-time SMS conversation inbox, full-text search, automatic 4–8 digit OTP extraction with one-tap copy, compose & in-thread reply, guided SMSC configuration when missing, and quick Keep-Alive Ledger cycle extension after sending an SMS.
+    3. **Keypad**: Editable number input field (supports cursor insertion/backspace, paste, long-press `0` for `+`, tap Dial while empty to recall last dialed number, and automatic USSD routing for `*...#`), in-call control bar, and recent call history.
+    4. **Configuration**: **Strictly isolated and persisted per card `ICCID`** (switching cards never cross-contaminates ePDG / proxy / SMSC / device identity); built-in one-tap presets for major international carriers (proxy-free direct templates with server certificate verification), one-tap switch for the card's bound UDP proxy node, SMSC override, and collapsible advanced settings (custom ports / YAML overrides).
+- **Steady-State Keep-Alive & Card-Switching Loop**:
+  - Combines NAT-T keep-alives, TCP keep-alives, passive inbound signaling responses, and automatic pre-expiry `SIP REGISTER` renewal tailored to carrier IMS behaviors while filtering out Wi-Fi RSSI fluctuations to prevent spurious tear-downs and reconnect loops;
+  - Triggering profile switching, dual-chip switching, profile download, or PIN management while VoWiFi is active prompts a one-tap **"Disconnect & Continue"** confirmation dialog; incoming VoWiFi SMS triggers local notifications and enters the multi-channel relay queue, while IMS-provisioned phone numbers automatically sync back to the Keep-Alive Ledger.
 
-### 2. 全通道 eSIM (LPA) + 普通实体 SIM 探测 + SIM PIN / PUK 安全托管
-- **全通道 LPA 底座**：
-  - 支持 Android 本机 OMAPI（含双芯片 `SE0 ⇄ SE1` 切换与通道异常自动复位）、高通 QRTR / Root SE HAL、USB CCID 外置读卡器、主流蓝牙读卡器、远程读卡器共享与桌面端 PC/SC；
-  - 支持扫码 / 相册图片识别 / 剪贴板 / `lpa:` 链接写卡、启用/禁用/切换/备注/标签管理、待处理通知（Notifications）静默自洁、芯片剩余空间检测与写入体积预估、自定义 SM-DP+ 证书管理。
-- **普通实体 SIM 探测**：
-  - 外接读卡器插入非 eUICC 普通实体 SIM 时，自动探测 `ICCID`、`IMSI`、`MCC/MNC`、`SPN`、本机号、应用 AID、推荐 ePDG 以及芯片内存储的 `EF_SMS` 历史短信，支持一键同步保号账本或直跳拉起 VoWiFi。
-- **SIM PIN / PUK 硬件加密托管**：
-  - 支持查询 PIN1/PUK1 剩余尝试次数、校验/开关/修改 PIN1 与 PUK 解锁（含剩余 1 次高危防锁提示）；
-  - 基于 Android Keystore `AES-256-GCM` 硬件密钥加密保存单卡 PIN，拉起 VoWiFi 前自动静默解锁（剩余次数 `≤ 1` 时自动停止静默尝试，防止锁卡）。
+### 2. Full-Channel eSIM (LPA), Physical SIM Probing & SIM PIN / PUK Vault
+- **Full-Channel LPA Foundation**:
+  - Supports built-in Android OMAPI (including `SE0 ⇄ SE1` dual-chip switching and automatic channel error recovery), Qualcomm QRTR / Root SE HAL, external USB CCID readers, mainstream BLE Bluetooth readers, remote reader sharing, and desktop PC/SC;
+  - Supports profile provisioning via camera QR scan, gallery image recognition, clipboard, or `lpa:` links; enable/disable/switch/nickname/tag management; silent auto-cleanup of pending GSMA notifications; remaining eUICC NVRAM inspection and profile size estimation; and custom SM-DP+ certificate management.
+- **Standard Physical SIM Probing**:
+  - Inserting a non-eUICC physical SIM into an external reader automatically probes `ICCID`, `IMSI`, `MCC/MNC`, `SPN`, subscriber number, application AIDs, recommended ePDG, and on-card `EF_SMS` historical messages, with one-tap sync to the Keep-Alive Ledger or direct launch into VoWiFi.
+- **Hardware-Backed SIM PIN / PUK Custody**:
+  - Query remaining PIN1/PUK1 attempts, verify/toggle/change PIN1, and unlock via PUK (with high-risk lockout warnings when 1 attempt remains);
+  - Stores per-card PINs encrypted with Android Keystore `AES-256-GCM` hardware-backed keys and silently auto-unlocks before starting VoWiFi (automatically halts silent attempts when remaining retries `≤ 1` to prevent card lockout).
 
-### 3. 海外卡资产库：未启用 LPA 保险箱 + 保号账本 + 绑定台账 + 桌面小组件
-- **未启用 LPA 卡片保险箱**：硬件加密托管囤积未安装的 `LPA:1$...` 激活码、来源、面值与最晚激活期限；支持剪贴板自动识别、联动当前芯片剩余 NVRAM 容量预估是否够写、扫码弹窗一键「存入未启用卡片库」及写卡成功后自动归档。
-- **保号账本与动态顺延**：统一记录每张卡的主/副号码、余额、资费周期与保号方式；支持**按实际完成保号当日起算往后顺延完整周期**（如 180 天周期提前完成，自动从完成日起顺延 180 天），并与卡片到期标签及定时保号任务双向实时同步。
-- **服务绑定防误删台账**：登记号码关联的重要账号备忘及换绑历史；执行删除 eSIM Profile 前自动检测并强提醒已关联服务，防止误删。
-- **桌面保号看板小组件**：Android 桌面直观展示在管卡片数、临期/过期提醒、剩余天数与余额。
+### 3. Roaming Card Asset Suite: Pending LPA Vault, Keep-Alive Ledger, Binding Registry & Home Widget
+- **Pending LPA Card Vault**: Hardware-encrypted custody for uninstalled `LPA:1$...` activation codes, purchase sources, face values, and latest activation deadlines; supports automatic clipboard detection, live eUICC free NVRAM capacity checks, one-tap "Save to Pending Vault" from the QR scan dialog, and automatic archiving once installed.
+- **Keep-Alive Ledger & Dynamic Rolling Extension**: Tracks primary/secondary phone numbers, balances, billing cycles, and keep-alive actions for every card; supports **dynamic full-cycle extension starting from the actual completion date** (e.g., completing a 180-day keep-alive early automatically extends the next due date 180 days from that completion day), with real-time bidirectional sync across profile expiry tags and scheduled keep-alive jobs.
+- **Service Binding Anti-Delete Registry**: Records critical online accounts linked to each phone number along with rebinding history; automatically checks and displays a prominent warning before deleting an eSIM profile that still has bound services.
+- **Home Screen Keep-Alive Widget**: Displays managed card counts, expiring/overdue alerts, remaining days, and balances directly on the Android home screen.
 
-### 4. 多维网络与位置协同联动（切卡自动化）
-切卡时可按需开启多维环境原子级协同切换与自动回滚：
+### 4. Multi-Domain Network & Location Orchestration (Switch Automation)
+Enable atomic multi-domain environment orchestration and automatic rollback whenever switching cards:
 ```text
-触发切卡（手动 / 持久切卡 / 5 分钟临时接码）
-  ├─ 1. SIM 基带域：物理 Profile 热切换 ➔ CS/PS 双域漫游搜网监听（超时支持射频快速刷新）
-  ├─ 2. 网络代理域：漫游流量卫士自动关闭移动数据 ➔ 本地代理控制器自动切至该卡绑定/同地区节点
-  └─ 3. 模拟定位域：开发者模拟位置 / Shizuku Fused Location 协同切换至预设坐标模板
+Trigger Card Switch (Manual / Persistent Switch / 5-Minute Temp OTP Session)
+  ├─ 1. SIM Baseband Domain: Hot physical profile switch ➔ CS/PS dual-domain roaming registration monitor (with fast radio refresh on timeout)
+  ├─ 2. Network Proxy Domain: Roaming Data Guardian auto-disables mobile data ➔ Local proxy controller switches to card-bound / region-matched node
+  └─ 3. Mock Location Domain: Developer mock location / Shizuku Fused Location switches to preset coordinate template
   │
-临时会话到期或点击 [ 🏠 切回主卡 ]
-  └─ 全自动回滚：切回默认主卡 ➔ 还原原代理策略组节点 ➔ 停止模拟位置并恢复系统定位
+Temp Session Expires or Tap [ 🏠 Switch Back to Primary ]
+  └─ Automatic Snapshot Rollback: Restore default primary card ➔ Restore original proxy group node ➔ Stop mock location & restore system positioning
 ```
 
-### 5. 多路短信/来电转发 + Telegram 远控 + 内网 Web 控制台
-- **多路通知转发**：自动捕获基带短信、VoWiFi 短信与呼入来电，智能提取验证码置顶，支持多路并发推送至 **Telegram Bot**、**自定义 Webhook**（企微/飞书/钉钉/Bark 等）与 **自建 Cloudflare 零知识加密实时接码看板**（`https://****`），内置断网退避重试队列与低电量/断电告警。
-- **Telegram 按钮化远控 & 二维码远程写卡**：支持菜单按钮切卡、5 分钟临时接码、直接发送二维码图片或 `LPA:1$...` 远程下卡、定时自动轮巡驻网保号（`/keepalive`）及远程控制 VoWiFi / 代理 / 定位。
-- **暗色 Web 控制台 & 桌面中枢**：开启网关后可通过局域网或虚拟组网（如 Tailscale）访问内置暗色 Web 仪表盘（`http://<设备内网IP>:****`）与 Bearer Token REST API；仓库同时提供 `tools/esim-hub` Windows 桌面控制端。
+### 5. Multi-Channel SMS/Call Relay, Telegram Remote Control & LAN Web Console
+- **Multi-Channel Notification Relay**: Automatically captures baseband SMS, VoWiFi SMS, and incoming calls, pins extracted OTP verification codes at the top, and pushes concurrently to **Telegram Bot**, **Custom Webhooks** (WeCom / Feishu / DingTalk / Bark / Slack, etc.), and a **self-hosted Cloudflare zero-knowledge E2EE live OTP dashboard** (`https://****`), backed by an offline exponential-backoff retry queue and low-battery / power-loss alerts.
+- **Button-Driven Telegram Remote & QR Remote Provisioning**: Switch profiles via interactive inline menus, start 5-minute temporary OTP sessions, send a QR code image or `LPA:1$...` string to remotely download and install new eSIMs, manage scheduled keep-alive rotation (`/keepalive`), and remotely control VoWiFi, proxy nodes, and mock location.
+- **Dark Web Console & Desktop Hub**: When the local gateway is enabled, access the built-in dark Web dashboard (`http://<Device-LAN-IP>:****`) and Bearer Token REST API over LAN or virtual mesh networks (such as Tailscale); the repository also includes `tools/esim-hub`, a native Windows desktop control client.
 
 ---
 
-## 三、快速上手与使用指南
+## 3. Quick Start & Usage Guide
 
-### 1. 基础权限与后台设置
-1. 插入可写 eUICC 芯片（或连接 USB / 蓝牙读卡器），安装并打开应用，按提示授予电话、短信、通知与定位权限。
-2. 如需后台常驻转发短信或保持 VoWiFi 在线，请在手机系统设置中将本应用电池策略设为 **「无限制」**。
-3. 若需使用 Shizuku 模式（系统级模拟定位 / QRTR / SE HAL），在 Shizuku 应用中为本应用开启授权即可。
+### 1. Basic Permissions & Background Setup
+1. Insert a writable eUICC card (or connect a USB / Bluetooth reader), install and launch the app, and grant Phone, SMS, Notification, and Location permissions when prompted.
+2. For persistent background SMS forwarding or always-on VoWiFi standby, set the app's battery usage policy to **"Unrestricted"** in Android system settings.
+3. To use Shizuku features (system-level fused mock location / QRTR / SE HAL), authorize `eSIM-RoamPilot` inside the Shizuku app.
 
-### 2. Wi-Fi 通话 (VoWiFi) 配置步骤
-1. 进入底部 **「Wi-Fi通话」➔「配置」** 页（配置按当前卡片 `ICCID` 独立隔离保存）：
-   - 常用预设运营商可直接选择内置官方模板，默认免代理直连；
-   - 需归属地网络接入的运营商，可在配置页填写本地 SOCKS5 代理（`127.0.0.1:****`）或一键切换绑定的代理 UDP 节点。
-   - *提示：若手机开启了代理软件的 **Fake-IP 全局 TUN**，直连 ePDG 域名会被解析为虚拟 IP 导致超时，请将本应用加入代理软件的**分应用绕过白名单**。*
-2. 返回首页卡片或「连接日志」页打开开关，状态显示 **「就绪」** 后即可在「信息」页收发短信、在「拨号键盘」明文拨号或发送 `*...#` USSD 指令。
+### 2. Wi-Fi Calling (VoWiFi) Setup
+1. Navigate to **Wi-Fi Calling ➔ Configuration** from the bottom bar (settings are isolated and saved per active card `ICCID`):
+   - For supported mainstream carriers, pick a built-in official template (uses proxy-free direct connection by default);
+   - For carriers requiring home-country IP access, enter a local SOCKS5 proxy (`127.0.0.1:****`) or switch the card's bound UDP proxy node with one tap.
+   - *Tip: If your proxy app runs in **Fake-IP Global TUN** mode, direct ePDG hostnames may resolve to virtual Fake-IPs and time out — add `eSIM-RoamPilot` to your proxy client's **per-app bypass allowlist**.*
+2. Return to the Home inline card or the **Connection Logs** tab and toggle the switch on. Once the status reaches **Ready**, you can send/receive SMS in **Messages**, place plain-text calls, or run `*...#` USSD codes in **Keypad**.
 
-### 3. Telegram Bot 与加密接码看板配置
-1. **Telegram Bot**：通过 `@BotFather` 创建机器人获取 `Bot Token`（`****:****`），给机器人发一次 `/start`；进入应用「短信转发」页填入 Token，点击 **「自动发现私聊 ID」**，开启转发与远程控制开关并保存。
-2. **常用 Telegram 指令速查**：
+### 3. Telegram Bot & Encrypted OTP Dashboard Setup
+1. **Telegram Bot**: Create a bot via `@BotFather` to obtain a `Bot Token` (`****:****`) and send `/start` to your bot once; open the **SMS Relay** page in the app, enter the token, tap **"Find Private Chat"** (auto-discover chat ID), enable forwarding and remote control, and save.
+2. **Common Telegram Commands Quick Reference**:
 
-| 指令 | 功能说明 |
+| Command | Description |
 | :--- | :--- |
-| `/menu` / `/status` / `/list` | 打开主控按钮面板 / 查看双卡信号电量与芯片余量 / 列出全部 Profile |
-| `/use <序号>` / `/use_temp <序号>` | 持久切换到指定卡 / 临时切卡接码（5 分钟后自动切回默认主卡） |
-| `/default` / `/readers` | 将当前激活卡设为默认主卡 / 切换卡槽、读卡器或 `SE0 ⇄ SE1` 双芯片 |
-| `/keepalive` / `/ledger` | 管理定时自动切卡驻网保号任务 / 查看保号账本到期概览 |
-| `/vowifi` / `/vowifi_on` / `/vowifi_off` | 查看 VoWiFi 状态或远程开启/关闭 Wi-Fi 通话 |
-| `/vowifisms <号码> <内容>` | 通过当前已就绪的 VoWiFi 远程发送短信 |
-| `/proxy` / `/location` / `/guard` | 远程查看或切换代理节点、模拟位置与漫游流量卫士 |
-| *发送二维码图片或 `LPA:1$...`* | 远程识别激活码并下载写入新 eSIM |
+| `/menu` / `/status` / `/list` | Open interactive control panel / View dual-SIM signal, battery & free eUICC space / List all profiles |
+| `/use <index>` / `/use_temp <index>` | Persistently switch to a card / Temp switch for OTP reception (auto-reverts to default primary card after 5 min) |
+| `/default` / `/readers` | Set current active card as default primary / Switch SIM slot, reader, or `SE0 ⇄ SE1` dual chip |
+| `/keepalive` / `/ledger` | Manage scheduled auto-rotation keep-alive jobs / View Keep-Alive Ledger expiry summary |
+| `/vowifi` / `/vowifi_on` / `/vowifi_off` | Check VoWiFi status or remotely start/stop Wi-Fi Calling |
+| `/vowifisms <number> <text>` | Remotely send an SMS over the active VoWiFi session |
+| `/proxy` / `/location` / `/guard` | Remotely inspect or toggle proxy nodes, mock location, and Roaming Data Guardian |
+| *Send QR photo or `LPA:1$...`* | Remotely parse activation code and download/install a new eSIM profile |
 
-3. **自建加密接码看板（可选）**：在「短信转发 ➔ 目标通道」选择 Cloudflare 加密隧道，填入自建 Worker 域名 `https://****`，一键生成随机通道 ID 与本地解密密钥（密钥仅存在于浏览器 URL `#key=****` 片段中，服务端零明文）。
+3. **Self-Hosted Encrypted OTP Dashboard (Optional)**: Under **SMS Relay ➔ Delivery Destination**, select the Cloudflare encrypted tunnel, enter your Worker domain `https://****`, and generate a random channel ID plus local decryption key in one tap (the key lives exclusively in your browser URL `#key=****` fragment — zero plaintext ever touches the server).
 
-### 4. FlClash / Mihomo 代理联动配置（可选）
-1. 在 FlClash「设置 ➔ 外部控制」开启本机控制端口（如 `127.0.0.1:****`）与密钥；
-2. 在本应用「代理」页填入控制器地址、密钥与目标策略组（如 `PROXY`），点击「测试连接」；
-3. 可在卡片菜单中为单张 `ICCID` 绑定专属节点，或交由系统按卡片国家自动匹配节点。
+### 4. FlClash / Mihomo Proxy Orchestration (Optional)
+1. In FlClash **Settings ➔ External Controller**, enable the local control port (e.g., `127.0.0.1:****`) and secret;
+2. Open the **Proxy** page in `eSIM-RoamPilot`, fill in the controller address, secret, and target policy group (e.g., `PROXY`), and tap **Test Connection**;
+3. Bind a dedicated proxy node to an individual `ICCID` from the profile menu, or let the app automatically match nodes by the card's country.
 
 ---
 
-## 四、本地构建与开发测试
+## 4. Local Build & Development
 
-### 1. 环境要求
-- **Flutter SDK**：Dart `^3.10.0`
-- **JDK 17** + **Android SDK / NDK**（Platform 36 / Build-Tools `36.0.0` / NDK `28.x`）
-- **Rust 工具链**：已安装 `aarch64-linux-android` 交叉编译目标
-- **Go / gomobile（可选）**：仅在修改 `mobilecore/` 通信引擎源码时需重编 `.aar`
+### 1. Prerequisites
+- **Flutter SDK**: Dart `^3.10.0`
+- **JDK 17** + **Android SDK / NDK** (Platform 36 / Build-Tools `36.0.0` / NDK `28.x`)
+- **Rust Toolchain**: With the `aarch64-linux-android` cross-compilation target installed
+- **Go / gomobile (Optional)**: Only required when modifying `mobilecore/` telecom engine source code and rebuilding the `.aar`
 
-### 2. 构建与校验命令
+### 2. Build & Verification Commands
 ```powershell
-# 拉取依赖并执行静态检查与单元测试
+# Fetch dependencies, run static analysis, and execute unit tests
 flutter pub get
 flutter analyze
 flutter test
 
-# 本地编译 Release 安装包（自定义更新源与私有签名请在本地构建环境中配置）
+# Build a local Release APK (configure custom update feeds and private signing keys in your local build environment)
 powershell -ExecutionPolicy Bypass -File scripts\build_local_apk.ps1
 ```
 
 ---
 
-## 五、项目目录结构
+## 5. Project Structure
 
 ```text
 eSIM-RoamPilot/
-├── lib/                        # Flutter 核心业务与界面层
-│   ├── adapter/                # 多通道读卡适配器 (OMAPI / BLE / CCID / QRTR / SE HAL / RemoCard)
-│   ├── lpa/ & euicc/           # GSMA SGP.22 LPA 状态机、ASN.1 编解码与通知清理
-│   ├── vowifi/                 # VoWiFi 服务、逻辑通道桥接、单卡隔离存储与 4 页控制台
-│   ├── services/               # 保号账本、LPA 保险箱、实体卡探测、SIM PIN、联动与远程网关、自更新
-│   ├── pages/ & widgets/       # 首页内嵌 VoWiFi 卡片、卡片工具箱、网关设置与大字体自适应组件
-│   └── data/                   # 离线海外运营商参数目录与芯片容量参考数据
-├── mobilecore/                 # Go 嵌入式 VoWiFi 通信核心引擎 (IKEv2 / EAP-AKA / IPsec / IMS / SMS / USSD)
-├── local_packages/             # 本地插件层 (proletarius_vowifi / ble / ccid)
-├── rust/ & rust_builder/       # Rust 原生层 (QRTR 总线与 SE HAL JNI 桥接)
-├── android/                    # Android 宿主工程 (OMAPI、桌面保号小组件、Keystore 硬件加密、安装校验)
-├── otbridge/                   # Android 扩展 APDU 桥接独立子工程
-├── cloudflare-edge/            # 自建边缘静态资源与更新加速 Worker 模板 (域名自行配置为 https://****)
-├── cloudflare-tunnel/          # 自建端到端加密实时接码看板 Worker 模板 (域名自行配置为 https://****)
-├── tools/esim-hub/             # Windows 桌面端远程控制与多路 Webhook 转发客户端 (Go)
-├── scripts/                    # 本地构建、多语言校验与辅助打包脚本
-├── docs/                       # 专项技术说明与上游商标合规指南
-└── design.md                   # 系统架构设计与核心模块技术规范
+├── lib/                        # Flutter core business logic & UI layer
+│   ├── adapter/                # Multi-channel reader adapters (OMAPI / BLE / CCID / QRTR / SE HAL / RemoCard)
+│   ├── lpa/ & euicc/           # GSMA SGP.22 LPA state machine, ASN.1 codec & notification cleanup
+│   ├── vowifi/                 # VoWiFi service, logical channel bridge, per-ICCID isolated storage & 4-tab console
+│   ├── services/               # Keep-Alive Ledger, LPA Vault, physical SIM probe, SIM PIN, orchestration, gateway & updater
+│   ├── pages/ & widgets/       # Home inline VoWiFi card, card toolkit, gateway settings & large-font adaptive widgets
+│   └── data/                   # Offline international carrier directory & eUICC chip capacity reference data
+├── mobilecore/                 # Go embedded VoWiFi telecom engine (IKEv2 / EAP-AKA / IPsec / IMS / SMS / USSD)
+├── local_packages/             # Local plugin packages (proletarius_vowifi / ble / ccid)
+├── rust/ & rust_builder/       # Native Rust layer (QRTR bus & SE HAL JNI bridge)
+├── android/                    # Android host project (OMAPI, Keep-Alive widget, Keystore crypto, installer checks)
+├── otbridge/                   # Standalone Android extended APDU bridge subproject
+├── cloudflare-edge/            # Self-hosted edge static asset & update acceleration Worker template (configure https://****)
+├── cloudflare-tunnel/          # Self-hosted E2EE real-time OTP dashboard Worker template (configure https://****)
+├── tools/esim-hub/             # Windows desktop remote control & multi-Webhook relay client (Go)
+├── scripts/                    # Local build, L10n validation & packaging helper scripts
+├── docs/                       # Technical deep-dives & upstream trademark compliance guide
+└── design.md                   # System architecture design & core module technical specifications
 ```
 
 ---
 
-## 六、相关文档索引
+## 6. Related Documentation
 
-- **系统架构与技术规范**：[`design.md`](design.md)
-- **版本更新记录**：[`CHANGELOG.md`](CHANGELOG.md)
-- **专项技术文档 (`docs/`)**：
-  - [`docs/UPSTREAM_BRANDING.md`](docs/UPSTREAM_BRANDING.md) — 上游 NekokoLPA 商标使用规范与参考说明
-  - [`docs/omapi-recovery.md`](docs/omapi-recovery.md) — Android OMAPI 通道生命周期与异常恢复机制
-  - [`docs/android-adb-bridge.txt`](docs/android-adb-bridge.txt) & [`docs/android-root.md`](docs/android-root.md) — ADB / Shizuku / 扩展读卡桥接说明
-  - [`docs/ios-vowifi.txt`](docs/ios-vowifi.txt) & [`docs/desktop-ims.md`](docs/desktop-ims.md) — iOS 读卡器 VoWiFi 与桌面端实验性 IMS 说明
+- **System Architecture & Technical Spec**: [`design.md`](design.md)
+- **Release Changelog**: [`CHANGELOG.md`](CHANGELOG.md)
+- **Technical Guides (`docs/`)**:
+  - [`docs/UPSTREAM_BRANDING.md`](docs/UPSTREAM_BRANDING.md) — Upstream NekokoLPA trademark usage guidelines and reference notes
+  - [`docs/omapi-recovery.md`](docs/omapi-recovery.md) — Android OMAPI channel lifecycle and fault-recovery mechanisms
+  - [`docs/android-adb-bridge.txt`](docs/android-adb-bridge.txt) & [`docs/android-root.md`](docs/android-root.md) — ADB / Shizuku / extended reader bridging notes
+  - [`docs/ios-vowifi.txt`](docs/ios-vowifi.txt) & [`docs/desktop-ims.md`](docs/desktop-ims.md) — iOS reader VoWiFi and experimental desktop IMS notes
