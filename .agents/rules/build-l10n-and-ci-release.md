@@ -1,6 +1,6 @@
 ---
 trigger: model_decision
-description: 代码静态检查、十语 L10n 国际化 (app_en.arb 唯一源)、Android R8 混淆与资源裁剪、三证书 ARA-M 联合签名及 GitHub Actions CI/CD 构建发布规范。凡修改 pubspec.yaml、analysis_options.yaml、l10n/、android/ 构建与混淆配置、scripts/ 或 .github/workflows/ 时必须遵守。
+description: 代码静态检查、十语 L10n 国际化 (app_en.arb 唯一源)、Android R8 混淆与资源裁剪、三证书 ARA-M 联合签名、双语 README 与 Tag 更新日志（英文在前中文在后）及 GitHub Actions CI/CD 构建发布规范。凡修改 pubspec.yaml、analysis_options.yaml、l10n/、android/ 构建与混淆配置、scripts/、.github/workflows/、README*.md、CHANGELOG.md 或发布 Git Tag / GitHub Release 时必须遵守。
 ---
 
 # 代码质量、十语国际化、Android R8、三证书签名与 CI 发布红线规范
@@ -66,9 +66,9 @@ description: 代码静态检查、十语 L10n 国际化 (app_en.arb 唯一源)�
 
 ---
 
-## 5. 三证书 ARA-M 联合签名与 CI/CD 自动化发布铁律
+## 5. 三证书 ARA-M 联合签名、双语发版文档与 CI/CD 自动化发布铁律
 
-相关核心文件：`android/app/aram_keystores.json`、`scripts/sync_aram_keystores.py`、`scripts/build_local_apk.ps1`、`.github/workflows/*.yml`。
+相关核心文件：`android/app/aram_keystores.json`、`scripts/sync_aram_keystores.py`、`scripts/build_local_apk.ps1`、`.github/workflows/*.yml`、`README.md`、`README.zh-CN.md`、`CHANGELOG.md`。
 
 1. **主力 `multi` 包三证书同时签名机制（严禁改成单证书或 v3 轮换链）**：
    - 正式发布的 `m` 风味包（`io.github.wangskaa.esimroampilot.multi`）**必须使用 `apksigner`（APK Signature Scheme v2）同时写入三张公开 ARA-M 证书签名**：`community.jks` + `9eSIMCommunityKey.jks` + `sakurasim.jks`。
@@ -79,6 +79,12 @@ description: 代码静态检查、十语 L10n 国际化 (app_en.arb 唯一源)�
    - **Action SHA 锁定**：所有第三方 GitHub Action `uses:` 必须固定到 **完整 40 位 Commit SHA**（并在行尾注释语义版本号），严禁裸写浮动 `@v4` / `@master`。
    - **最小权限与超时保护**：工作流顶层默认声明 `permissions: contents: read`；仅在确需上传 Release、更新 `update-feed` 或创建 PR 的独立 Job 上按需授予最小写权限；每个 Job 必须显式配置 `timeout-minutes`。
    - **保留 Tag 保护**：`update-feed` 是云端在线更新源索引专用保留 Tag，严禁将其用作 APK 版本发布 Tag；非 `main` 分支手动触发构建时严禁使用正式 `v*` Release Tag。
+3. **双语 README 与 Git Tag / Release 更新日志强制规范（英文在前、中文在后）**：
+   - **README 默认英文与中英双语切换**：仓库根目录 `README.md` 固定为**英文默认版**，`README.zh-CN.md` 为简体中文版，两者顶部均须保留 `<p align="center">...English · 简体中文...</p>` 切换入口。凡新增功能或变更使用说明，必须**双文件同步更新**，并保留全部 `****` 脱敏占位符（严禁写入私有域名、真实 Token 或未脱敏包名）。
+   - **Tag / Release / `CHANGELOG.md` 双语顺序铁律**：所有版本更新日志（`CHANGELOG.md`、GitHub Releases 标签页正文、`update-feed` 在线更新源 `update_feed.json` 的 `changelog` 字段及 Annotated Git Tag 附注）必须同时包含中英文双份内容，且**严格执行「英文在前、中文在后」**：
+     - 在 `CHANGELOG.md` 的每个 `## [vX.Y.Z] - YYYY-MM-DD` 版本段下，依次使用三级标题 `### English` 与 `### 简体中文` 编写对应编号条目。
+     - **严禁在单个版本段内部使用 `## ` 二级标题**（`build_esim_roampilot_apk.yml` 通过正则 `(?=^##\s+|\Z)` 自动提取单版本日志，内部出现 `## ` 会直接截断后续中文内容）。
+     - 手动编辑或补发 GitHub Release 说明（`gh release edit` / `gh release create`）时，同样须保持「`### English` 在前、`### 简体中文` 在后」并完整保留底部的构建校验元数据行（`Version / Ref / Commit / SHA-256 / Update Feed`）。
 
 ---
 

@@ -31,7 +31,8 @@ description: eSIM-RoamPilot 全局常驻红线总纲：真机敏感操作禁令�
 - **脱敏与四端 OTP 同步**：禁止裸 `catch (_) {}`（统一用脱敏 `logSwallowedError`），`SentryScrubber` 必须清洗含 `tags/extra/contexts/request/user/breadcrumbs/spans` 在内的全量敏感字段；修改验证码提取规则必须同步更新 **Flutter `otp.dart`、`:8787` `extractOtpJs`、`TelegramBotClient.kt`、`esim-hub/main.go`** 四端，且一键复制必须剥离 `G-` 等前缀只复制纯数字。
 - **Cloudflare 双项目兼容**：`cloudflare-edge/` 与 `cloudflare-tunnel/` 必须保留 `wrangler.jsonc` 的 `"keep_vars": true` 及 `/` 与 `/roampilot/*` 双命名空间兼容，严禁覆盖线上环境变量；`sms-kv` 必须先验密文格式再建通道，且 `/api/stream` 禁用 URL `?token=` 参数。
 
-## 5. 代码规范、十语 L10n、Android R8、三证书签名与 CI 发布红线
-凡修改 **`pubspec.yaml`、`analysis_options.yaml`、`l10n/`、`android/` 构建混淆、`scripts/` 或 `.github/workflows/`**，**动工前必读 `.agents/rules/build-l10n-and-ci-release.md`**：
+## 5. 代码规范、十语 L10n、Android R8、三证书签名、双语文档与 CI 发布红线
+凡修改 **`pubspec.yaml`、`analysis_options.yaml`、`l10n/`、`android/` 构建混淆、`scripts/`、`.github/workflows/`、`README*.md`、`CHANGELOG.md` 或发布 Git Tag / GitHub Release**，**动工前必读 `.agents/rules/build-l10n-and-ci-release.md`**：
 - **代码与 L10n**：`dart analyze` 含 `test/` 必须 `0 issues`（遵守 `unawaited_futures` 与 `close_sinks`，单测用 `listenPort: 0`）；`l10n/app_en.arb` 是唯一源模板，严禁在非英语 `.arb` 中私加孤儿 Key 或重复 Key，改完必跑 `python scripts/check_l10n.py` 与 `flutter gen-l10n`。
 - **打包、混淆与三证书签名**：严禁加回 `android:extractNativeLibs="false"`，保持 `dependenciesInfo` 关闭；新增反射/JNI/Widget 资源必同步更新 `proguard-rules.pro` 与 `res/raw/keep.xml`；严禁盲目升级 `device_info_plus: 12.3.0`；主力 `multi` 包必须保持 `aram_keystores.json` **三证书 APK Signature Scheme v2 联合签名**（严禁改为单证书或 v3 轮换链）；GitHub Actions 第三方 Action 必须锁定 40 位 Commit SHA 并设最小权限与 `timeout-minutes`。
+- **双语 README 与 Tag 更新日志铁律**：根目录 `README.md` 固定为**默认英文版**，必须与简体中文版 `README.zh-CN.md` 同步维护并保留顶部中英文切换栏及 `****` 脱敏占位符；`CHANGELOG.md`、Git Tag / GitHub Release 标签页说明及 `update_feed.json` 更新日志必须写成**中英文双份，且严格遵守「英文在前（`### English`）、中文在后（`### 简体中文`）」**（单版本段内严禁用 `## ` 二级标题，防止截断 CI 日志提取正则）。
