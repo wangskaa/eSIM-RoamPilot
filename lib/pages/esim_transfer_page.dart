@@ -846,6 +846,7 @@ class _WebsheetPageState extends State<_WebsheetPage> {
   static final Logger _log = Logger('Websheet');
   late final WebViewController _controller;
   bool _completed = false;
+  bool _isLoading = true;
 
   static const _bridge = '''
 (function(g){
@@ -877,12 +878,19 @@ class _WebsheetPageState extends State<_WebsheetPage> {
       )
       ..setNavigationDelegate(
         NavigationDelegate(
+          onPageStarted: (_) {
+            if (mounted) setState(() => _isLoading = true);
+          },
           onPageFinished: (_) async {
+            if (mounted) setState(() => _isLoading = false);
             try {
               await _controller.runJavaScript(_bridge);
             } catch (e) {
               _log.warning('Bridge injection failed: $e');
             }
+          },
+          onWebResourceError: (_) {
+            if (mounted) setState(() => _isLoading = false);
           },
           onNavigationRequest: (request) {
             if (request.url.contains('/_callback')) {
@@ -912,9 +920,32 @@ class _WebsheetPageState extends State<_WebsheetPage> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = PilotThemeTokens.of(context);
     return StyledHeaderScaffold(
       title: AppLocalizations.of(context)!.transferTitle,
-      body: WebViewWidget(controller: _controller),
+      actions: [
+        IconButton(
+          tooltip: 'Reload',
+          icon: Icon(Icons.refresh_rounded, color: tokens.textSecondary),
+          onPressed: () => _controller.reload(),
+        ),
+      ],
+      body: Stack(
+        children: [
+          WebViewWidget(controller: _controller),
+          if (_isLoading)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: LinearProgressIndicator(
+                minHeight: 2.5,
+                color: tokens.primary,
+                backgroundColor: Colors.transparent,
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

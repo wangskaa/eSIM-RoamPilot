@@ -139,9 +139,9 @@ class EsimGgPlugin extends ProfilePlugin {
               Text(
                 AppLocalizations.of(context)!.pluginEsimGgProfile,
                 style: TextStyle(
-                  fontSize: 10.5,
+                  fontSize: 11,
                   fontWeight: FontWeight.w700,
-                  color: tokens.primary,
+                  color: tokens.cyan,
                 ),
               ),
             ],
@@ -190,7 +190,7 @@ class EsimGgPlugin extends ProfilePlugin {
         packageName != null && remainingRaw != null && totalRaw != null;
 
     return ProfileCardBottomData(
-      themeColor: const Color(0xFF4F46E5),
+      themeColor: PilotThemeTokens.resolve(isDark: false).cyan,
       phoneNumber: number,
       lineExpiry: null, // User requested no line expiry for eSIM.gg
       balance: (balance is num)

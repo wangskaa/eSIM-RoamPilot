@@ -18,35 +18,12 @@ class AppTheme {
     RoamThemePreset? presetOverride,
   ]) {
     final settings = AppSettings();
-    final themeType = type ?? settings.themeType;
     final preset = presetOverride ?? settings.themePreset;
     final tokens = PilotThemeTokens.resolve(
       preset: preset,
       isDark: isDark,
       forceGlass: settings.enableGlassUi,
     );
-
-    if (themeType == AppThemeType.stock) {
-      final stockScheme = ColorScheme.fromSeed(
-        seedColor: tokens.primary,
-        brightness: isDark ? Brightness.dark : Brightness.light,
-      );
-      return ThemeData(
-        useMaterial3: true,
-        colorScheme: stockScheme,
-        extensions: <ThemeExtension<dynamic>>[tokens],
-        textTheme: defaultFontTextTheme(
-          isDark ? ThemeData.dark().textTheme : ThemeData.light().textTheme,
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(tokens.smallRadius),
-            borderSide: BorderSide.none,
-          ),
-          filled: true,
-        ),
-      );
-    }
 
     final baseScheme = ColorScheme.fromSeed(
       seedColor: tokens.primary,
@@ -101,11 +78,9 @@ class AppTheme {
       primaryIconTheme: IconThemeData(color: tokens.primary, size: 20),
       chipTheme: ChipThemeData(
         backgroundColor: tokens.surfaceElevated,
-        selectedColor: tokens.primary.withValues(alpha: isDark ? 0.22 : 0.12),
+        selectedColor: tokens.surfaceActive,
         disabledColor: tokens.surfaceElevated.withValues(alpha: 0.45),
-        secondarySelectedColor: tokens.primary.withValues(
-          alpha: isDark ? 0.22 : 0.12,
-        ),
+        secondarySelectedColor: tokens.surfaceActive,
         checkmarkColor: tokens.primary,
         iconTheme: IconThemeData(color: tokens.primary, size: 16),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -115,8 +90,8 @@ class AppTheme {
         side: WidgetStateBorderSide.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
             return BorderSide(
-              color: tokens.primary.withValues(alpha: 0.65),
-              width: 1.2,
+              color: tokens.borderActive,
+              width: 1.4,
             );
           }
           return BorderSide(color: tokens.border, width: 1);
@@ -177,10 +152,15 @@ class AppTheme {
               borderRadius: BorderRadius.circular(tokens.smallRadius),
             ),
           ),
-          side: WidgetStatePropertyAll(BorderSide(color: tokens.border)),
+          side: WidgetStateBorderSide.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return BorderSide(color: tokens.borderActive, width: 1.4);
+            }
+            return BorderSide(color: tokens.border);
+          }),
           backgroundColor: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.selected)) {
-              return tokens.primary.withValues(alpha: isDark ? 0.22 : 0.12);
+              return tokens.surfaceActive;
             }
             return tokens.surfaceElevated;
           }),
@@ -209,10 +189,10 @@ class AppTheme {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
         side: BorderSide(color: tokens.textSecondary.withValues(alpha: 0.6), width: 1.5),
         fillColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return tokens.primary;
+          if (states.contains(WidgetState.selected)) return tokens.primarySolid;
           return Colors.transparent;
         }),
-        checkColor: WidgetStatePropertyAll(tokens.onPrimary),
+        checkColor: const WidgetStatePropertyAll(Colors.white),
       ),
       radioTheme: RadioThemeData(
         fillColor: WidgetStateProperty.resolveWith((states) {
@@ -232,8 +212,8 @@ class AppTheme {
         overlayColor: tokens.primary.withValues(alpha: 0.12),
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
-        backgroundColor: tokens.primary,
-        foregroundColor: tokens.onPrimary,
+        backgroundColor: tokens.primarySolid,
+        foregroundColor: Colors.white,
         elevation: 2,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(tokens.smallRadius + 4),
@@ -249,11 +229,11 @@ class AppTheme {
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return tokens.onPrimary;
+          if (states.contains(WidgetState.selected)) return Colors.white;
           return tokens.textSecondary;
         }),
         trackColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.selected)) return tokens.primary;
+          if (states.contains(WidgetState.selected)) return tokens.primarySolid;
           return tokens.surfaceElevated;
         }),
         trackOutlineColor: WidgetStateProperty.resolveWith((states) {
@@ -511,12 +491,8 @@ class AppTheme {
   static Color divider(BuildContext context) =>
       PilotThemeTokens.of(context).border;
 
-  static Color surfaceSubtle(BuildContext context) {
-    final t = PilotThemeTokens.of(context);
-    return t.isDark
-        ? Colors.white.withValues(alpha: 0.06)
-        : Colors.black.withValues(alpha: 0.04);
-  }
+  static Color surfaceSubtle(BuildContext context) =>
+      PilotThemeTokens.of(context).surfaceSubtle;
 
   static Color onSurfaceSubtle(BuildContext context) =>
       PilotThemeTokens.of(context).textSecondary;
@@ -524,36 +500,17 @@ class AppTheme {
   static Color onSurfaceVerySubtle(BuildContext context) =>
       PilotThemeTokens.of(context).textTertiary;
 
-  static Color surfaceVerySubtle(BuildContext context) {
-    final t = PilotThemeTokens.of(context);
-    return t.isDark
-        ? Colors.white.withValues(alpha: 0.03)
-        : Colors.black.withValues(alpha: 0.02);
-  }
+  static Color surfaceVerySubtle(BuildContext context) =>
+      PilotThemeTokens.of(context).surfaceSubtle;
 
-  static Color cardBackground(BuildContext context) {
-    final t = PilotThemeTokens.of(context);
-    if (AppSettings().themeType == AppThemeType.stock) {
-      return Theme.of(context).colorScheme.surfaceContainerLow;
-    }
-    return t.surface;
-  }
+  static Color cardBackground(BuildContext context) =>
+      PilotThemeTokens.of(context).surface;
 
   static BoxDecoration highlightedCardDecoration(
     BuildContext context, {
     bool enabled = false,
   }) {
-    final theme = Theme.of(context);
     final t = PilotThemeTokens.of(context);
-
-    if (AppSettings().themeType == AppThemeType.stock) {
-      return BoxDecoration(
-        color: enabled
-            ? theme.colorScheme.secondaryContainer
-            : theme.colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(12),
-      );
-    }
 
     return BoxDecoration(
       color: enabled ? t.surfaceActive : t.surface,
@@ -584,12 +541,6 @@ class AppTheme {
 
   static BoxDecoration badgeDecoration(BuildContext context, Color baseColor) {
     final t = PilotThemeTokens.of(context);
-    if (AppSettings().themeType == AppThemeType.stock) {
-      return BoxDecoration(
-        color: baseColor.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(8),
-      );
-    }
     return BoxDecoration(
       color: baseColor.withValues(alpha: t.isDark ? 0.15 : 0.10),
       borderRadius: BorderRadius.circular(8),
@@ -598,56 +549,31 @@ class AppTheme {
   }
 
   static TextStyle badgeTextStyle(BuildContext context, Color baseColor) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return TextStyle(
+    final t = PilotThemeTokens.of(context);
+    return t.tabularStyle(
       fontSize: 12,
       fontWeight: FontWeight.w700,
-      fontFeatures: const [FontFeature.tabularFigures()],
-      color: isDark ? baseColor : Color.lerp(baseColor, Colors.black, 0.38),
+      color: t.clampReadableAccent(baseColor),
     );
   }
 
   static Color bluetoothIconColor(BuildContext context) =>
-      PilotThemeTokens.of(context).primary;
+      PilotThemeTokens.of(context).cyan;
 
   static Color simCardIconColor(BuildContext context) =>
       PilotThemeTokens.of(context).secondary;
 
-  static Color smdpAddress(BuildContext context) {
-    if (AppSettings().themeType == AppThemeType.stock) {
-      return Theme.of(context).colorScheme.onSurface;
-    }
-    return Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xFF60A5FA)
-        : const Color(0xFF2563EB);
-  }
+  static Color smdpAddress(BuildContext context) =>
+      PilotThemeTokens.of(context).cyan;
 
-  static Color matchingId(BuildContext context) {
-    if (AppSettings().themeType == AppThemeType.stock) {
-      return Theme.of(context).colorScheme.onSurface;
-    }
-    return Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xFF4ADE80)
-        : const Color(0xFF15803D);
-  }
+  static Color matchingId(BuildContext context) =>
+      PilotThemeTokens.of(context).success;
 
-  static Color smdpOid(BuildContext context) {
-    if (AppSettings().themeType == AppThemeType.stock) {
-      return Theme.of(context).colorScheme.onSurface;
-    }
-    return Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xFF2DD4BF)
-        : const Color(0xFF0D9488);
-  }
+  static Color smdpOid(BuildContext context) =>
+      PilotThemeTokens.of(context).secondary;
 
-  static Color confirmationCode(BuildContext context) {
-    if (AppSettings().themeType == AppThemeType.stock) {
-      return Theme.of(context).colorScheme.onSurface;
-    }
-    return Theme.of(context).brightness == Brightness.dark
-        ? const Color(0xFFFB923C)
-        : const Color(0xFFC2410C);
-  }
+  static Color confirmationCode(BuildContext context) =>
+      PilotThemeTokens.of(context).gold;
 
   static const String _defaultFontFamily = 'GoogleSans';
   static const String _monoFontFamily = 'IBMPlexMono';

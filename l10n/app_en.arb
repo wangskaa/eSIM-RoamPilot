@@ -1298,5 +1298,21 @@
   "deleteNotificationHistoryEntry": "Delete local history entry",
   "@deleteNotificationHistoryEntry": {
     "description": "Deletes the local notification history payload, without removing the notification from the eUICC or sending it again."
+  },
+  "strictSmdpTlsTitle": "Strict SM-DP+ TLS verification",
+  "strictSmdpTlsSubtitle": "Trust system CAs and built-in GSMA live Root CIs to prevent activation code sniffing; turn off for non-standard carrier certificates",
+  "strictSmdpTlsBadge": "STRICT TLS",
+  "strictSmdpTlsHandshakeHint": "Strict SM-DP+ TLS verification rejected this server's certificate chain. If you trust this carrier and your network environment, turn off strict verification and try again.",
+  "strictSmdpTlsDisableAndRetry": "Turn off strict TLS & return",
+  "gatewayAllowLanHttpTitle": "Allow plaintext LAN access (LAN HTTP)",
+  "gatewayAllowLanHttpOnSubtitle": "Listening on private LAN IP; turn off when leaving trusted home Wi-Fi",
+  "gatewayAllowLanHttpOffSubtitle": "Listening on loopback & encrypted Tailscale only to prevent public Wi-Fi sniffing",
+  "gatewayLanBindUpdatedToast": "Gateway listening scope updated: {address}",
+  "@gatewayLanBindUpdatedToast": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
   }
 }

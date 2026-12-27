@@ -118,7 +118,7 @@ class EidContainer extends StatelessWidget {
                             child: Icon(
                               Icons.memory_rounded,
                               size: 15,
-                              color: tokens.textTertiary,
+                              color: tokens.gold,
                             ),
                           )
                         else

@@ -742,7 +742,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
         break;
       }
     }
-    SimPinDialog.show(
+    await SimPinDialog.show(
       context,
       adapter: _adapter,
       reader: reader,
@@ -761,7 +761,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     final canVoWifi =
         (PlatformX.isIOS || PlatformX.isAndroid) &&
         (_voWifiOwnsReader || VoWifiService.supports(reader));
-    Navigator.of(context).push(
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => PlainSimInspectorPage(
           adapter: _adapter,
@@ -849,9 +849,9 @@ class _ProfilesScreenState extends State<ProfilesScreen>
         // actually opens MainActivity (`AppLifecycleState.resumed`).
         if (_isAppInForeground) {
           _initialForegroundBootDone = true;
-          _loadReaders();
-          _checkForUpdates();
-          LocalNotificationService().checkPermission();
+          unawaited(_loadReaders());
+          unawaited(_checkForUpdates());
+          unawaited(LocalNotificationService().checkPermission());
           unawaited(LocalNotificationService().notifyDueKeepAlivesIfNeeded());
         } else {
           _pendingSimForceReloadOnResume = true;
@@ -972,7 +972,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
               _readerStates.clear();
             }
           });
-          _loadReaders(skipLoading: true, force: true);
+          unawaited(_loadReaders(skipLoading: true, force: true));
         });
       }
     });
@@ -1175,7 +1175,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     // Start background fetching EIDs
     for (var r in _readers) {
       if (!_readerEids.value.containsKey(r.id)) {
-        _fetchEidForReaderSilently(r);
+        unawaited(_fetchEidForReaderSilently(r));
       }
     }
 
@@ -1209,13 +1209,21 @@ class _ProfilesScreenState extends State<ProfilesScreen>
                           builder: (context) {
                             final reader = _readers[index];
                             final eid = eids[reader.id];
+                            final isCurrent = reader.id == _selectedReader?.id;
                             return Material(
-                              color: tokens.cockpitSurface,
+                              color: isCurrent
+                                  ? tokens.surfaceActive
+                                  : tokens.cockpitSurface,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(
                                   tokens.mediumRadius,
                                 ),
-                                side: BorderSide(color: tokens.borderSubtle),
+                                side: BorderSide(
+                                  color: isCurrent
+                                      ? tokens.borderActive
+                                      : tokens.borderSubtle,
+                                  width: isCurrent ? 1.4 : 1.0,
+                                ),
                               ),
                               child: InkWell(
                                 borderRadius: BorderRadius.circular(
@@ -1233,11 +1241,12 @@ class _ProfilesScreenState extends State<ProfilesScreen>
                                         icon: ReaderHelper.getIconData(
                                           reader.id,
                                         ),
-                                        tone: ReaderHelper.getIconColor(
-                                          reader.id,
-                                          context,
-                                          overrideColor: tokens.primary,
-                                        ),
+                                        tone:
+                                            ReaderHelper.getIconColor(
+                                              reader.id,
+                                              context,
+                                            ) ??
+                                            tokens.primary,
                                         size: 36,
                                         iconSize: 18,
                                       ),
@@ -1247,15 +1256,49 @@ class _ProfilesScreenState extends State<ProfilesScreen>
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
-                                            Text(
-                                              reader.name,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 14,
-                                                fontWeight: FontWeight.w700,
-                                                color: tokens.textPrimary,
-                                              ),
+                                            Row(
+                                              children: [
+                                                Flexible(
+                                                  child: Text(
+                                                    reader.name,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize: 14,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: isCurrent
+                                                          ? tokens.primary
+                                                          : tokens.textPrimary,
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (isCurrent) ...[
+                                                  const SizedBox(width: 6),
+                                                  Container(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 6,
+                                                          vertical: 1.5,
+                                                        ),
+                                                    decoration: tokens
+                                                        .semanticPillDecoration(
+                                                          tokens.primary,
+                                                          radius: 5,
+                                                        ),
+                                                    child: Text(
+                                                      isZh ? '当前' : 'ACTIVE',
+                                                      style: tokens.tabularStyle(
+                                                        fontSize: 11,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: tokens.primary,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ],
                                             ),
                                             const SizedBox(height: 2),
                                             Text(
@@ -1277,7 +1320,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: tokens.monoStyle(
-                                                fontSize: 10.5,
+                                                fontSize: 11,
                                                 weight: eid != null
                                                     ? FontWeight.w700
                                                     : FontWeight.w500,
@@ -1290,9 +1333,13 @@ class _ProfilesScreenState extends State<ProfilesScreen>
                                         ),
                                       ),
                                       Icon(
-                                        Icons.chevron_right_rounded,
+                                        isCurrent
+                                            ? Icons.check_circle_rounded
+                                            : Icons.chevron_right_rounded,
                                         size: 18,
-                                        color: tokens.textTertiary,
+                                        color: isCurrent
+                                            ? tokens.primary
+                                            : tokens.textTertiary,
                                       ),
                                     ],
                                   ),
@@ -1317,7 +1364,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     final update = await UpdateNotifier.check();
     if (update == null || !mounted) return;
     if (!UpdateNotifier.shouldPrompt(update)) return;
-    showUpdateDialog(context, update);
+    await showUpdateDialog(context, update);
   }
 
   /// Refreshes the badge from the database alone, without touching the card.
@@ -1345,26 +1392,28 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     // Trigger background sync if card available
     if (_selectedReader != null) {
       if (mounted) {
-        NotificationService()
-            .processPendingNotifications(
-              _manager,
-              null, // No channel
-              readerName: _selectedReader!.id,
-              eid: eid,
-              autoSendInstall: false,
-              autoRemoveInstall: false,
-              autoSendEnable: false,
-              autoRemoveEnable: false,
-              deleteWithoutSendingEnable: false,
-              autoSendDisable: false,
-              autoRemoveDisable: false,
-              deleteWithoutSendingDisable: false,
-              autoSendDelete: false,
-              autoRemoveDelete: false,
-            )
-            .catchError((e) {
-              _log.warning("Background notification check failed: $e");
-            });
+        unawaited(
+          NotificationService()
+              .processPendingNotifications(
+                _manager,
+                null, // No channel
+                readerName: _selectedReader!.id,
+                eid: eid,
+                autoSendInstall: false,
+                autoRemoveInstall: false,
+                autoSendEnable: false,
+                autoRemoveEnable: false,
+                deleteWithoutSendingEnable: false,
+                autoSendDisable: false,
+                autoRemoveDisable: false,
+                deleteWithoutSendingDisable: false,
+                autoSendDelete: false,
+                autoRemoveDelete: false,
+              )
+              .catchError((e) {
+                _log.warning("Background notification check failed: $e");
+              }),
+        );
       }
     }
   }
@@ -2100,7 +2149,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     });
     _syncLiveCardToolsContext();
 
-    AppSettings().setLastSelectedReader(reader.id);
+    unawaited(AppSettings().setLastSelectedReader(reader.id));
 
     if (_tabController != null) {
       final idx = _readers.indexOf(reader);
@@ -2124,29 +2173,31 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       // left a deliberately chosen card sitting at "Bluetooth Not Connected"
       // until something else happened to connect it.
       {
-        _adapter.connect(reader).catchError((e) {
-          _log.warning("Silent connect failed: $e");
+        unawaited(
+          _adapter.connect(reader).catchError((e) {
+            _log.warning("Silent connect failed: $e");
 
-          // Handle NO_CARD error specifically
-          if (e is AppException &&
-              e.code == AppErrorCode.ERROR_CARD_NOT_PRESENT) {
-            if (mounted) {
-              setState(() {
-                final state = _readerStates[reader.id];
-                if (state != null) {
-                  state.isNoCard = true;
-                  state.error = null;
-                }
-                if (_selectedReader?.id == reader.id) {
-                  _isNoCard = true;
-                }
-              });
+            // Handle NO_CARD error specifically
+            if (e is AppException &&
+                e.code == AppErrorCode.ERROR_CARD_NOT_PRESENT) {
+              if (mounted) {
+                setState(() {
+                  final state = _readerStates[reader.id];
+                  if (state != null) {
+                    state.isNoCard = true;
+                    state.error = null;
+                  }
+                  if (_selectedReader?.id == reader.id) {
+                    _isNoCard = true;
+                  }
+                });
+              }
             }
-          }
-        });
+          }),
+        );
       }
       if (_eid != null) {
-        _loadPendingNotificationCount();
+        unawaited(_loadPendingNotificationCount());
       }
     }
   }
@@ -2464,7 +2515,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
 
           // Notify plugins
           if (eid != null) {
-            PluginManager().notifyProfilesLoaded(eid!, profiles);
+            unawaited(PluginManager().notifyProfilesLoaded(eid!, profiles));
           }
         } finally {
           await channel.close();
@@ -2658,7 +2709,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
               }
             }
 
-            _selectReader(nextReader);
+            unawaited(_selectReader(nextReader));
             return;
           } else {
             _autoDiscoveryFinished = true;
@@ -2762,11 +2813,11 @@ class _ProfilesScreenState extends State<ProfilesScreen>
 
       final isEstkMax = pluginDetection || (reader.isEstkMax == true);
       if (isEstkMax) {
-        AppSettings().markAsEstkMax(eid);
+        unawaited(AppSettings().markAsEstkMax(eid));
       }
 
       _updateReaderState(reader, eid: eid, aid: aid, isEstkMax: isEstkMax);
-      AppSettings().savePersistedEid(reader.id, eid);
+      unawaited(AppSettings().savePersistedEid(reader.id, eid));
     } catch (e) {
       _log.warning("Failed to get EID/Info2: $e");
       if (e is ConditionOfUseNotSatisfiedException) {
@@ -2848,12 +2899,12 @@ class _ProfilesScreenState extends State<ProfilesScreen>
                 ),
               if (canRemote)
                 (
-                  icon: Icons.cloud_outlined,
+                  icon: Icons.cloud_rounded,
                   title: '远程云读卡器',
                   subtitle: settings.remoCardUrls.isEmpty
                       ? '配置云端通道'
                       : '已配 ${settings.remoCardUrls.length} 个端点',
-                  accent: tokens.info,
+                  accent: tokens.cyan,
                   onTap: () {
                     Navigator.pop(sheetCtx);
                     if (settings.remoCardUrls.isNotEmpty) {
@@ -2869,10 +2920,10 @@ class _ProfilesScreenState extends State<ProfilesScreen>
                   },
                 ),
               (
-                icon: Icons.pin_outlined,
+                icon: Icons.pin_rounded,
                 title: 'SIM PIN / PUK',
                 subtitle: canPin ? '管理卡片 PIN' : '需实体读卡器',
-                accent: canPin ? tokens.warning : tokens.textDisabled,
+                accent: canPin ? tokens.gold : tokens.textDisabled,
                 onTap: canPin
                     ? () {
                         Navigator.pop(sheetCtx);
@@ -2881,7 +2932,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
                     : null,
               ),
               (
-                icon: Icons.sim_card_outlined,
+                icon: Icons.sim_card_rounded,
                 title: '实体卡探测',
                 subtitle: canPin ? 'EF 与芯片短信' : '需实体读卡器',
                 accent: canPin ? tokens.secondary : tokens.textDisabled,
@@ -2896,7 +2947,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
                 icon: modeIcon,
                 title: '明暗外观',
                 subtitle: '$modeLabel · 切换',
-                accent: tokens.primary,
+                accent: tokens.violet,
                 onTap: () {
                   final next = switch (settings.themeMode) {
                     ThemeMode.system => ThemeMode.dark,
@@ -2907,10 +2958,10 @@ class _ProfilesScreenState extends State<ProfilesScreen>
                 },
               ),
               (
-                icon: Icons.settings_outlined,
+                icon: Icons.settings_rounded,
                 title: '系统设置',
                 subtitle: '通道与高级设置',
-                accent: tokens.textSecondary,
+                accent: tokens.success,
                 onTap: () {
                   Navigator.pop(sheetCtx);
                   Navigator.push(
@@ -3033,22 +3084,11 @@ class _ProfilesScreenState extends State<ProfilesScreen>
                               ),
                               child: Row(
                                 children: [
-                                  Container(
-                                    width: 36,
-                                    height: 36,
-                                    decoration: BoxDecoration(
-                                      color: item.accent.withValues(
-                                        alpha: enabled
-                                            ? (tokens.isDark ? 0.16 : 0.10)
-                                            : 0.06,
-                                      ),
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Icon(
-                                      item.icon,
-                                      size: 18,
-                                      color: item.accent,
-                                    ),
+                                  PilotIconBox(
+                                    icon: item.icon,
+                                    tone: item.accent,
+                                    size: 36,
+                                    iconSize: 18,
                                   ),
                                   const SizedBox(width: 9),
                                   Expanded(
@@ -3127,6 +3167,18 @@ class _ProfilesScreenState extends State<ProfilesScreen>
         visualDensity: isExtremelySmall
             ? VisualDensity.compact
             : VisualDensity.standard,
+        style: highlighted
+            ? IconButton.styleFrom(
+                backgroundColor: tokens.surfaceActive,
+                side: BorderSide(
+                  color: tokens.borderActive.withValues(alpha: 0.65),
+                  width: 1.2,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              )
+            : null,
         icon: Icon(
           icon,
           size: 20,
@@ -3145,7 +3197,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       if (!isExtremelySmall)
         actionIcon(
           icon: settings.compactProfileCards
-              ? Icons.view_agenda_outlined
+              ? Icons.view_agenda_rounded
               : Icons.view_stream_outlined,
           tooltip: settings.compactProfileCards ? '切换为标准座舱视图' : '切换为高密度单行视图',
           highlighted: settings.compactProfileCards,
@@ -3156,9 +3208,10 @@ class _ProfilesScreenState extends State<ProfilesScreen>
           (_eid != null || _isUnsupported || _isAraMFailed))
         actionIcon(
           icon: revealIdentifiers
-              ? Icons.visibility_outlined
+              ? Icons.visibility_rounded
               : Icons.visibility_off_outlined,
           tooltip: revealIdentifiers ? '隐藏敏感标识' : '显示完整标识',
+          highlighted: revealIdentifiers,
           onPressed: _handleIdentifierVisibilityToggle,
         ),
       if (isWideWorkbench &&
@@ -3277,18 +3330,22 @@ class _ProfilesScreenState extends State<ProfilesScreen>
 
     // Fire and forget enhancement
     for (final p in profiles) {
-      ProfileEnhancerService().enhanceProfile(p.iccid).catchError((e) {
-        _log.warning("Enhancer failed for ${p.iccid}: $e");
-        return null;
-      });
+      unawaited(
+        ProfileEnhancerService().enhanceProfile(p.iccid).catchError((e) {
+          _log.warning("Enhancer failed for ${p.iccid}: $e");
+          return null;
+        }),
+      );
     }
 
     // Preload card status cache to avoid UI freezing
     final iccids = profiles.map((p) => p.iccid).toList();
-    CardStatusCache().preloadCardStatuses(iccids).catchError((e) {
-      _log.warning("Failed to preload card statuses: $e");
-      return null;
-    });
+    unawaited(
+      CardStatusCache().preloadCardStatuses(iccids).catchError((e) {
+        _log.warning("Failed to preload card statuses: $e");
+        return null;
+      }),
+    );
 
     _updateReaderState(
       reader,
@@ -3383,7 +3440,9 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     }
 
     if (operatorsMap.isNotEmpty) {
-      OperatorIconService().fetchMissingIcons(operatorsMap.values.toList());
+      unawaited(
+        OperatorIconService().fetchMissingIcons(operatorsMap.values.toList()),
+      );
     }
 
     // Update notification count now that we have _eid, but only if still current
@@ -3826,7 +3885,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       final verifiedEid = _eid;
       final verifiedInfo2 = _info2;
       if (verifiedEid != null) {
-        PluginManager().notifyProfilesLoaded(verifiedEid, profiles);
+        unawaited(PluginManager().notifyProfilesLoaded(verifiedEid, profiles));
       }
       _queueVerifiedProfilePersistence(
         profiles,
@@ -4449,59 +4508,70 @@ class _ProfilesScreenState extends State<ProfilesScreen>
             label: AppLocalizations.of(context)!.dataUsage,
             icon: Icons.data_usage_rounded,
             value: 'usage',
+            color: PilotThemeTokens.of(context).cyan,
           ),
         ...pluginActions.asMap().entries.map(
           (e) => AdaptiveContextMenuItem(
             label: e.value.label,
             icon: e.value.icon,
             value: 'plugin_${e.key}',
+            color: PilotThemeTokens.of(context).secondary,
           ),
         ),
         AdaptiveContextMenuItem(
           label: AppLocalizations.of(context)!.details,
           icon: Icons.info_outline_rounded,
           value: 'details',
+          color: PilotThemeTokens.of(context).info,
         ),
         AdaptiveContextMenuItem(
           label: AppLocalizations.of(context)!.rename,
-          icon: Icons.edit_outlined,
+          icon: Icons.edit_rounded,
           value: 'rename',
+          color: PilotThemeTokens.of(context).primary,
         ),
         AdaptiveContextMenuItem(
           label: AppLocalizations.of(context)!.changeIcon,
-          icon: Icons.image_outlined,
+          icon: Icons.palette_outlined,
           value: 'change_icon',
+          color: PilotThemeTokens.of(context).violet,
         ),
         AdaptiveContextMenuItem(
           label: AppLocalizations.of(context)!.manageTags,
           icon: Icons.label_outline_rounded,
           value: 'tags',
+          color: PilotThemeTokens.of(context).rose,
         ),
         AdaptiveContextMenuItem(
           label: _proxyBindingMenuLabel(profile),
-          icon: Icons.wifi_tethering_outlined,
+          icon: Icons.router_rounded,
           value: 'proxy_node',
+          color: PilotThemeTokens.of(context).cyan,
         ),
         AdaptiveContextMenuItem(
           label: _locationBindingMenuLabel(profile),
-          icon: Icons.edit_location_alt_outlined,
+          icon: Icons.edit_location_alt_rounded,
           value: 'mock_location',
+          color: PilotThemeTokens.of(context).secondary,
         ),
         AdaptiveContextMenuItem(
           label: _ledgerMenuLabel(profile),
-          icon: Icons.account_balance_wallet_outlined,
+          icon: Icons.account_balance_wallet_rounded,
           value: 'card_ledger',
+          color: PilotThemeTokens.of(context).gold,
         ),
         AdaptiveContextMenuItem(
           label: AppLocalizations.of(context)!.copyIccid,
-          icon: Icons.copy_outlined,
+          icon: Icons.copy_rounded,
           value: 'copy_iccid',
+          color: PilotThemeTokens.of(context).slate,
         ),
         if (profile.profileClass == 2)
           AdaptiveContextMenuItem(
             label: AppLocalizations.of(context)!.transferTitle,
             icon: Icons.swap_horiz_rounded,
             value: 'transfer',
+            color: PilotThemeTokens.of(context).success,
           ),
         AdaptiveContextMenuItem(
           label: AppLocalizations.of(context)!.delete,
@@ -4513,23 +4583,24 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       ],
     );
 
-    if (result == 'usage') _showDataUsageDialog(profile);
-    if (result?.startsWith('plugin_') ?? false) {
-      final index = int.tryParse(result!.substring(7));
+    if (!mounted || result == null) return;
+    if (result == 'usage') unawaited(_showDataUsageDialog(profile));
+    if (result.startsWith('plugin_')) {
+      final index = int.tryParse(result.substring(7));
       if (index != null && index < pluginActions.length) {
         pluginActions[index].onTap();
       }
     }
     if (result == 'details') _showProfileDetails(profile);
-    if (result == 'rename') _renameProfile(profile);
-    if (result == 'change_icon') _changeProfileIcon(profile);
+    if (result == 'rename') await _renameProfile(profile);
+    if (result == 'change_icon') await _changeProfileIcon(profile);
     if (result == 'tags') _openTagManager(profile);
     if (result == 'proxy_node') await _showProxyNodeBindingDialog(profile);
     if (result == 'mock_location') await _showLocationBindingDialog(profile);
     if (result == 'card_ledger') await _openCardLedgerForProfile(profile);
     if (result == 'copy_iccid') _copyIccid(profile);
     if (result == 'transfer') await _handleTransfer(profile);
-    if (result == 'delete') _deleteProfile(profile);
+    if (result == 'delete') await _deleteProfile(profile);
   }
 
   String _proxyBindingMenuLabel(EuiccProfile profile) {
@@ -6400,7 +6471,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     if (result == 'info') _showEuiccInfoDialog();
     if (result == 'nxp_info') _showNxpInfoDialog();
     if (result == 'copy' && _eid != null) {
-      Clipboard.setData(ClipboardData(text: _eid!));
+      await Clipboard.setData(ClipboardData(text: _eid!));
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -6409,6 +6480,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
           ),
         );
       }
+      return;
     }
 
     // Exclusive with the plugin/extra dispatch below, and returning here keeps
@@ -6500,15 +6572,14 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       ],
     );
 
+    if (!mounted || result == null) return;
     if (result == 'connect') {
       await _connectRemoteReaders();
     } else if (result == 'manage') {
-      if (mounted) {
-        Navigator.push(
-          context,
-          MaterialPageRoute(builder: (context) => const RemoteSettingsPage()),
-        );
-      }
+      await Navigator.push(
+        context,
+        MaterialPageRoute(builder: (context) => const RemoteSettingsPage()),
+      );
     }
   }
 
@@ -6574,7 +6645,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     } catch (e) {
       if (await _handleInvalidPassword(e)) {
         await Future.delayed(const Duration(milliseconds: 300));
-        if (mounted) _connectRemoteReaders(silent: silent);
+        if (mounted) await _connectRemoteReaders(silent: silent);
         return;
       }
       if (!silent && mounted) {
@@ -7366,7 +7437,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
                                   ),
                                 ),
                               );
-                              _loadPendingNotificationCount();
+                              await _loadPendingNotificationCount();
                             }
                           }
                         : null,
@@ -7793,9 +7864,16 @@ class ProfileSearchSortRow extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: tokens.surface,
+                        color: currentSort != ProfileSortType.none
+                            ? tokens.surfaceActive
+                            : tokens.surface,
                         borderRadius: BorderRadius.circular(barRadius),
-                        border: Border.all(color: tokens.border),
+                        border: Border.all(
+                          color: currentSort != ProfileSortType.none
+                              ? tokens.borderActive
+                              : tokens.border,
+                          width: currentSort != ProfileSortType.none ? 1.3 : 1.0,
+                        ),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -7810,8 +7888,12 @@ class ProfileSearchSortRow extends StatelessWidget {
                             sortLabel,
                             style: AppTheme.defaultFont(
                               fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: tokens.textPrimary,
+                              fontWeight: currentSort != ProfileSortType.none
+                                  ? FontWeight.w700
+                                  : FontWeight.w600,
+                              color: currentSort != ProfileSortType.none
+                                  ? tokens.primary
+                                  : tokens.textPrimary,
                             ),
                           ),
                         ],

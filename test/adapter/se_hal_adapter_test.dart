@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
@@ -49,14 +48,16 @@ void main() {
             'halOpenOwned',
             'halCloseOwned',
             'halUseBorrowed',
-          ].contains(call.method))
+          ].contains(call.method)) {
             return null;
+          }
           if (call.method == 'halDownload') {
             final data = (call.arguments as Map)['data'] as Uint8List;
-            if (data[1] == 0x2E)
+            if (data[1] == 0x2E) {
               return HexUtils.hexToBytes(
                 'BF2E128010000000000000000000000000000000009000',
               );
+            }
             return HexUtils.hexToBytes('9000');
           }
           if (call.method == 'halSwitchProfile') {
@@ -218,8 +219,9 @@ void main() {
                 ) async {
                   calls.add(call.method);
                   requests.add(call);
-                  if (!restored && call.method == failAt)
+                  if (!restored && call.method == failAt) {
                     throw PlatformException(code: 'NO_PERMISSION');
+                  }
                   if (call.method == 'halEndDownload') {
                     nativeDownload = false;
                     return null;
@@ -230,15 +232,17 @@ void main() {
                     return null;
                   }
                   if (call.method == 'halInvalidateSessions') {
-                    if (invalidationFails)
+                    if (invalidationFails) {
                       throw PlatformException(code: 'NO_PERMISSION');
+                    }
                     expect((call.arguments as Map)['slot'], 1);
                     nativeRegistered = false;
                     nativeDownload = false;
                     return null;
                   }
-                  if (call.method == 'halAtr')
+                  if (call.method == 'halAtr') {
                     return HexUtils.hexToBytes('3B00');
+                  }
                   if (call.method == 'halOpenOwned' ||
                       call.method == 'halUseBorrowed') {
                     expect(nativeRegistered, false);
@@ -265,10 +269,11 @@ void main() {
             calls.clear();
             // The actual bridge calls used by SeHalAdapter.connect.
             await SeHalHost.halAtr(nextSlot);
-            if (owned)
+            if (owned) {
               await SeHalHost.halOpenOwned(nextSlot);
-            else
+            } else {
               await SeHalHost.halUseBorrowed(nextSlot);
+            }
             expect(calls, [
               'halInvalidateSessions',
               'halAtr',
@@ -546,11 +551,12 @@ void main() {
               return null;
             }
             if (call.method == 'halRead') {
-              if (!registered)
+              if (!registered) {
                 throw PlatformException(
                   code: 'SERVICE_ERROR',
                   message: 'channel session lost',
                 );
+              }
               final data = (call.arguments as Map)['data'] as Uint8List;
               return HexUtils.hexToBytes(
                 data[6] == 0x3E
@@ -599,11 +605,12 @@ void main() {
               return null;
             }
             if (call.method == 'halRead') {
-              if (!registered)
+              if (!registered) {
                 throw PlatformException(
                   code: 'SERVICE_ERROR',
                   message: 'SE HAL channel session lost',
                 );
+              }
               final data = (call.arguments as Map)['data'] as Uint8List;
               return HexUtils.hexToBytes(
                 data[6] == 0x3E
@@ -822,12 +829,14 @@ void main() {
         ) async {
           calls.add(call.method);
           requests.add(call);
-          if (call.method == 'halRead')
+          if (call.method == 'halRead') {
             return HexUtils.hexToBytes(
               'BF3E125A10890490320000000000000000000000009000',
             );
-          if (call.method == 'halDeleteProfile')
+          }
+          if (call.method == 'halDeleteProfile') {
             return HexUtils.hexToBytes('BF33038001009000');
+          }
           throw StateError('Unexpected call');
         });
     await ProfileManager(
@@ -853,14 +862,16 @@ void main() {
           ) async {
             calls.add(call.method);
             requests.add(call);
-            if (call.method == 'halRenameProfile')
+            if (call.method == 'halRenameProfile') {
               return HexUtils.hexToBytes('BF29038001009000');
+            }
             if (call.method == 'halRead') {
               final a = (call.arguments as Map)['data'] as Uint8List;
-              if (a[6] == 0x3E)
+              if (a[6] == 0x3E) {
                 return HexUtils.hexToBytes(
                   'BF3E125A10890490320000000000000000000000009000',
                 );
+              }
               return HexUtils.hexToBytes(
                 'BF2D1CA01AE3185A0A980000000000000000F09F7001009006E697A5E69CAC9000',
               );
@@ -888,14 +899,16 @@ void main() {
           call,
         ) async {
           calls.add(call.method);
-          if (call.method == 'halRenameProfile')
+          if (call.method == 'halRenameProfile') {
             return HexUtils.hexToBytes('BF29038001009000');
+          }
           if (call.method == 'halRead') {
             final data = (call.arguments as Map)['data'] as Uint8List;
-            if (data[6] == 0x3E)
+            if (data[6] == 0x3E) {
               return HexUtils.hexToBytes(
                 'BF3E125A10890490320000000000000000000000009000',
               );
+            }
             return Uint8List.fromList([
               ...ProfileInfoListResponse(
                 profileInfoListOk: [
@@ -949,10 +962,11 @@ void main() {
           call,
         ) async {
           calls.add(call.method);
-          if (call.method == 'halRead')
+          if (call.method == 'halRead') {
             return HexUtils.hexToBytes(
               'BF3E125A10890490320000000000000000000000009000',
             );
+          }
           throw PlatformException(code: 'DEAD_OBJECT');
         });
     await expectLater(
@@ -984,7 +998,7 @@ void main() {
             .setMockMethodCallHandler(const MethodChannel('nlpa2/qrtr'), (
               call,
             ) async {
-              if (call.method == 'halRead')
+              if (call.method == 'halRead') {
                 return Uint8List.fromList([
                   ...ProfileInfoListResponse(
                     profileInfoListOk: [ProfileInfo(iccid: bytes)],
@@ -992,6 +1006,7 @@ void main() {
                   0x90,
                   0,
                 ]);
+              }
               throw StateError('Unexpected call');
             });
         final installed = await ProfileManager(
@@ -1329,12 +1344,14 @@ void main() {
               call,
             ) async {
               calls.add(call.method);
-              if (call.method == 'halSwitchProfile')
+              if (call.method == 'halSwitchProfile') {
                 return HexUtils.hexToBytes('BF3103800100$status');
-              if (call.method == 'halRead')
+              }
+              if (call.method == 'halRead') {
                 return HexUtils.hexToBytes(
                   'BF3E125A10890490320000000000000000000000009000',
                 );
+              }
               return null;
             });
         final adapter = _OwnedReconnectAdapter();
@@ -1372,8 +1389,9 @@ void main() {
               );
             }
             if (call.method == 'halRead') {
-              if (switched && failure == 'read failure')
+              if (switched && failure == 'read failure') {
                 throw PlatformException(code: 'NO_SERVICE');
+              }
               return HexUtils.hexToBytes(
                 switched && failure == 'card changed'
                     ? 'BF3E125A10890490320000000000000000000000019000'
@@ -1430,10 +1448,11 @@ void main() {
                 message: 'SE HAL rejected channel open',
               );
             }
-            if (call.method == 'halRead')
+            if (call.method == 'halRead') {
               return HexUtils.hexToBytes(
                 'BF3E125A10890490320000000000000000000000009000',
               );
+            }
             return null;
           });
       final adapter = _OwnedReconnectAdapter();
@@ -1472,12 +1491,15 @@ void main() {
           ) async {
             calls.add(call.method);
             if (call.method == 'halSwitchProfile') {
-              if (failure == 'card rejection')
+              if (failure == 'card rejection') {
                 return HexUtils.hexToBytes('BF31038001029000');
-              if (failure == 'catBusy rejection')
+              }
+              if (failure == 'catBusy rejection') {
                 return HexUtils.hexToBytes('BF31038001059000');
-              if (failure == 'malformed reply')
+              }
+              if (failure == 'malformed reply') {
                 return HexUtils.hexToBytes('BF3104800200009000');
+              }
               throw PlatformException(
                 code: failure == 'permission'
                     ? 'NO_PERMISSION'
@@ -1485,10 +1507,11 @@ void main() {
                 message: 'Access unavailable',
               );
             }
-            if (call.method == 'halRead')
+            if (call.method == 'halRead') {
               return HexUtils.hexToBytes(
                 'BF3E125A10890490320000000000000000000000009000',
               );
+            }
             return null;
           });
       final adapter = _OwnedReconnectAdapter();
@@ -1525,10 +1548,11 @@ void main() {
             call,
           ) async {
             calls.add(call.method);
-            if (call.method == 'halRead')
+            if (call.method == 'halRead') {
               return HexUtils.hexToBytes(
                 'BF3E125A10890490320000000000000000000000009000',
               );
+            }
             throw PlatformException(
               code: 'CHANNEL_LOST',
               message: 'Unknown switch result',
@@ -1559,12 +1583,14 @@ void main() {
           call,
         ) async {
           calls.add(call.method);
-          if (call.method == 'halRead')
+          if (call.method == 'halRead') {
             return HexUtils.hexToBytes(
               'BF3E125A10890490320000000000000000000000009000',
             );
-          if (call.method == 'halSwitchProfile')
+          }
+          if (call.method == 'halSwitchProfile') {
             return HexUtils.hexToBytes('BF31038001009100');
+          }
           throw StateError('Unexpected call');
         });
     calls.clear();

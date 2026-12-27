@@ -32,9 +32,9 @@ class ReaderTabs extends StatelessWidget implements PreferredSizeWidget {
         return Container(
           padding: const EdgeInsets.all(3),
           decoration: BoxDecoration(
-            color: tokens.background,
+            color: tokens.cockpitSurface,
             borderRadius: BorderRadius.circular(outerRadius),
-            border: Border.all(color: tokens.borderSubtle),
+            border: Border.all(color: tokens.border),
           ),
           child: TabBar(
             controller: tabController,
@@ -44,23 +44,24 @@ class ReaderTabs extends StatelessWidget implements PreferredSizeWidget {
             splashFactory: NoSplash.splashFactory,
             indicator: BoxDecoration(
               borderRadius: BorderRadius.circular(innerRadius),
-              color: tokens.surface,
+              color: tokens.surfaceActive,
               border: Border.all(
-                color: tokens.primary.withValues(
-                  alpha: tokens.isDark ? 0.42 : 0.28,
+                color: tokens.borderActive.withValues(
+                  alpha: tokens.isDark ? 0.80 : 0.62,
                 ),
+                width: 1.4,
               ),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(
-                    alpha: tokens.isDark ? 0.25 : 0.05,
+                  color: tokens.primarySolid.withValues(
+                    alpha: tokens.isDark ? 0.22 : 0.10,
                   ),
-                  blurRadius: 5,
+                  blurRadius: 6,
                   offset: const Offset(0, 1.5),
                 ),
               ],
             ),
-            labelColor: tokens.textPrimary,
+            labelColor: tokens.primary,
             unselectedLabelColor: tokens.textSecondary,
             labelStyle: AppTheme.defaultFont(
               fontWeight: FontWeight.w700,
@@ -83,13 +84,21 @@ class ReaderTabs extends StatelessWidget implements PreferredSizeWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Container(
-                      width: 6,
-                      height: 6,
+                      width: isSelected ? 7 : 6,
+                      height: isSelected ? 7 : 6,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: isSelected
                             ? tokens.success
                             : tokens.textTertiary.withValues(alpha: 0.45),
+                        boxShadow: isSelected
+                            ? [
+                                BoxShadow(
+                                  color: tokens.success.withValues(alpha: 0.5),
+                                  blurRadius: 4,
+                                ),
+                              ]
+                            : null,
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -120,15 +129,19 @@ class ReaderTabs extends StatelessWidget implements PreferredSizeWidget {
     bool isSelected,
   ) {
     final tokens = PilotThemeTokens.of(context);
-    final color = isSelected ? tokens.primary : tokens.textSecondary;
+    final transportColor =
+        ReaderHelper.getIconColor(readerId, context) ?? tokens.primary;
+    final color = isSelected
+        ? transportColor
+        : transportColor.withValues(alpha: 0.72);
     final apiIcon = ReaderApiIcon.forReaderId(
       readerId,
       context: context,
-      size: 13.5,
+      size: 14,
       color: color,
     );
     if (apiIcon != null) return apiIcon;
 
-    return Icon(ReaderHelper.getIconData(readerId), size: 13.5, color: color);
+    return Icon(ReaderHelper.getIconData(readerId), size: 14, color: color);
   }
 }

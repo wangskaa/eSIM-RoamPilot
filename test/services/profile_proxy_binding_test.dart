@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Minimal control surface: applyProxyForProfile only reads AppSettings and
 /// talks to the Clash HTTP controller, so no card access is needed here.
 class _StubProfiles implements RemoteProfileControl {
+  // ignore: close_sinks
   final StreamController<NetworkStatusUpdate> _updates =
       StreamController<NetworkStatusUpdate>.broadcast();
 

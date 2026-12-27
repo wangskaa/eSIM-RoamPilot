@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 import 'package:logging/logging.dart';
 import '../settings/app_settings.dart';
+import 'gsma_root_ci_certs.dart';
 
 
 class SmdpException implements Exception {
@@ -55,6 +56,31 @@ class SmdpClient {
   static const Duration requestTimeout = Duration(seconds: 90);
 
   static const Duration _connectionTimeout = Duration(seconds: 30);
+
+  /// Extra PEM trust anchors injected by unit tests when verifying strict TLS.
+  @visibleForTesting
+  static List<String> debugExtraTrustedPems = const <String>[];
+
+  @visibleForTesting
+  static HttpClient createHttpClient({bool? strictTlsOverride}) {
+    final strictTls =
+        strictTlsOverride ?? AppSettings().strictSmdpTlsVerification;
+    if (strictTls) {
+      final securityContext = GsmaRootCiCerts.createSecurityContext(
+        extraTrustedPems: debugExtraTrustedPems,
+      );
+      return HttpClient(context: securityContext)
+        ..connectionTimeout = _connectionTimeout;
+    }
+    // Default compatibility mode: GSMA SGP.22 SM-DP+ servers often chain their
+    // ES9+ TLS certificates to GSMA CIs or carrier-specific CAs outside the
+    // Android WebPKI store, while the eUICC chip verifies CERT.DPauth/CERT.DPpb
+    // signatures in hardware.
+    return HttpClient()
+      ..connectionTimeout = _connectionTimeout
+      ..badCertificateCallback =
+          (X509Certificate cert, String host, int port) => true;
+  }
 
   static Future<Map<String, dynamic>> post({
     required String smdpAddress,
@@ -151,19 +177,13 @@ class SmdpClient {
           .timeout(requestTimeout);
     }
 
-    // GSMA SGP.22 SM-DP+ servers chain their ES9+ TLS certificates to the
-    // GSMA Root CI (Symantec/DigiCert GSMA RSP2 Root CA), which is not in the
-    // Android WebPKI browser trust store; the eUICC chip itself verifies the
-    // SM-DP+ CERT.DPauth/CERT.DPpb signatures against its hardware GSMA CI PKID.
-    final httpClient = HttpClient()
-      ..connectionTimeout = _connectionTimeout
-      ..badCertificateCallback =
-          (X509Certificate cert, String host, int port) => true;
+    final strictTls = AppSettings().strictSmdpTlsVerification;
+    final httpClient = createHttpClient(strictTlsOverride: strictTls);
     final proxyRule = AppSettings().rspProxyConfig.dartHttpProxyRule;
     if (proxyRule != null) {
       httpClient.findProxy = (_) => proxyRule;
     } else {
-      _applyTestDnsOverride(httpClient, url);
+      _applyTestDnsOverride(httpClient, url, strictTls: strictTls);
     }
 
     final client = IOClient(httpClient);
@@ -176,7 +196,11 @@ class SmdpClient {
     }
   }
 
-  static void _applyTestDnsOverride(HttpClient client, Uri url) {
+  static void _applyTestDnsOverride(
+    HttpClient client,
+    Uri url, {
+    bool strictTls = false,
+  }) {
     if (!_enableTestDnsOverride ||
         _testDnsOverrideHost.isEmpty ||
         _testDnsOverrideIp.isEmpty ||
@@ -213,7 +237,12 @@ class SmdpClient {
         (socket) => SecureSocket.secure(
           socket,
           host: uri.host,
-          onBadCertificate: (_) => true,
+          context: strictTls
+              ? GsmaRootCiCerts.createSecurityContext(
+                  extraTrustedPems: debugExtraTrustedPems,
+                )
+              : null,
+          onBadCertificate: strictTls ? null : (_) => true,
         ),
       );
       return ConnectionTask.fromSocket<Socket>(

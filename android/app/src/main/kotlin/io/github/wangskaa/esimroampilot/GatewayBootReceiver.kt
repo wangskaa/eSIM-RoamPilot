@@ -16,6 +16,18 @@ internal class GatewayBootReceiver : BroadcastReceiver() {
             smsEnabled: Boolean,
         ): Boolean = gatewayEnabled || smsEnabled
 
+        /**
+         * The foreground service hosts both the REST gateway and SMS relay. When
+         * only one of them is switched off, stopping the service just makes
+         * `onDestroy` schedule a revival 2.5 s later (the other feature still
+         * wants it), so a "stop" turned into stop/start churn. Keep it running
+         * while anything still needs it.
+         */
+        fun shouldStopServiceAfterDisable(
+            gatewayEnabled: Boolean,
+            smsEnabled: Boolean,
+        ): Boolean = !isServiceConfiguredToRun(gatewayEnabled, smsEnabled)
+
         fun shouldStartBackgroundService(context: Context): Boolean = runCatching {
             val gateway = SmsRelayStore.loadGateway(context)
             val sms = SmsRelayStore.load(context)

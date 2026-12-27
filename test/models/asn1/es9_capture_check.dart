@@ -43,10 +43,10 @@ void main(List<String> args) {
   };
 
   Uint8List b64(String key, String field) =>
-      Uint8Ust(bodies[key]![field] as String);
+      decodeBase64Bytes(bodies[key]![field] as String);
 
   stdout.writeln('ES10b.GetEUICCInfo1 (sent to the SM-DP+)');
-  final info1 = Uint8Ust(
+  final info1 = decodeBase64Bytes(
     bodies['initiateAuthentication.request']!['euiccInfo1'] as String,
   );
   check('outer tag is BF20', toHex(info1.sublist(0, 2)) == 'BF20');
@@ -64,7 +64,7 @@ void main(List<String> args) {
   check('re-encodes byte-for-byte', toHex(euiccInfo1.encode()) == toHex(info1));
 
   stdout.writeln('\nES9+.InitiateAuthentication response');
-  final signed1 = Uint8Ust(
+  final signed1 = decodeBase64Bytes(
     bodies['initiateAuthentication.response']!['serverSigned1'] as String,
   );
   final serverSigned1 = ServerSigned1.decode(signed1);
@@ -89,7 +89,7 @@ void main(List<String> args) {
     toHex(serverSigned1.encode()) == toHex(signed1),
   );
 
-  final serverCert = Uint8Ust(
+  final serverCert = decodeBase64Bytes(
     bodies['initiateAuthentication.response']!['serverCertificate'] as String,
   );
   final certificate = Certificate.decode(serverCert);
@@ -102,7 +102,7 @@ void main(List<String> args) {
   stdout.writeln(
     '\nES10b.AuthenticateServer response (sent as authenticateServerResponse)',
   );
-  final authResp = Uint8Ust(
+  final authResp = decodeBase64Bytes(
     bodies['authenticateClient.request']!['authenticateServerResponse']
         as String,
   );
@@ -180,5 +180,5 @@ void main(List<String> args) {
   exit(_failures == 0 ? 0 : 1);
 }
 
-Uint8List Uint8Ust(String base64Text) =>
+Uint8List decodeBase64Bytes(String base64Text) =>
     Uint8List.fromList(base64.decode(base64Text));

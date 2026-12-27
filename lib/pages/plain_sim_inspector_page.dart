@@ -412,7 +412,7 @@ class _PlainSimInspectorPageState extends State<PlainSimInspectorPage> {
                             FilledButton.icon(
                               onPressed: widget.onOpenVoWifi,
                               style: FilledButton.styleFrom(
-                                backgroundColor: tokens.success,
+                                backgroundColor: tokens.primarySolid,
                                 foregroundColor: Colors.white,
                               ),
                               icon: const Icon(

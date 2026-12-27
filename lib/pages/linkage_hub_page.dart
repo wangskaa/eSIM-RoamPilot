@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../services/remote_gateway_service.dart';
 import '../settings/app_settings.dart';
@@ -68,125 +69,146 @@ class _LinkageHubPageState extends State<LinkageHubPage> {
             RemoteGatewayService.instance.mockLocationActive.value;
         final anyLinked = proxyLive || gnssLive;
         final statusTone = anyLinked ? tokens.success : tokens.textSecondary;
+        final activeId = entries.isEmpty ? '' : entries[activeIdx].id;
+        final headerTone = switch (activeId) {
+          'proxy' => tokens.cyan,
+          'location' => tokens.secondary,
+          _ => tokens.primary,
+        };
+        final isCompactHeader = MediaQuery.sizeOf(context).width < 440;
 
-        return Scaffold(
-          backgroundColor: tokens.background,
-          body: Column(
-            children: [
-              Container(
-                padding: EdgeInsets.fromLTRB(
-                  16,
-                  10 + MediaQuery.paddingOf(context).top,
-                  16,
-                  10,
-                ),
-                decoration: BoxDecoration(
-                  color: tokens.surface,
-                  border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        PilotIconBox(
-                          icon: Icons.hub_rounded,
-                          tone: tokens.primary,
-                          size: 32,
-                          iconSize: 17,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                '3D 环境联动中枢',
-                                maxLines: 1,
-                                style: TextStyle(
-                                  fontSize: 17.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: tokens.textPrimary,
-                                  letterSpacing: -0.3,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 3.5,
-                          ),
-                          decoration: anyLinked
-                              ? tokens.semanticPillDecoration(
-                                  statusTone,
-                                  radius: 999,
-                                )
-                              : tokens.neutralPillDecoration(radius: 999),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 6,
-                                height: 6,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: statusTone,
-                                ),
-                              ),
-                              const SizedBox(width: 4.5),
-                              Text(
-                                'SIM · PROXY · GNSS',
-                                style: tokens.tabularStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                  color: statusTone,
-                                  letterSpacing: 0.25,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
+        Widget linkDot(bool on, Color activeColor) => Container(
+          width: 5.5,
+          height: 5.5,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: on ? activeColor : tokens.textTertiary.withValues(alpha: 0.45),
+          ),
+        );
+
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: tokens.isDark
+              ? SystemUiOverlayStyle.light
+              : SystemUiOverlayStyle.dark,
+          child: Scaffold(
+            backgroundColor: tokens.background,
+            body: Column(
+              children: [
+                Container(
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    10 + MediaQuery.paddingOf(context).top,
+                    16,
+                    10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tokens.surface,
+                    border: Border(
+                      bottom: BorderSide(color: tokens.borderSubtle),
                     ),
-                    if (entries.length > 1) ...[
-                      const SizedBox(height: 10),
-                      PilotSegmentedBar(
-                        selectedIndex: activeIdx,
-                        onChanged: (next) => setState(() => _index = next),
-                        items: [
-                          for (final entry in entries)
-                            PilotSegmentItem(
-                              label: entry.label,
-                              icon: entry.icon,
-                              showLiveDot:
-                                  (entry.id == 'proxy' && proxyLive) ||
-                                  (entry.id == 'location' && gnssLive),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          PilotIconBox(
+                            icon: Icons.hub_rounded,
+                            tone: headerTone,
+                            size: 32,
+                            iconSize: 17,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              '3D 环境联动中枢',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 17.5,
+                                fontWeight: FontWeight.w700,
+                                color: tokens.textPrimary,
+                                letterSpacing: -0.3,
+                              ),
                             ),
+                          ),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3.5,
+                            ),
+                            decoration: anyLinked
+                                ? tokens.semanticPillDecoration(
+                                    statusTone,
+                                    radius: 999,
+                                  )
+                                : tokens.neutralPillDecoration(radius: 999),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                linkDot(true, tokens.success),
+                                const SizedBox(width: 3),
+                                linkDot(proxyLive, tokens.cyan),
+                                const SizedBox(width: 3),
+                                linkDot(gnssLive, tokens.secondary),
+                                const SizedBox(width: 5),
+                                Text(
+                                  isCompactHeader
+                                      ? '3D LINK'
+                                      : 'SIM · PROXY · GNSS',
+                                  style: tokens.tabularStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    color: statusTone,
+                                    letterSpacing: 0.25,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ],
                       ),
+                      if (entries.length > 1) ...[
+                        const SizedBox(height: 10),
+                        PilotSegmentedBar(
+                          selectedIndex: activeIdx,
+                          onChanged: (next) => setState(() => _index = next),
+                          items: [
+                            for (final entry in entries)
+                              PilotSegmentItem(
+                                label: entry.label,
+                                icon: entry.icon,
+                                accentColor: switch (entry.id) {
+                                  'proxy' => tokens.cyan,
+                                  'location' => tokens.secondary,
+                                  _ => tokens.primary,
+                                },
+                                showLiveDot:
+                                    (entry.id == 'proxy' && proxyLive) ||
+                                    (entry.id == 'location' && gnssLive),
+                              ),
+                          ],
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              Expanded(
-                child: IndexedStack(
-                  index: activeIdx,
-                  children: [
-                    for (var i = 0; i < entries.length; i++)
-                      LazyTabBody(
-                        key: ValueKey('linkage:${entries[i].id}'),
-                        active: i == activeIdx,
-                        builder: entries[i].builder,
-                      ),
-                  ],
+                Expanded(
+                  child: IndexedStack(
+                    index: activeIdx,
+                    children: [
+                      for (var i = 0; i < entries.length; i++)
+                        LazyTabBody(
+                          key: ValueKey('linkage:${entries[i].id}'),
+                          active: i == activeIdx,
+                          builder: entries[i].builder,
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },

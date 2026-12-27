@@ -30,19 +30,19 @@ class ReaderApiIcon extends StatelessWidget {
     double size = 20,
     Color? color,
   }) {
-    final resolvedColor = color ?? PilotThemeTokens.of(context).primary;
+    final tokens = PilotThemeTokens.of(context);
     if (isOmapiReader(readerId)) {
       return ReaderApiIcon(
         type: ReaderApiIconType.omapi,
         size: size,
-        color: resolvedColor,
+        color: color ?? tokens.secondary,
       );
     }
     if (isTelephonyReader(readerId)) {
       return ReaderApiIcon(
         type: ReaderApiIconType.telephony,
         size: size,
-        color: resolvedColor,
+        color: color ?? tokens.gold,
       );
     }
     return null;
@@ -74,131 +74,81 @@ class _ReaderApiIconPainter extends CustomPainter {
   }
 
   void _paintOmapi(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
     final stroke = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = size.width * 0.075
+      ..strokeWidth = (w * 0.088).clamp(1.2, 2.0)
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     final fill = Paint()
-      ..color = color.withValues(alpha: 0.18)
+      ..color = color.withValues(alpha: 0.16)
       ..style = PaintingStyle.fill;
 
-    final sim = RRect.fromRectAndRadius(
-      Rect.fromLTWH(
-        size.width * 0.2,
-        size.height * 0.12,
-        size.width * 0.55,
-        size.height * 0.72,
-      ),
-      Radius.circular(size.width * 0.1),
-    );
-    final notch = Path()
-      ..moveTo(size.width * 0.58, size.height * 0.12)
-      ..lineTo(size.width * 0.75, size.height * 0.29)
-      ..lineTo(size.width * 0.75, size.height * 0.12)
+    // Clean chamfered SIM card outline
+    final r = w * 0.11;
+    final simPath = Path()
+      ..moveTo(w * 0.20 + r, h * 0.10)
+      ..lineTo(w * 0.60, h * 0.10)
+      ..lineTo(w * 0.80, h * 0.30)
+      ..lineTo(w * 0.80, h * 0.90 - r)
+      ..quadraticBezierTo(w * 0.80, h * 0.90, w * 0.80 - r, h * 0.90)
+      ..lineTo(w * 0.20 + r, h * 0.90)
+      ..quadraticBezierTo(w * 0.20, h * 0.90, w * 0.20, h * 0.90 - r)
+      ..lineTo(w * 0.20, h * 0.10 + r)
+      ..quadraticBezierTo(w * 0.20, h * 0.10, w * 0.20 + r, h * 0.10)
       ..close();
 
-    canvas.drawRRect(sim, fill);
-    canvas.drawRRect(sim, stroke);
-    canvas.drawPath(notch, fill);
-    canvas.drawPath(notch, stroke);
+    canvas.drawPath(simPath, fill);
+    canvas.drawPath(simPath, stroke);
 
-    final contact = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill;
-    for (final offset in [
-      Offset(size.width * 0.36, size.height * 0.44),
-      Offset(size.width * 0.57, size.height * 0.44),
-      Offset(size.width * 0.36, size.height * 0.64),
-      Offset(size.width * 0.57, size.height * 0.64),
-    ]) {
-      canvas.drawCircle(offset, size.width * 0.035, contact);
-    }
-
-    final keyPath = Path()
-      ..moveTo(size.width * 0.55, size.height * 0.82)
-      ..lineTo(size.width * 0.82, size.height * 0.82)
-      ..moveTo(size.width * 0.72, size.height * 0.82)
-      ..lineTo(size.width * 0.72, size.height * 0.92)
-      ..moveTo(size.width * 0.82, size.height * 0.82)
-      ..lineTo(size.width * 0.82, size.height * 0.91);
-    canvas.drawCircle(
-      Offset(size.width * 0.48, size.height * 0.82),
-      size.width * 0.075,
+    // Crisp gold-pad chip die inside SIM
+    final chipRect = RRect.fromRectAndRadius(
+      Rect.fromCenter(
+        center: Offset(w * 0.50, h * 0.56),
+        width: w * 0.34,
+        height: h * 0.32,
+      ),
+      Radius.circular(w * 0.06),
+    );
+    canvas.drawRRect(chipRect, stroke);
+    canvas.drawLine(
+      Offset(w * 0.33, h * 0.56),
+      Offset(w * 0.67, h * 0.56),
       stroke,
     );
-    canvas.drawPath(keyPath, stroke);
   }
 
   void _paintTelephony(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
     final stroke = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = size.width * 0.075
+      ..strokeWidth = (w * 0.088).clamp(1.2, 2.0)
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     final fill = Paint()
-      ..color = color.withValues(alpha: 0.18)
+      ..color = color.withValues(alpha: 0.16)
       ..style = PaintingStyle.fill;
 
     final phone = RRect.fromRectAndRadius(
-      Rect.fromLTWH(
-        size.width * 0.2,
-        size.height * 0.08,
-        size.width * 0.52,
-        size.height * 0.82,
-      ),
-      Radius.circular(size.width * 0.12),
+      Rect.fromLTWH(w * 0.18, h * 0.10, w * 0.64, h * 0.80),
+      Radius.circular(w * 0.13),
     );
     canvas.drawRRect(phone, fill);
     canvas.drawRRect(phone, stroke);
-    canvas.drawLine(
-      Offset(size.width * 0.4, size.height * 0.18),
-      Offset(size.width * 0.52, size.height * 0.18),
-      stroke,
-    );
-    canvas.drawCircle(
-      Offset(size.width * 0.46, size.height * 0.8),
-      size.width * 0.025,
-      Paint()..color = color,
-    );
 
-    final bolt = Path()
-      ..moveTo(size.width * 0.62, size.height * 0.18)
-      ..lineTo(size.width * 0.46, size.height * 0.53)
-      ..lineTo(size.width * 0.61, size.height * 0.53)
-      ..lineTo(size.width * 0.49, size.height * 0.9)
-      ..lineTo(size.width * 0.84, size.height * 0.43)
-      ..lineTo(size.width * 0.66, size.height * 0.43)
-      ..close();
-    canvas.drawPath(
-      bolt,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.fill,
-    );
-
-    final rootStroke = Paint()
+    // Clean cellular signal bars inside handset
+    final barPaint = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = size.width * 0.055
+      ..strokeWidth = (w * 0.095).clamp(1.3, 2.1)
       ..strokeCap = StrokeCap.round;
-    canvas.drawLine(
-      Offset(size.width * 0.77, size.height * 0.18),
-      Offset(size.width * 0.92, size.height * 0.18),
-      rootStroke,
-    );
-    canvas.drawLine(
-      Offset(size.width * 0.82, size.height * 0.1),
-      Offset(size.width * 0.82, size.height * 0.27),
-      rootStroke,
-    );
-    canvas.drawLine(
-      Offset(size.width * 0.89, size.height * 0.1),
-      Offset(size.width * 0.89, size.height * 0.27),
-      rootStroke,
-    );
+    canvas.drawLine(Offset(w * 0.36, h * 0.68), Offset(w * 0.36, h * 0.58), barPaint);
+    canvas.drawLine(Offset(w * 0.50, h * 0.68), Offset(w * 0.50, h * 0.46), barPaint);
+    canvas.drawLine(Offset(w * 0.64, h * 0.68), Offset(w * 0.64, h * 0.34), barPaint);
   }
 
   @override

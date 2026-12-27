@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../theme/pilot_theme_tokens.dart';
+import '../../utils/otp.dart';
 import '../../utils/mcc_mapper.dart';
 
 /// Vector 8-contact eUICC chip gold-finger emblem (1.6px stroke precision).
@@ -491,6 +493,7 @@ class PilotSegmentItem {
     this.icon,
     this.showLiveDot = false,
     this.badgeText,
+    this.accentColor,
   });
 
   final Key? key;
@@ -498,6 +501,7 @@ class PilotSegmentItem {
   final IconData? icon;
   final bool showLiveDot;
   final String? badgeText;
+  final Color? accentColor;
 }
 
 /// Unified Sliding Ceramic Capsule Switcher (`PilotSegmentedBar`) replacing
@@ -560,7 +564,10 @@ class PilotSegmentedBar extends StatelessWidget {
     required double innerRadius,
     required bool reduceMotion,
   }) {
-    final fg = isSelected ? tokens.primary : tokens.textSecondary;
+    final activeAccent = item.accentColor != null
+        ? tokens.clampReadableAccent(item.accentColor!)
+        : tokens.primary;
+    final fg = isSelected ? activeAccent : tokens.textSecondary;
     final dense4 = items.length >= 4;
     final dense3 = items.length == 3;
     final hPad = dense4
@@ -596,21 +603,43 @@ class PilotSegmentedBar extends StatelessWidget {
               vertical: compact ? 6 : 7,
             ),
             decoration: BoxDecoration(
-              color: isSelected ? tokens.surface : Colors.transparent,
+              gradient: isSelected
+                  ? LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Color.alphaBlend(
+                          activeAccent.withValues(
+                            alpha: tokens.isDark ? 0.28 : 0.14,
+                          ),
+                          tokens.surface,
+                        ),
+                        Color.alphaBlend(
+                          activeAccent.withValues(
+                            alpha: tokens.isDark ? 0.16 : 0.08,
+                          ),
+                          tokens.surface,
+                        ),
+                      ],
+                    )
+                  : null,
               borderRadius: BorderRadius.circular(innerRadius),
               border: Border.all(
                 color: isSelected
-                    ? tokens.primary.withValues(alpha: tokens.isDark ? 0.42 : 0.28)
+                    ? activeAccent.withValues(
+                        alpha: tokens.isDark ? 0.75 : 0.55,
+                      )
                     : Colors.transparent,
+                width: isSelected ? 1.4 : 1.0,
               ),
               boxShadow: isSelected
                   ? [
                       BoxShadow(
-                        color: Colors.black.withValues(
-                          alpha: tokens.isDark ? 0.28 : 0.05,
+                        color: activeAccent.withValues(
+                          alpha: tokens.isDark ? 0.22 : 0.10,
                         ),
-                        blurRadius: 6,
-                        offset: const Offset(0, 1.5),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
                       ),
                     ]
                   : null,
@@ -618,18 +647,25 @@ class PilotSegmentedBar extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
+                if (item.icon != null) ...[
+                  Icon(item.icon, size: iconSize, color: fg),
+                  SizedBox(width: iconGap),
+                ],
                 if (item.showLiveDot) ...[
                   Container(
-                    width: 6,
-                    height: 6,
+                    width: 6.5,
+                    height: 6.5,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: isSelected ? tokens.success : tokens.textTertiary,
+                      color: tokens.success,
+                      boxShadow: [
+                        BoxShadow(
+                          color: tokens.success.withValues(alpha: 0.45),
+                          blurRadius: 4,
+                        ),
+                      ],
                     ),
                   ),
-                  SizedBox(width: iconGap),
-                ] else if (item.icon != null) ...[
-                  Icon(item.icon, size: iconSize, color: fg),
                   SizedBox(width: iconGap),
                 ],
                 Flexible(
@@ -653,7 +689,7 @@ class PilotSegmentedBar extends StatelessWidget {
                       vertical: 1,
                     ),
                     decoration: BoxDecoration(
-                      color: fg.withValues(alpha: 0.14),
+                      color: fg.withValues(alpha: isSelected ? 0.20 : 0.14),
                       borderRadius: BorderRadius.circular(99),
                     ),
                     child: Text(
@@ -739,7 +775,12 @@ class SplitKeycapOtpCabin extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = PilotThemeTokens.of(context);
-    final chars = otp.trim().split('');
+    final rawOtp = otp.trim();
+    final dashIdx = rawOtp.indexOf('-');
+    final hasPrefix = dashIdx > 0 && dashIdx < rawOtp.length - 1;
+    final prefixText = hasPrefix ? rawOtp.substring(0, dashIdx + 1) : '';
+    final digitsBody = hasPrefix ? rawOtp.substring(dashIdx + 1) : rawOtp;
+    final chars = digitsBody.split('');
     final splitIndex = chars.length >= 4
         ? (chars.length / 2).ceil()
         : chars.length;
@@ -768,6 +809,27 @@ class SplitKeycapOtpCabin extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (hasPrefix) ...[
+              Container(
+                height: 36,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: tokens.surfaceActive,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: tokens.borderActive, width: 1.2),
+                ),
+                child: Text(
+                  prefixText,
+                  style: tokens.monoStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: tokens.primary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 5),
+            ],
             for (var i = 0; i < chars.length; i++) ...[
               if (i > 0 && !(i == splitIndex && chars.length >= 4))
                 const SizedBox(width: 4),
@@ -815,27 +877,41 @@ class SplitKeycapOtpCabin extends StatelessWidget {
       );
     }
 
+    final copyDigits = stripOtpPrefix(rawOtp);
+
     Widget buildCopyButton({bool fullWidth = false}) {
-      return SizedBox(
-        width: fullWidth ? double.infinity : null,
-        height: 40,
-        child: FilledButton.icon(
-          onPressed: () {
-            Clipboard.setData(ClipboardData(text: otp.trim()));
-            HapticFeedback.lightImpact();
-            if (onCopied != null) {
-              onCopied!();
-            } else {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('已复制验证码 ${otp.trim()}')),
-              );
-            }
-          },
-          icon: const Icon(Icons.copy_rounded, size: 15),
-          label: Text('复制验证码 ${otp.trim()}'),
+      return ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 40),
+        child: SizedBox(
+          width: fullWidth ? double.infinity : null,
+          child: FilledButton.icon(
+            onPressed: () {
+              unawaited(Clipboard.setData(ClipboardData(text: copyDigits)));
+              unawaited(HapticFeedback.lightImpact());
+              if (onCopied != null) {
+                onCopied!();
+              } else {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('已复制验证码 $copyDigits')),
+                );
+              }
+            },
+            icon: const Icon(Icons.copy_rounded, size: 15),
+            label: Text(
+              '复制验证码 $copyDigits',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
         ),
       );
     }
+
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final minInlineWidth =
+        348.0 +
+        (rawOtp.length > 6 ? (rawOtp.length - 6) * 24.0 : 0.0) +
+        (textScale > 1.05 ? (textScale - 1.0) * 140.0 : 0.0);
 
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
@@ -849,7 +925,7 @@ class SplitKeycapOtpCabin extends StatelessWidget {
         children: [
           LayoutBuilder(
             builder: (context, box) {
-              final stackCopyBtn = box.maxWidth < 356;
+              final stackCopyBtn = box.maxWidth < minInlineWidth;
               if (stackCopyBtn) {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,

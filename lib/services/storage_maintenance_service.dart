@@ -2,9 +2,11 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
+import 'package:logging/logging.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../utils/swallowed_error.dart';
 import '../vowifi/vowifi_log_store.dart';
 import 'card_status_cache.dart';
 import 'database_service.dart';
@@ -77,6 +79,7 @@ class StorageMaintenanceService {
        _voWifiLogs = voWifiLogStore ?? VoWifiLogStore.instance;
 
   final Future<Database> Function() _openDatabase;
+  static final Logger _log = Logger('StorageMaintenanceService');
   final Future<Directory> Function() _getTempDir;
   final LogBuffer _logBuffer;
   final VoWifiLogStore _voWifiLogs;
@@ -165,15 +168,21 @@ class StorageMaintenanceService {
               where: 'delivered_at < ?',
               whereArgs: [thirtyDaysAgoSec],
             );
-          } catch (_) {}
+          } catch (e, st) {
+            logSwallowed(_log, 'prune delivery receipts', e, st);
+          }
         }
       }
 
       await _purgeSoftDeletedVoWifiRecords(db, tables);
       try {
         await db.rawQuery('PRAGMA wal_checkpoint(PASSIVE)');
-      } catch (_) {}
-    } catch (_) {}
+      } catch (e, st) {
+        logSwallowed(_log, 'startup wal_checkpoint', e, st);
+      }
+    } catch (e, st) {
+      logSwallowed(_log, 'runStartupAutoPrune db sweep', e, st);
+    }
 
     // Prune stale temporary import/snapshot/picker files older than 24 hours.
     try {
@@ -186,10 +195,14 @@ class StorageMaintenanceService {
             if (stat.modified.isBefore(cutoff)) {
               await entity.delete(recursive: true);
             }
-          } catch (_) {}
+          } catch (e, st) {
+            logSwallowed(_log, 'prune temp entity', e, st);
+          }
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      logSwallowed(_log, 'runStartupAutoPrune temp sweep', e, st);
+    }
   }
 
   /// Executes user-selected log, temp cache, DB cache, and SQLite `VACUUM` cleanup.
@@ -254,17 +267,23 @@ class StorageMaintenanceService {
         }
         try {
           await db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
-        } catch (_) {}
+        } catch (e, st) {
+          logSwallowed(_log, 'clean wal_checkpoint', e, st);
+        }
         try {
           await db.execute('VACUUM');
-        } catch (_) {}
+        } catch (e, st) {
+          logSwallowed(_log, 'clean VACUUM', e, st);
+        }
       }
     }
 
     if (clearSmsRelayHistory) {
       try {
         await const SmsRelayService().clearHistory();
-      } catch (_) {}
+      } catch (e, st) {
+        logSwallowed(_log, 'clearSmsRelayHistory', e, st);
+      }
     }
 
     final after = await inspect();

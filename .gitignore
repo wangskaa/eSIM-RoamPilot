@@ -77,7 +77,7 @@ signer/
 .dev.vars
 .kotlin/
 
-# Local AI agent workspace safety rules
-/AGENTS.md
-/.agents/
+# Local AI agent workspace temporary directories (keep /AGENTS.md & /.agents/rules/ tracked)
+/.agents/*
+!/.agents/rules/
 

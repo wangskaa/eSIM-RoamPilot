@@ -165,27 +165,47 @@ class _AramInfoPageState extends State<AramInfoPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _buildSectionHeader(context, l10n.troubleshooting),
+                  Row(
+                    children: [
+                      PilotIconBox(
+                        icon: Icons.troubleshoot_rounded,
+                        tone: tokens.gold,
+                        size: 36,
+                        iconSize: 18,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: _buildSectionHeader(
+                          context,
+                          l10n.troubleshooting,
+                        ),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 14),
                   _buildBulletPoint(
                     context,
                     l10n.troubleStep1,
                     Icons.usb_rounded,
+                    tone: tokens.cyan,
                   ),
                   _buildBulletPoint(
                     context,
                     l10n.troubleStep2,
                     Icons.sim_card_rounded,
+                    tone: tokens.secondary,
                   ),
                   _buildBulletPoint(
                     context,
                     l10n.troubleStep3,
                     Icons.build_circle_outlined,
+                    tone: tokens.gold,
                   ),
                   _buildBulletPoint(
                     context,
                     l10n.troubleStep4,
-                    Icons.shield_outlined,
+                    Icons.shield_rounded,
+                    tone: tokens.primary,
                     isLast: true,
                   ),
                 ],
@@ -264,12 +284,23 @@ class _AramInfoPageState extends State<AramInfoPage> {
                       );
                     },
                     child: SizedBox(
-                      width: 44,
-                      height: 40,
-                      child: Icon(
-                        Icons.copy_rounded,
-                        size: 18,
-                        color: tokens.primary,
+                      width: 48,
+                      height: 44,
+                      child: Center(
+                        child: Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: tokens.surfaceElevated,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: tokens.borderSubtle),
+                          ),
+                          child: Icon(
+                            Icons.copy_rounded,
+                            size: 16,
+                            color: tokens.primary,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -285,6 +316,7 @@ class _AramInfoPageState extends State<AramInfoPage> {
     BuildContext context,
     String text,
     IconData icon, {
+    Color? tone,
     bool isLast = false,
   }) {
     final tokens = PilotThemeTokens.of(context);
@@ -295,7 +327,7 @@ class _AramInfoPageState extends State<AramInfoPage> {
         children: [
           PilotIconBox(
             icon: icon,
-            tone: tokens.primary,
+            tone: tone ?? tokens.primary,
             size: 32,
             iconSize: 16,
           ),

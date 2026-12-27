@@ -9,9 +9,11 @@ import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
 import 'package:logging/logging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../utils/otp.dart';
 import '../utils/zxing_decoder.dart'
     if (dart.library.js_interop) '../utils/zxing_decoder_web.dart';
 import '../adapter/omapi/omapi_safety.dart';
+import 'adb_bridge_service.dart';
 import 'update_notifier.dart';
 import 'update_service.dart';
 import 'remote_profile_controller.dart';
@@ -32,6 +34,8 @@ import '../adapter/euicc_adapter.dart';
 import '../vowifi/session_owner.dart';
 import '../vowifi/vowifi_log_store.dart';
 import '../vowifi/vowifi_service.dart';
+
+part 'remote_gateway_http_routes.dart';
 
 /// Distinguishes "argument not supplied" from an explicit null in copyWith.
 const Object _absent = Object();
@@ -112,7 +116,7 @@ InternetAddress? pickTailnetAddress(
 /// Whether an automatic resend sweep may run now.
 ///
 /// The first sweep always runs; afterwards one has to wait out the interval, so
-/// a dead endpoint cannot turn the 20-second tick into a retry storm.
+/// a dead endpoint cannot turn the 60-second tick into a retry storm.
 @visibleForTesting
 bool shouldRunAutomaticSmsRetry({
   required DateTime? lastAttempt,
@@ -146,12 +150,47 @@ class RemoteGatewayService {
     SmsRelayService smsRelay = const SmsRelayService(),
     RemoteProfileControl? profiles,
     @visibleForTesting InternetAddress? bindAddress,
+    @visibleForTesting int? listenPort,
     @visibleForTesting List<Duration>? autoRevertRetryBackoffs,
+    @visibleForTesting Future<bool> Function(String ticket)? adbBootstrapTicketValidator,
+    @visibleForTesting
+    ({
+      bool Function() isReady,
+      Future<void> Function(String peer, String message) sendSms,
+    })?
+    voWifiSmsBackendOverride,
   }) : _smsRelay = smsRelay,
        _profiles = profiles ?? LpaRemoteProfileControl(),
        _bindAddressOverride = bindAddress,
+       _listenPort = listenPort ?? port,
+       _adbBootstrapTicketValidator =
+           adbBootstrapTicketValidator ??
+           AdbBridgeService.consumeGatewayBootstrapTicket,
+       _voWifiSmsBackendOverride = voWifiSmsBackendOverride,
        _autoRevertRetryBackoffs =
            autoRevertRetryBackoffs ?? _defaultAutoRevertRetryBackoffs;
+
+  /// Consumes a one-time ticket that only the ADB `shell` user can obtain
+  /// (see `GatewayBootstrapTicket.kt`). Loopback alone is not proof of ADB:
+  /// every app on the phone can reach 127.0.0.1.
+  final Future<bool> Function(String ticket) _adbBootstrapTicketValidator;
+  final ({
+    bool Function() isReady,
+    Future<void> Function(String peer, String message) sendSms,
+  })?
+  _voWifiSmsBackendOverride;
+  final int _listenPort;
+
+  /// Actual bound TCP port (useful when tests pass `listenPort: 0`).
+  int get boundPort => _server?.port ?? _loopbackServer?.port ?? _listenPort;
+
+  late final Map<(String, String), _GatewayHttpRoute> _httpRouteTable =
+      _buildHttpRouteTable();
+
+  /// Declarative `(method, path)` keys registered in the gateway HTTP router.
+  @visibleForTesting
+  Set<(String, String)> get registeredHttpRoutes =>
+      _httpRouteTable.keys.toSet();
 
   static final RemoteGatewayService instance = RemoteGatewayService();
   static const int port = 8787;
@@ -343,6 +382,14 @@ class RemoteGatewayService {
   RemoteGatewayConfiguration? _configuration;
   _RemoteSession? _session;
   _PendingDeletion? _pendingDeletion;
+  _PendingVoWifiSms? _pendingVoWifiSms;
+  static const Duration voWifiSmsConfirmTtl = Duration(minutes: 2);
+  static const Duration _wifiHeartbeatThreshold = Duration(seconds: 55);
+  static const Duration _cellularStandbyHeartbeatThreshold = Duration(
+    seconds: 295,
+  );
+  DateTime? _lastWebhookHeartbeatAt;
+  String? _lastDeviceNetworkType;
   static int _pendingRestoreGeneration = 0;
   NetworkStatusUpdate? _networkStatus;
   bool _running = false;
@@ -371,7 +418,7 @@ class RemoteGatewayService {
   /// `false` = persistent card switch mode (`use:<slot>`).
   bool _telegramListTempMode = true;
 
-  /// One maintenance run at a time; the 20-second timer must not overlap them.
+  /// One maintenance run at a time; the 60-second timer must not overlap them.
   bool _maintenanceInFlight = false;
 
   /// One SMS retry batch at a time, so a code is never delivered twice.
@@ -579,6 +626,9 @@ class RemoteGatewayService {
     return {
       'gateway': _running ? 'running' : 'stopped',
       'apiUrl': apiUrl,
+      'allowLanHttp': AppSettings().gatewayAllowLanHttp,
+      'heartbeatIntervalSeconds':
+          isCellularOnlyBackhaul(health.networkType) ? 300 : 60,
       'selectedReader': _profiles.selectedReaderId,
       'selectedChip': ?activeChipName,
       'defaultProfile': savedDefault?.alias,
@@ -913,6 +963,7 @@ class RemoteGatewayService {
   Future<Map<String, Object?>> setKeepAliveRule(
     String selector, {
     required int intervalDays,
+    int dwellSeconds = 180,
   }) => _serialize(() async {
     if (!_running) throw const RemoteGatewayException('gateway_stopped');
     final profiles = await _profiles.listProfiles();
@@ -929,13 +980,14 @@ class RemoteGatewayService {
       };
     }
     final clampedDays = intervalDays.clamp(1, 365);
+    final clampedDwell = dwellSeconds.clamp(30, 1800);
     final readerId = _profiles.selectedReaderId;
     final chipSelector = await _currentChipSelector();
     final rule = _KeepAliveRule(
       iccid: target.iccid,
       alias: target.alias,
       intervalDays: clampedDays,
-      dwellSeconds: 180,
+      dwellSeconds: clampedDwell,
       lastRunEpochMillis: DateTime.now().millisecondsSinceEpoch,
       readerId: readerId,
       chipSelector: chipSelector,
@@ -948,6 +1000,7 @@ class RemoteGatewayService {
       'target': target.alias,
       'iccid': target.iccid,
       'intervalDays': clampedDays,
+      'dwellSeconds': clampedDwell,
       'nextRunEpochMillis': rule.nextRunEpochMillis,
     };
   });
@@ -1339,11 +1392,20 @@ class RemoteGatewayService {
     if (slotIdx != null && slotIdx >= 1 && slotIdx <= profiles.length) {
       return profiles[slotIdx - 1];
     }
-    final candidates = profiles.where((profile) {
+    var candidates = profiles.where((profile) {
       return profile.iccid.toLowerCase() == normalizedSelector ||
           _opaqueProfileId(profile.iccid).toLowerCase() == normalizedSelector ||
           profile.alias.trim().toLowerCase() == normalizedSelector;
     }).toList();
+    if (candidates.isEmpty &&
+        RegExp(r'^[0-9a-f]{4,8}$').hasMatch(normalizedSelector)) {
+      candidates = profiles.where((profile) {
+        final rawLower = profile.iccid.toLowerCase();
+        final trimmedBcd = rawLower.replaceAll(RegExp(r'f+$'), '');
+        return trimmedBcd.endsWith(normalizedSelector) ||
+            rawLower.endsWith(normalizedSelector);
+      }).toList();
+    }
     if (candidates.isEmpty) {
       throw const RemoteGatewayException('profile_not_found');
     }
@@ -2572,7 +2634,7 @@ class RemoteGatewayService {
 
   Future<void> _runPeriodicMaintenance() async {
     if (!_running) return;
-    // The 20-second timer must not start a second run while the first is still
+    // The 60-second timer must not start a second run while the first is still
     // working, or the two drift into each other.
     if (_maintenanceInFlight) return;
     _maintenanceInFlight = true;
@@ -2583,7 +2645,12 @@ class RemoteGatewayService {
       // wait for it.
       unawaited(_retryFailedSms(automatic: true));
       await _checkScheduledKeepAlive();
-      if (_webhookBoostTimer == null) {
+      if (_webhookBoostTimer == null &&
+          shouldSendAdaptiveWebhookHeartbeat(
+            lastSentAt: _lastWebhookHeartbeatAt,
+            now: DateTime.now(),
+            networkType: _lastDeviceNetworkType,
+          )) {
         unawaited(_sendWebhookHeartbeat().catchError((Object _) {}));
       }
       // The gateway runs headless, so an update the operator never hears
@@ -2653,6 +2720,7 @@ class RemoteGatewayService {
   Future<void> _checkDeviceHealthAlerts() async {
     try {
       final health = await _smsRelay.getDeviceHealth();
+      _lastDeviceNetworkType = health.networkType;
       final now = DateTime.now().millisecondsSinceEpoch;
       final prevCharging = _wasCharging;
       if (health.batteryPercent != null) {
@@ -2801,7 +2869,7 @@ class RemoteGatewayService {
         try {
           final lo = await HttpServer.bind(
             InternetAddress.loopbackIPv4,
-            port,
+            _listenPort,
             shared: false,
           );
           if (!_running) {
@@ -2818,7 +2886,7 @@ class RemoteGatewayService {
 
       if (address == null || _server != null) return;
       try {
-        final server = await HttpServer.bind(address, port, shared: false);
+        final server = await HttpServer.bind(address, _listenPort, shared: false);
         if (!_running) {
           await server.close(force: true);
           return;
@@ -2858,22 +2926,71 @@ class RemoteGatewayService {
         (a == 172 && b >= 16 && b <= 31);
   }
 
-  Future<InternetAddress?> _findGatewayAddress() async {
-    try {
-      final interfaces = await NetworkInterface.list(includeLoopback: false);
-      final tailnet = pickTailnetAddress(
-        interfaces.map(
-          (interface) => (name: interface.name, addresses: interface.addresses),
-        ),
-      );
-      if (tailnet != null) return tailnet;
+  /// Re-evaluates and re-binds the HTTP listener after network/LAN settings change.
+  Future<void> refreshNetworkBinding() => _refreshHttpServer();
+
+  /// Selects the primary gateway listen address:
+  /// 1. Tailscale WireGuard interface (`100.64.0.0/10`, non-cellular) always wins.
+  /// 2. Private RFC1918 LAN IPv4 is used ONLY when [allowLanHttp] is opted in.
+  /// 3. Otherwise binds strictly to `127.0.0.1` so public Wi-Fi cannot sniff HTTP.
+  @visibleForTesting
+  static InternetAddress selectGatewayBindAddress(
+    Iterable<({String name, List<InternetAddress> addresses})> interfaces, {
+    required bool allowLanHttp,
+  }) {
+    final tailnet = pickTailnetAddress(interfaces);
+    if (tailnet != null) return tailnet;
+    if (allowLanHttp) {
       for (final iface in interfaces) {
         if (_isCellularInterfaceName(iface.name)) continue;
         for (final addr in iface.addresses) {
           if (_isPrivateLanIPv4(addr)) return addr;
         }
       }
-      return InternetAddress.loopbackIPv4;
+    }
+    return InternetAddress.loopbackIPv4;
+  }
+
+  /// True when the device's backhaul is cellular-only (e.g. `Cellular` or
+  /// `Cellular+VPN` without Wi-Fi or Ethernet).
+  @visibleForTesting
+  static bool isCellularOnlyBackhaul(String? networkType) {
+    if (networkType == null || networkType.isEmpty) return false;
+    final lower = networkType.toLowerCase();
+    if (lower.contains('wi-fi') ||
+        lower.contains('wifi') ||
+        lower.contains('ethernet')) {
+      return false;
+    }
+    return lower.contains('cellular') || lower.contains('mobile');
+  }
+
+  /// Adaptive standby webhook heartbeat gate:
+  /// - Wi-Fi / Ethernet / unknown: 60 s cadence (55 s jitter-safe threshold)
+  /// - Cellular-only standby: 5 min cadence (295 s threshold) to avoid holding
+  ///   cellular RRC active unnecessarily.
+  @visibleForTesting
+  static bool shouldSendAdaptiveWebhookHeartbeat({
+    required DateTime? lastSentAt,
+    required DateTime now,
+    required String? networkType,
+  }) {
+    if (lastSentAt == null) return true;
+    final threshold = isCellularOnlyBackhaul(networkType)
+        ? _cellularStandbyHeartbeatThreshold
+        : _wifiHeartbeatThreshold;
+    return now.difference(lastSentAt) >= threshold;
+  }
+
+  Future<InternetAddress?> _findGatewayAddress() async {
+    try {
+      final interfaces = await NetworkInterface.list(includeLoopback: false);
+      return selectGatewayBindAddress(
+        interfaces.map(
+          (interface) => (name: interface.name, addresses: interface.addresses),
+        ),
+        allowLanHttp: AppSettings().gatewayAllowLanHttp,
+      );
     } catch (_) {
       return InternetAddress.loopbackIPv4;
     }
@@ -2889,11 +3006,13 @@ class RemoteGatewayService {
         ),
       );
       if (tailnet != null) result.add(tailnet.address);
-      for (final iface in interfaces) {
-        if (_isCellularInterfaceName(iface.name)) continue;
-        for (final addr in iface.addresses) {
-          if (_isPrivateLanIPv4(addr) && !result.contains(addr.address)) {
-            result.add(addr.address);
+      if (AppSettings().gatewayAllowLanHttp) {
+        for (final iface in interfaces) {
+          if (_isCellularInterfaceName(iface.name)) continue;
+          for (final addr in iface.addresses) {
+            if (_isPrivateLanIPv4(addr) && !result.contains(addr.address)) {
+              result.add(addr.address);
+            }
           }
         }
       }
@@ -2904,711 +3023,8 @@ class RemoteGatewayService {
     return result;
   }
 
-  Future<void> _handleHttpRequest(HttpRequest request) async {
-    try {
-      if (request.method == 'GET' && request.uri.path == '/') {
-        request.response
-          ..statusCode = HttpStatus.ok
-          ..headers.contentType = ContentType.html
-          ..headers.set(HttpHeaders.serverHeader, 'SimPilot Gateway')
-          ..headers.set(HttpHeaders.cacheControlHeader, 'no-store')
-          ..headers.set('X-Content-Type-Options', 'nosniff')
-          ..headers.set('X-Frame-Options', 'DENY')
-          ..headers.set('Referrer-Policy', 'no-referrer')
-          ..headers.set(
-            'Content-Security-Policy',
-            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-          )
-          ..write(_dashboardHtml);
-        await request.response.close();
-        return;
-      }
-      if (!_authorized(request)) {
-        await _writeJson(request.response, HttpStatus.unauthorized, {'error': 'unauthorized'});
-        return;
-      }
-      final path = request.uri.path;
-      if (request.method == 'GET' && path == '/api/v1/status') {
-        await _writeJson(request.response, HttpStatus.ok, await status());
-      } else if (request.method == 'GET' && path == '/api/v1/profiles') {
-        final profiles = (await listProfiles())
-            .map(_redactHttpProfileMap)
-            .toList(growable: false);
-        await _writeJson(request.response, HttpStatus.ok, {'profiles': profiles});
-      } else if (request.method == 'POST' && path == '/api/v1/default') {
-        await _writeJson(request.response, HttpStatus.ok, await setDefaultProfile());
-      } else if (request.method == 'POST' && path == '/api/v1/switch') {
-        final body = await _readJsonBody(request);
-        final profile = body['profile'];
-        if (profile is! String) throw const RemoteGatewayException('profile_required');
-        final tempMin = body['temporaryMinutes'];
-        final duration = tempMin is num && tempMin > 0
-            ? Duration(minutes: tempMin.toInt().clamp(1, 120))
-            : null;
-        await _writeJson(
-          request.response,
-          HttpStatus.ok,
-          await switchProfile(profile, duration: duration),
-        );
-      } else if (request.method == 'POST' && path == '/api/v1/network/kick') {
-        final ok = await _profiles.accelerateNetworkSearch();
-        await _writeJson(request.response, HttpStatus.ok, {'status': 'kicked', 'success': ok});
-      } else if (request.method == 'GET' && path == '/api/v1/vowifi') {
-        final status = await _profiles.vowifiStatus();
-        await _writeJson(request.response, HttpStatus.ok, {
-          'available': status?.available ?? false,
-          'enabled': status?.enabled ?? false,
-          'mode': status?.mode.value,
-          'roamingEnabled': status?.roamingEnabled ?? false,
-          'roamingMode': status?.roamingMode.value,
-          'error': status?.error,
-        });
-      } else if (request.method == 'POST' && path == '/api/v1/vowifi/enabled') {
-        final body = await _readJsonBody(request);
-        final enabled = body['enabled'];
-        if (enabled is! bool) throw const RemoteGatewayException('enabled_required');
-        final status = await _profiles.setVowifiEnabled(enabled);
-        await _writeJson(request.response, HttpStatus.ok, {
-          'success': status != null,
-          'enabled': status?.enabled ?? false,
-          'mode': status?.mode.value,
-        });
-      } else if (request.method == 'POST' && path == '/api/v1/vowifi/mode') {
-        final body = await _readJsonBody(request);
-        final raw = body['mode'];
-        if (raw is! num) throw const RemoteGatewayException('mode_required');
-        final mode = VowifiCallingMode.fromValue(raw.toInt());
-        if (mode == VowifiCallingMode.unknown) {
-          throw const RemoteGatewayException('mode_invalid');
-        }
-        final status = await _profiles.setVowifiMode(mode);
-        await _writeJson(request.response, HttpStatus.ok, {
-          'success': status != null,
-          'enabled': status?.enabled ?? false,
-          'mode': status?.mode.value,
-        });
-      } else if (request.method == 'POST' && path == '/api/v1/vowifi/reload') {
-        final ok = await _profiles.reloadVowifi();
-        await _writeJson(request.response, HttpStatus.ok, {'success': ok});
-      } else if (request.method == 'POST' && path == '/api/v1/rename') {
-        final body = await _readJsonBody(request);
-        final profile = body['profile'];
-        final alias = body['alias'];
-        if (profile is! String) throw const RemoteGatewayException('profile_required');
-        if (alias is! String) throw const RemoteGatewayException('alias_required');
-        await _writeJson(
-          request.response,
-          HttpStatus.ok,
-          _redactHttpActionMap(await renameProfile(profile, alias)),
-        );
-      } else if (request.method == 'GET' && path == '/api/v1/readers') {
-        await _writeJson(
-          request.response,
-          HttpStatus.ok,
-          {'readers': await listReaders()},
-        );
-      } else if (request.method == 'POST' && path == '/api/v1/reader') {
-        final body = await _readJsonBody(request);
-        final reader = body['reader'];
-        if (reader is! String) throw const RemoteGatewayException('reader_not_found');
-        await _writeJson(
-          request.response,
-          HttpStatus.ok,
-          await selectReader(reader),
-        );
-      } else if (request.method == 'GET' && path == '/api/v1/keepalive') {
-        final rules = (await listKeepAliveRules())
-            .map(_redactHttpKeepAliveMap)
-            .toList(growable: false);
-        await _writeJson(
-          request.response,
-          HttpStatus.ok,
-          {'rules': rules},
-        );
-      } else if (request.method == 'POST' && path == '/api/v1/keepalive') {
-        final body = await _readJsonBody(request);
-        final profile = body['profile'];
-        if (profile is! String) throw const RemoteGatewayException('profile_required');
-        final runNow = _optionalBoolField(
-          body,
-          'runNow',
-          errorCode: 'invalid_run_now',
-        );
-        if (runNow == true) {
-          await _writeJson(
-            request.response,
-            HttpStatus.ok,
-            _redactHttpActionMap(await runKeepAliveNow(profile)),
-          );
-        } else {
-          final rawDays = body['intervalDays'];
-          if (rawDays != null && rawDays is! num) {
-            throw const RemoteGatewayException('invalid_interval_days');
-          }
-          final days = (rawDays as num?)?.toInt() ?? 90;
-          await _writeJson(
-            request.response,
-            HttpStatus.ok,
-            _redactHttpActionMap(
-              await setKeepAliveRule(profile, intervalDays: days),
-            ),
-          );
-        }
-      } else if (request.method == 'POST' && path == '/api/v1/sms/retry') {
-        final delivered = await _retryFailedSms(automatic: false);
-        await _writeJson(
-          request.response,
-          HttpStatus.ok,
-          {'deliveredCount': delivered},
-        );
-      } else if (request.method == 'POST' && path == '/api/v1/download') {
-        final body = await _readJsonBody(request);
-        final code = body['activationCode'];
-        if (code is! String) throw const RemoteGatewayException('activation_code_required');
-        final cc = _optionalStringField(
-          body,
-          'confirmationCode',
-          errorCode: 'invalid_confirmation_code',
-        );
-        await _writeJson(
-          request.response,
-          HttpStatus.ok,
-          _redactHttpActionMap(await downloadProfile(code, confirmationCode: cc)),
-        );
-      } else if (request.method == 'POST' && path == '/api/v1/delete/request') {
-        final body = await _readJsonBody(request);
-        final profile = body['profile'];
-        if (profile is! String) throw const RemoteGatewayException('profile_required');
-        await _writeJson(
-          request.response,
-          HttpStatus.ok,
-          _redactHttpActionMap(await requestDeleteProfile(profile)),
-        );
-      } else if (request.method == 'POST' && path == '/api/v1/delete/confirm') {
-        final body = await _readJsonBody(request);
-        final token = body['token'];
-        if (token is! String) throw const RemoteGatewayException('token_required');
-        final expectedProfile = _optionalStringField(
-          body,
-          'profile',
-          errorCode: 'invalid_profile',
-        );
-        await _writeJson(
-          request.response,
-          HttpStatus.ok,
-          _redactHttpActionMap(
-            await confirmDeleteProfile(token, expectedProfile: expectedProfile),
-          ),
-        );
-      } else if (request.method == 'POST' && path == '/api/v1/delete/cancel') {
-        _pendingDeletion = null;
-        await _writeJson(
-          request.response,
-          HttpStatus.ok,
-          {'status': 'cancelled'},
-        );
-      } else if (request.method == 'POST' && path == '/api/v1/back') {
-        await _writeJson(request.response, HttpStatus.ok, await revertProfile());
-      } else if (request.method == 'GET' && path == '/api/v1/proxy') {
-        final settings = AppSettings();
-        _proxyLinkage.updateConfig(
-          controllerUrl: settings.proxyControllerUrl,
-          secret: settings.proxySecret,
-        );
-        final currentNode = await _proxyLinkage.getCurrentNode(settings.proxyTargetGroup);
-        final groups = await _proxyLinkage.getSelectorGroups();
-        final targetGroupInfo = groups
-            .where((g) => g.name == settings.proxyTargetGroup)
-            .firstOrNull ??
-            (groups.isNotEmpty ? groups.first : null);
-        await _writeJson(request.response, HttpStatus.ok, {
-          'enabled': settings.proxyLinkageEnabled,
-          'controllerUrl': settings.proxyControllerUrl,
-          'targetGroup': settings.proxyTargetGroup,
-          'autoRestore': settings.proxyAutoRestore,
-          'currentNode': currentNode,
-          'lastLinkedNode': _lastLinkedProxyNode,
-          'snapshotNode': _proxySnapshot?.node,
-          'selectorGroups': groups.map((g) => g.name).toList(),
-          if (targetGroupInfo != null)
-            'group': {
-              'name': targetGroupInfo.name,
-              'type': targetGroupInfo.type,
-              'now': targetGroupInfo.now,
-              'all': targetGroupInfo.all,
-            },
-          'customRules': _redactHttpProxyRules(settings.proxyCustomRules),
-        });
-      } else if (request.method == 'POST' && path == '/api/v1/proxy/test') {
-        final body = await _readJsonBody(request).catchError((_) => <String, Object?>{});
-        final settings = AppSettings();
-        final rawControllerUrl = body['controllerUrl'];
-        if (rawControllerUrl != null && rawControllerUrl is! String) {
-          throw const RemoteGatewayException('invalid_controller_url');
-        }
-        final savedUrl = ProxyLinkageService.normalizeControllerUrl(
-          settings.proxyControllerUrl,
-        );
-        final testUrl = rawControllerUrl is String && rawControllerUrl.trim().isNotEmpty
-            ? ProxyLinkageService.normalizeControllerUrl(rawControllerUrl)
-            : savedUrl;
-        if (!ProxyLinkageService.isLoopbackControllerUrl(testUrl)) {
-          throw const RemoteGatewayException('invalid_controller_url');
-        }
-        final rawSecret = _optionalStringField(
-          body,
-          'secret',
-          errorCode: 'invalid_secret',
-        );
-        final explicitSecret = rawSecret != null && rawSecret.trim().isNotEmpty
-            ? rawSecret.trim()
-            : null;
-        final testSecret = explicitSecret ??
-            (testUrl == savedUrl ? settings.proxySecret : null);
-        final testService = ProxyLinkageService(controllerUrl: testUrl, secret: testSecret);
-        try {
-          final conn = await testService.testConnection();
-          final groups = conn.alive ? await testService.getSelectorGroups() : const <ProxyGroupInfo>[];
-          await _writeJson(request.response, HttpStatus.ok, {
-            'alive': conn.alive,
-            'version': conn.version,
-            'error': conn.error == null ? null : _redactSensitiveText(conn.error!),
-            'groups': groups.map((g) => {'name': g.name, 'now': g.now, 'all': g.all}).toList(),
-          });
-        } finally {
-          testService.close();
-        }
-      } else if (request.method == 'POST' && path == '/api/v1/proxy/config') {
-        final body = await _readJsonBody(request);
-        final settings = AppSettings();
-        if (body.containsKey('controllerUrl')) {
-          if (body['controllerUrl'] is! String ||
-              !ProxyLinkageService.isLoopbackControllerUrl(
-                body['controllerUrl'] as String,
-              )) {
-            throw const RemoteGatewayException('invalid_controller_url');
-          }
-        }
-        final secretVal = _optionalStringField(
-          body,
-          'secret',
-          errorCode: 'invalid_secret',
-        );
-        final targetGroupVal = _optionalStringField(
-          body,
-          'targetGroup',
-          errorCode: 'invalid_target_group',
-        );
-        final enabledVal = _optionalBoolField(
-          body,
-          'enabled',
-          errorCode: 'invalid_enabled',
-        );
-        if (body.containsKey('enabled') && enabledVal == null) {
-          throw const RemoteGatewayException('invalid_enabled');
-        }
-        final autoRestoreVal = _optionalBoolField(
-          body,
-          'autoRestore',
-          errorCode: 'invalid_auto_restore',
-        );
-        if (body.containsKey('autoRestore') && autoRestoreVal == null) {
-          throw const RemoteGatewayException('invalid_auto_restore');
-        }
-        Map<String, String>? validatedCustomRules;
-        if (body.containsKey('customRules')) {
-          final rawRules = body['customRules'];
-          if (rawRules is! Map) {
-            throw const RemoteGatewayException('invalid_custom_rules');
-          }
-          if (rawRules.length > _maxProxyCustomRules) {
-            throw const RemoteGatewayException('custom_rules_too_large');
-          }
-          final opaqueToIccid = <String, String>{};
-          final hasOpaqueKey = rawRules.keys.any(
-            (k) => k is String && _opaqueIdPattern.hasMatch(k.trim()),
-          );
-          if (hasOpaqueKey) {
-            for (final existingKey in settings.proxyCustomRules.keys) {
-              final trimmedExisting = existingKey.trim();
-              if (_rawIccidPattern.hasMatch(trimmedExisting)) {
-                opaqueToIccid[_opaqueProfileId(trimmedExisting)] =
-                    trimmedExisting;
-              }
-            }
-            final knownProfiles = await _profiles.listProfiles().catchError(
-              (Object _) => const <RemoteProfileEntry>[],
-            );
-            for (final profile in knownProfiles) {
-              opaqueToIccid[_opaqueProfileId(profile.iccid)] = profile.iccid;
-            }
-          }
-          final map = <String, String>{};
-          for (final entry in rawRules.entries) {
-            final k = entry.key;
-            final v = entry.value;
-            if (k is! String || v is! String) {
-              throw const RemoteGatewayException('invalid_custom_rules');
-            }
-            final cleanKey = k.trim();
-            final cleanVal = v.trim();
-            if (cleanKey.isEmpty ||
-                cleanVal.isEmpty ||
-                cleanKey.length > _maxProxyRuleFieldLength ||
-                cleanVal.length > _maxProxyRuleFieldLength) {
-              throw const RemoteGatewayException('invalid_custom_rules');
-            }
-            final String resolvedKey;
-            if (_opaqueIdPattern.hasMatch(cleanKey)) {
-              final matchedIccid = opaqueToIccid[cleanKey.toLowerCase()];
-              if (matchedIccid == null) {
-                throw const RemoteGatewayException('profile_not_found');
-              }
-              resolvedKey = matchedIccid;
-            } else {
-              resolvedKey = cleanKey;
-            }
-            map[resolvedKey] = cleanVal;
-          }
-          validatedCustomRules = map;
-        }
-        if (enabledVal != null) {
-          await settings.setProxyLinkageEnabled(enabledVal);
-        }
-        if (body['controllerUrl'] is String) {
-          await settings.setProxyControllerUrl(
-            ProxyLinkageService.normalizeControllerUrl(
-              body['controllerUrl'] as String,
-            ),
-          );
-        }
-        if (body.containsKey('secret')) {
-          await settings.setProxySecret(secretVal);
-        }
-        if (targetGroupVal != null) {
-          await settings.setProxyTargetGroup(targetGroupVal);
-        }
-        if (autoRestoreVal != null) {
-          await settings.setProxyAutoRestore(autoRestoreVal);
-        }
-        if (validatedCustomRules != null) {
-          await settings.setProxyCustomRules(validatedCustomRules);
-        }
-        _proxyLinkage.updateConfig(
-          controllerUrl: settings.proxyControllerUrl,
-          secret: settings.proxySecret,
-        );
-        await _writeJson(request.response, HttpStatus.ok, {'status': 'saved'});
-      } else if (request.method == 'POST' && path == '/api/v1/proxy/switch') {
-        final body = await _readJsonBody(request);
-        final settings = AppSettings();
-        _proxyLinkage.updateConfig(
-          controllerUrl: settings.proxyControllerUrl,
-          secret: settings.proxySecret,
-        );
-        final group = _optionalStringField(
-              body,
-              'group',
-              errorCode: 'invalid_target_group',
-            ) ??
-            settings.proxyTargetGroup;
-        final node = body['node'];
-        if (node is! String) throw const RemoteGatewayException('node_required');
-        final res = await _proxyLinkage.selectNode(group, node);
-        if (res.success) {
-          _lastLinkedProxyNode = node;
-        }
-        await _writeJson(request.response, HttpStatus.ok, res.toJson());
-      } else if (request.method == 'GET' && path == '/api/v1/location') {
-        await _writeJson(request.response, HttpStatus.ok, await locationStatus());
-      } else if (request.method == 'POST' && path == '/api/v1/location') {
-        final body = await _readJsonBody(request);
-        final rawLat = body['latitude'];
-        final rawLng = body['longitude'];
-        final latitude = rawLat is num ? rawLat.toDouble() : null;
-        final longitude = rawLng is num ? rawLng.toDouble() : null;
-        if (latitude == null ||
-            longitude == null ||
-            !latitude.isFinite ||
-            !longitude.isFinite) {
-          throw const RemoteGatewayException('coordinates_required');
-        }
-        if (latitude < -90 || latitude > 90) {
-          throw const RemoteGatewayException('latitude_out_of_range');
-        }
-        if (longitude < -180 || longitude > 180) {
-          throw const RemoteGatewayException('longitude_out_of_range');
-        }
-        final label = _optionalStringField(
-          body,
-          'label',
-          errorCode: 'invalid_label',
-        )?.trim();
-        final mode = _optionalStringField(
-          body,
-          'mode',
-          errorCode: 'invalid_mode',
-        );
-        final ok = await applyManualLocation(
-          latitude: latitude,
-          longitude: longitude,
-          label: label == null || label.isEmpty ? '远程指定位置' : label,
-          mode: mode,
-        );
-        await _writeJson(
-          request.response,
-          ok ? HttpStatus.ok : HttpStatus.conflict,
-          {
-            'success': ok,
-            if (!ok) 'error': 'injection_failed',
-            ...await locationStatus(),
-          },
-        );
-      } else if (request.method == 'DELETE' && path == '/api/v1/location') {
-        final ok = await stopMockLocation();
-        await _writeJson(request.response, HttpStatus.ok, {
-          'success': ok,
-          ...await locationStatus(),
-        });
-      } else if (request.method == 'GET' && path == '/api/v1/dashboard') {
-        await _writeJson(request.response, HttpStatus.ok, await _dashboardPayload());
-      } else if (request.method == 'GET' && path == '/api/v1/sms/history') {
-        final limit = int.tryParse(request.uri.queryParameters['limit'] ?? '') ?? 50;
-        final entries = await _smsRelay.loadHistory().catchError(
-          (Object _) => const <SmsHistoryEntry>[],
-        );
-        final sorted = entries.toList()
-          ..sort((a, b) => b.receivedAtMillis.compareTo(a.receivedAtMillis));
-        await _writeJson(request.response, HttpStatus.ok, {
-          'messages': sorted.take(limit.clamp(1, 200)).map((entry) => {
-                'id': entry.id,
-                'sender': entry.sender,
-                'body': entry.body,
-                if (entry.otp != null) 'otp': entry.otp,
-                'slotIndex': entry.slotIndex,
-                'carrierName': entry.carrierName,
-                'receivedAtMillis': entry.receivedAtMillis,
-                'mode': entry.mode,
-                'delivered': entry.delivered,
-                if (entry.errorCode != null) 'errorCode': entry.errorCode,
-              }).toList(growable: false),
-        });
-      } else if (request.method == 'POST' && path == '/api/v1/dataguard') {
-        final body = await _readJsonBody(request);
-        final settings = AppSettings();
-        final enabledVal = _optionalBoolField(
-          body,
-          'enabled',
-          errorCode: 'invalid_enabled',
-        );
-        if (body.containsKey('enabled') && enabledVal == null) {
-          throw const RemoteGatewayException('invalid_enabled');
-        }
-        final restoreOnRevertVal = _optionalBoolField(
-          body,
-          'restoreOnRevert',
-          errorCode: 'invalid_restore_on_revert',
-        );
-        if (body.containsKey('restoreOnRevert') && restoreOnRevertVal == null) {
-          throw const RemoteGatewayException('invalid_restore_on_revert');
-        }
-        if (enabledVal != null) {
-          await settings.setDataGuardEnabled(enabledVal);
-        }
-        if (restoreOnRevertVal != null) {
-          await settings.setDataGuardRestoreOnRevert(restoreOnRevertVal);
-        }
-        final capabilities = await _dataGuard.capabilities();
-        await _writeJson(request.response, HttpStatus.ok, {
-          'enabled': settings.dataGuardEnabled,
-          'restoreOnRevert': settings.dataGuardRestoreOnRevert,
-          'capabilities': capabilities.toJson(),
-        });
-      } else if (request.method == 'POST' && path == '/api/v1/dataguard/apply') {
-        final body = await _readJsonBody(request);
-        final rawSub = body['subscriptionId'];
-        if (rawSub != null && rawSub is! num) {
-          throw const RemoteGatewayException('invalid_subscription_id');
-        }
-        final requested = rawSub is num ? rawSub.toInt() : null;
-        if (requested == null && _session?.guardSubscriptionId == null) {
-          await _refreshCachedNetworkSnapshot();
-        }
-        final subId = requested ?? _session?.guardSubscriptionId ??
-            (_networkStatus?.subscriptions ?? const <NetworkStatusSubscription>[])
-                .map((s) => s.subscriptionId)
-                .firstWhere((id) => id >= 0, orElse: () => -1);
-        if (subId < 0) {
-          throw const RemoteGatewayException('subscription_not_found');
-        }
-        final result = await _dataGuard.lockdown(subId);
-        _lastGuardResult = result;
-        await _writeJson(request.response, HttpStatus.ok, result.toJson());
-      } else if (request.method == 'POST' && path == '/api/v1/bot') {
-        final body = await _readJsonBody(request);
-        final payload = await _executeLocalBotCommand(
-          text: _optionalStringField(body, 'text', errorCode: 'invalid_text'),
-          callbackData: _optionalStringField(
-            body,
-            'callbackData',
-            errorCode: 'invalid_callback_data',
-          ),
-        );
-        await _writeJson(request.response, HttpStatus.ok, payload);
-      } else if (request.method == 'POST' && path == '/api/v1/webhook/configure') {
-        final bearerAuthenticated = _hasValidBearerToken(request);
-        final body = await _readJsonBody(request);
-        final endpoint = _optionalStringField(
-          body,
-          'endpoint',
-          errorCode: 'invalid_endpoint',
-        )?.trim();
-        final token = _optionalStringField(
-          body,
-          'token',
-          errorCode: 'token_required',
-        )?.trim();
-        final enabled = _optionalBoolField(
-              body,
-              'enabled',
-              errorCode: 'invalid_enabled',
-            ) ??
-            true;
-        if (endpoint == null || !SmsRelayService.isSecureEndpoint(endpoint)) {
-          throw const RemoteGatewayException('invalid_endpoint');
-        }
-        if (!bearerAuthenticated && !_isLoopbackWebhookEndpoint(endpoint)) {
-          await _writeJson(
-            request.response,
-            HttpStatus.unauthorized,
-            {'error': 'unauthorized'},
-          );
-          return;
-        }
-        if (token == null || token.isEmpty) {
-          throw const RemoteGatewayException('token_required');
-        }
-        if (!_webhookTokenPattern.hasMatch(token)) {
-          throw const RemoteGatewayException('invalid_token');
-        }
-        await _smsRelay.saveConfiguration(
-          mode: SmsRelayMode.webhook,
-          endpoint: endpoint,
-          telegramChatId: null,
-          token: token,
-          enabled: enabled,
-        );
-        _configuration = await _smsRelay.loadGatewayConfiguration();
-        await _writeJson(request.response, HttpStatus.ok, {
-          'status': 'saved',
-          'endpoint': endpoint,
-          // The apiToken is deliberately not echoed: this endpoint is reachable
-          // from loopback without credentials, so returning it would hand the
-          // gateway token to any app on the phone. The hub authenticates with
-          // the webhook token it already owns.
-        });
-      } else if (request.method == 'GET' && path == '/api/v1/vowifi/external/status') {
-        await _writeJson(
-          request.response,
-          HttpStatus.ok,
-          buildExternalVoWifiSnapshot(),
-        );
-      } else if (request.method == 'POST' && path == '/api/v1/vowifi/external/connect') {
-        final body = await _readJsonBody(request);
-        await _writeJson(
-          request.response,
-          HttpStatus.ok,
-          await _connectExternalVoWifi(body),
-        );
-      } else if (request.method == 'POST' && path == '/api/v1/vowifi/external/disconnect') {
-        final svc = VoWifiSessionOwner.instance.service;
-        if (svc != null && svc.active) {
-          await svc.stop();
-        }
-        await _writeJson(request.response, HttpStatus.ok, {'status': 'stopped'});
-      } else if (request.method == 'POST' && path == '/api/v1/vowifi/external/sms') {
-        final body = await _readJsonBody(request);
-        final peer = (body['peer'] as String?)?.trim() ?? '';
-        final message = (body['message'] as String?)?.trim() ?? '';
-        if (peer.isEmpty) throw const RemoteGatewayException('peer_required');
-        if (message.isEmpty) throw const RemoteGatewayException('message_required');
-        if (message.length > 1000) {
-          throw const RemoteGatewayException('message_too_long');
-        }
-        final svc = VoWifiSessionOwner.instance.activeService;
-        if (svc == null || !svc.messagingReady) {
-          throw const RemoteGatewayException('vowifi_not_ready');
-        }
-        await svc.sendSms(peer, message);
-        await _writeJson(request.response, HttpStatus.ok, {
-          'status': 'sent',
-          'peer': peer,
-          'lineKey': svc.lineKey,
-        });
-      } else if (request.method == 'POST' && path == '/api/v1/vowifi/external/ussd') {
-        final body = await _readJsonBody(request);
-        final code = (body['code'] as String?)?.trim() ?? '';
-        if (code.isEmpty) throw const RemoteGatewayException('ussd_code_required');
-        final svc = VoWifiSessionOwner.instance.activeService;
-        if (svc == null || !svc.registered) {
-          throw const RemoteGatewayException('vowifi_not_ready');
-        }
-        final res = await svc.sendUssd(code);
-        await _writeJson(request.response, HttpStatus.ok, {
-          'status': 'ok',
-          'code': code,
-          'result': res,
-        });
-      } else if (request.method == 'GET' && path == '/api/v1/cards/ledger') {
-        await _writeJson(
-          request.response,
-          HttpStatus.ok,
-          await buildCardLedgerSnapshot(),
-        );
-      } else if (request.method == 'POST' && path == '/api/v1/cards/ledger/keepalive') {
-        final body = await _readJsonBody(request);
-        final iccid = (body['iccid'] as String?)?.trim() ?? '';
-        if (iccid.isEmpty) throw const RemoteGatewayException('iccid_required');
-        final fromToday = body['fromToday'] is bool ? body['fromToday'] as bool : true;
-        final deductCost = body['deductCost'] is bool ? body['deductCost'] as bool : false;
-        final existing = await CardLedgerService().getLedger(iccid);
-        if (existing == null) {
-          throw const RemoteGatewayException('ledger_not_found');
-        }
-        final updated = await CardLedgerService().markKeepAliveDone(
-          iccid,
-          fromToday: fromToday,
-          deductedCost: deductCost ? existing.cycleCost : null,
-        );
-        await _writeJson(request.response, HttpStatus.ok, {
-          'status': 'updated',
-          'iccid': updated?.iccid ?? iccid,
-          'nextExpiryMs': updated?.nextExpiryMs,
-          'balance': updated?.balance,
-        });
-      } else if (request.method == 'GET' && path == '/api/v1/logs') {
-        await _writeJson(request.response, HttpStatus.ok, {
-          'failures': _recentFailures,
-        });
-      } else {
-        await _writeJson(request.response, HttpStatus.notFound, {'error': 'not_found'});
-      }
-    } catch (error) {
-      final code = _errorCode(error);
-      final statusCode = error is RemoteGatewayException ? HttpStatus.conflict : HttpStatus.internalServerError;
-      _recordFailure(request.uri.path, error, code);
-      try {
-        await _writeJson(request.response, statusCode, {
-          'error': code,
-          'detail': _redactSensitiveText(error.toString()),
-        });
-      } catch (_) {
-        try {
-          await request.response.close();
-        } catch (_) {}
-      }
-    }
-  }
+  Future<void> _handleHttpRequest(HttpRequest request) =>
+      _dispatchHttpRequest(request);
 
   /// Builds a JSON-safe snapshot of the active external-reader VoWiFi session.
   @visibleForTesting
@@ -3830,7 +3246,9 @@ class RemoteGatewayService {
     return false;
   }
 
-  bool _isUnauthenticatedAdbBootstrapAllowed(HttpRequest request) {
+  static final RegExp _adbBootstrapTicketPattern = RegExp(r'^[0-9a-f]{48}$');
+
+  Future<bool> _isAdbBootstrapAuthorized(HttpRequest request) async {
     final config = _configuration;
     if (config == null) return false;
     final hasExistingWebhookToken =
@@ -3840,15 +3258,25 @@ class RemoteGatewayService {
         request.headers.value('sec-fetch-site') != null) {
       return false;
     }
-    return request.method == 'POST' &&
-        request.uri.path == '/api/v1/webhook/configure' &&
-        request.headers.value('X-Adb-Bootstrap') == '1' &&
-        request.connectionInfo?.remoteAddress.isLoopback == true;
+    if (request.method != 'POST' ||
+        request.uri.path != '/api/v1/webhook/configure' ||
+        request.connectionInfo?.remoteAddress.isLoopback != true) {
+      return false;
+    }
+    // The header must carry a ticket issued to the ADB shell user. The old
+    // constant value `1` could be sent by any app on the phone.
+    final ticket = request.headers.value('X-Adb-Bootstrap')?.trim() ?? '';
+    if (!_adbBootstrapTicketPattern.hasMatch(ticket)) return false;
+    try {
+      return await _adbBootstrapTicketValidator(ticket);
+    } catch (error) {
+      _log.fine('ADB bootstrap ticket check failed: ${error.runtimeType}');
+      return false;
+    }
   }
 
-  bool _authorized(HttpRequest request) =>
-      _hasValidBearerToken(request) ||
-      _isUnauthenticatedAdbBootstrapAllowed(request);
+  Future<bool> _authorized(HttpRequest request) async =>
+      _hasValidBearerToken(request) || await _isAdbBootstrapAuthorized(request);
 
   bool _constantTimeEquals(String left, String right) {
     if (left.length != right.length) return false;
@@ -4365,6 +3793,16 @@ class RemoteGatewayService {
       reply = await _executeTelegramCommand('delete_confirm', data.substring(7));
     } else if (data == 'del_cancel') {
       reply = await _executeTelegramCommand('delete_cancel', '');
+    } else if (data.startsWith('vwsms_ok:')) {
+      reply = await _confirmTelegramVoWifiSms(data.substring(9).trim());
+    } else if (data == 'vwsms_no') {
+      _pendingVoWifiSms = null;
+      reply = const _TelegramReply(
+        '⚪ 已取消本次 VoWiFi 短信发送。',
+        keyboard: [
+          [_TelegramButton('⬅️ 查看状态', 'cmd:vowifi', style: 'primary')],
+        ],
+      );
     }
     if (reply != null && editableMessageId != null) {
       return reply.withEditMessageId(editableMessageId);
@@ -4595,22 +4033,22 @@ class RemoteGatewayService {
 
   static List<_TelegramButton> _primaryNavRow(String activeDomain) => [
     _TelegramButton(
-      activeDomain == 'cards' ? '✅ [卡片矩阵]' : '💠 卡片矩阵',
+      activeDomain == 'cards' ? '✅ 矩阵' : '💠 矩阵',
       'cmd:list',
       style: activeDomain == 'cards' ? 'primary' : null,
     ),
     _TelegramButton(
-      activeDomain == 'linkage' ? '✅ [3D联动]' : '🛰️ 3D联动',
+      activeDomain == 'linkage' ? '✅ 联动' : '🛰️ 联动',
       'cmd:status',
       style: activeDomain == 'linkage' ? 'primary' : null,
     ),
     _TelegramButton(
-      activeDomain == 'comms' ? '✅ [通信接码]' : '💬 通信接码',
+      activeDomain == 'comms' ? '✅ 接码' : '💬 接码',
       'cmd:tunnel',
       style: activeDomain == 'comms' ? 'primary' : null,
     ),
     _TelegramButton(
-      activeDomain == 'vault' ? '✅ [金库保号]' : '🛡️ 金库保号',
+      activeDomain == 'vault' ? '✅ 保号' : '🛡️ 保号',
       'cmd:keepalive',
       style: activeDomain == 'vault' ? 'primary' : null,
     ),
@@ -4618,22 +4056,22 @@ class RemoteGatewayService {
 
   static List<_TelegramButton> _linkageSubTabRow(String activeSub) => [
     _TelegramButton(
-      activeSub == 'status' ? '✅ [基带态势]' : '📡 基带态势',
+      activeSub == 'status' ? '✅ 基带' : '📡 基带',
       'cmd:status',
       style: activeSub == 'status' ? 'primary' : null,
     ),
     _TelegramButton(
-      activeSub == 'guard' ? '✅ [流量卫士]' : '🛡️ 流量卫士',
+      activeSub == 'guard' ? '✅ 卫士' : '🛡️ 卫士',
       'cmd:guard',
       style: activeSub == 'guard' ? 'primary' : null,
     ),
     _TelegramButton(
-      activeSub == 'proxy' ? '✅ [代理联动]' : '🌐 代理联动',
+      activeSub == 'proxy' ? '✅ 代理' : '🌐 代理',
       'cmd:proxy',
       style: activeSub == 'proxy' ? 'primary' : null,
     ),
     _TelegramButton(
-      activeSub == 'location' ? '✅ [虚拟定位]' : '📍 虚拟定位',
+      activeSub == 'location' ? '✅ 定位' : '📍 定位',
       'cmd:location',
       style: activeSub == 'location' ? 'primary' : null,
     ),
@@ -4641,17 +4079,17 @@ class RemoteGatewayService {
 
   static List<_TelegramButton> _commsSubTabRow(String activeSub) => [
     _TelegramButton(
-      activeSub == 'tunnel' ? '✅ 【接码通道】' : '🔐 接码通道',
+      activeSub == 'tunnel' ? '✅ 接码通道' : '🔐 接码通道',
       'cmd:tunnel',
       style: activeSub == 'tunnel' ? 'primary' : null,
     ),
     _TelegramButton(
-      activeSub == 'sms_recent' ? '✅ 【最近收码】' : '📩 最近收码',
+      activeSub == 'sms_recent' ? '✅ 最近收码' : '📩 最近收码',
       'cmd:sms_recent',
       style: activeSub == 'sms_recent' ? 'primary' : null,
     ),
     _TelegramButton(
-      activeSub == 'vowifi' ? '✅ 【VoWiFi】' : '📶 VoWiFi',
+      activeSub == 'vowifi' ? '✅ VoWiFi' : '📶 VoWiFi',
       'cmd:vowifi',
       style: activeSub == 'vowifi' ? 'primary' : null,
     ),
@@ -4659,22 +4097,22 @@ class RemoteGatewayService {
 
   static List<_TelegramButton> _vaultSubTabRow(String activeSub) => [
     _TelegramButton(
-      activeSub == 'keepalive' ? '✅ [自动保号]' : '⏱️ 自动保号',
+      activeSub == 'keepalive' ? '✅ 保号' : '⏱️ 保号',
       'cmd:keepalive',
       style: activeSub == 'keepalive' ? 'primary' : null,
     ),
     _TelegramButton(
-      activeSub == 'ledger' ? '✅ [保号账本]' : '📒 保号账本',
+      activeSub == 'ledger' ? '✅ 账本' : '📒 账本',
       'cmd:ledger',
       style: activeSub == 'ledger' ? 'primary' : null,
     ),
     _TelegramButton(
-      activeSub == 'vault' ? '✅ [囤卡库]' : '🗄️ 囤卡库',
+      activeSub == 'vault' ? '✅ 囤卡' : '🗄️ 囤卡',
       'cmd:vault',
       style: activeSub == 'vault' ? 'primary' : null,
     ),
     _TelegramButton(
-      activeSub == 'bindings' ? '✅ [绑定台账]' : '🔗 绑定台账',
+      activeSub == 'bindings' ? '✅ 绑定' : '🔗 绑定',
       'cmd:bindings',
       style: activeSub == 'bindings' ? 'primary' : null,
     ),
@@ -4682,12 +4120,12 @@ class RemoteGatewayService {
 
   static List<List<_TelegramButton>> _mainMenuKeyboard({String? cfWebAppUrl}) => [
     const [
-      _TelegramButton('💠 卡片矩阵 · 选卡切卡', 'cmd:list', style: 'success'),
-      _TelegramButton('🛰️ 3D 联动 · 基带态势', 'cmd:status', style: 'primary'),
+      _TelegramButton('💠 卡片矩阵 · 选卡', 'cmd:list', style: 'success'),
+      _TelegramButton('🛰️ 3D联动 · 基带', 'cmd:status', style: 'primary'),
     ],
     const [
-      _TelegramButton('💬 通信接码 · 通道收码', 'cmd:tunnel', style: 'primary'),
-      _TelegramButton('🛡️ 金库保号 · 自动保号', 'cmd:keepalive', style: 'primary'),
+      _TelegramButton('💬 通信接码 · 收码', 'cmd:tunnel', style: 'primary'),
+      _TelegramButton('🛡️ 金库保号 · 巡航', 'cmd:keepalive', style: 'primary'),
     ],
     const [
       _TelegramButton('🛡️ 流量卫士', 'cmd:guard'),
@@ -4697,20 +4135,20 @@ class RemoteGatewayService {
     const [
       _TelegramButton('📩 最近收码', 'cmd:sms_recent'),
       _TelegramButton('📶 VoWiFi', 'cmd:vowifi'),
-      _TelegramButton('💳 卡槽与芯片', 'cmd:readers'),
+      _TelegramButton('💳 卡槽芯片', 'cmd:readers'),
     ],
     const [
       _TelegramButton('📒 保号账本', 'cmd:ledger'),
-      _TelegramButton('🗄️ 囤卡保险箱', 'cmd:vault'),
+      _TelegramButton('🗄️ 囤卡金库', 'cmd:vault'),
       _TelegramButton('🔗 绑定台账', 'cmd:bindings'),
     ],
     [
       const _TelegramButton('🏠 切回主卡', 'cmd:back'),
       const _TelegramButton('⭐ 设为主卡', 'cmd:default'),
       if (cfWebAppUrl != null)
-        _TelegramButton.webApp('🔐 Web 接码舱', cfWebAppUrl, style: 'success')
+        _TelegramButton.webApp('🔐 接码舱', cfWebAppUrl, style: 'success')
       else
-        const _TelegramButton('📥 远程下卡说明', 'cmd:download'),
+        const _TelegramButton('📥 远程写卡', 'cmd:download'),
     ],
   ];
 
@@ -4752,10 +4190,10 @@ class RemoteGatewayService {
     if (id.startsWith('89882') || id.startsWith('89883')) return 'GL';
 
     final a = alias.trim().toLowerCase();
-    if (RegExp(r'elisa|爱沙尼亚|\+372\b|(?<![a-z])ee(?![a-z])').hasMatch(a)) {
+    if (RegExp(r'elisa|estonia|爱沙尼亚|乌龟|\+372\b').hasMatch(a)) {
       return 'EE';
     }
-    if (RegExp(r'voxi|giffgaff|vodafone|three|英国|英卡|\+44\b|(?<![a-z])(uk|gb)(?![a-z])').hasMatch(a)) {
+    if (RegExp(r'voxi|giffgaff|vodafone|three|英国|英卡|\+44\b|(?<![a-z])(?:uk|gb)(?![a-z])|(?<![a-z])ee\s*(?:uk|gb|5g|4g|sim|esim)(?![a-z])').hasMatch(a)) {
       return 'GB';
     }
     if (RegExp(r'club\s*sim|csl|哈哈|香港|港卡|\+852\b|(?<![a-z])hk(?![a-z])').hasMatch(a)) {
@@ -4970,21 +4408,21 @@ class RemoteGatewayService {
     return '${String.fromCharCodes(out)}…';
   }
 
-  static String _formatNvramUnicodeBar(int freeBytes, {int segments = 10}) {
+  static String _formatNvramUnicodeBar(int freeBytes, {int segments = 8}) {
     const referenceTotalBytes = 512 * 1024;
     final denom = max(referenceTotalBytes, freeBytes);
     final filled = freeBytes <= 0
         ? 0
         : ((freeBytes / denom) * segments).round().clamp(1, segments);
-    return '${'█' * filled}${'░' * (segments - filled)}';
+    return '${'▰' * filled}${'▱' * (segments - filled)}';
   }
 
-  static String _formatPercentUnicodeBar(int percent, {int segments = 10}) {
+  static String _formatPercentUnicodeBar(int percent, {int segments = 8}) {
     final clamped = percent.clamp(0, 100);
     final filled = clamped <= 0
         ? 0
         : ((clamped / 100.0) * segments).round().clamp(1, segments);
-    return '${'█' * filled}${'░' * (segments - filled)}';
+    return '${'▰' * filled}${'▱' * (segments - filled)}';
   }
 
   String _format3dLinkageTriad({required bool hasActiveCard}) {
@@ -5004,46 +4442,10 @@ class RemoteGatewayService {
         '<code>${locOk ? '🟢' : '⚪'} 定位</code>';
   }
 
-  static String _formatSplitOtpPreview(String rawOtp) {
-    final clean = rawOtp.trim();
-    if (clean.length < 4) return clean;
-    final dashIdx = clean.indexOf('-');
-    if (dashIdx > 0 && dashIdx < clean.length - 1) {
-      final prefix = clean.substring(0, dashIdx + 1);
-      final digits = clean.substring(dashIdx + 1);
-      if (digits.length >= 4) {
-        final mid = (digits.length + 1) ~/ 2;
-        return '$prefix${digits.substring(0, mid)} • ${digits.substring(mid)}';
-      }
-    }
-    final mid = (clean.length + 1) ~/ 2;
-    return '${clean.substring(0, mid)} • ${clean.substring(mid)}';
-  }
+  static String _formatSplitOtpPreview(String rawOtp) =>
+      formatSplitOtpPreview(rawOtp);
 
-  static String? _extractOtpFromSmsBody(String body) {
-    final kw = RegExp(
-      r'(?:验证码|驗證碼|动态码|校验码|verification\s*code|security\s*code|auth(?:entication)?\s*code|login\s*code|passcode|otp|pin|code)[^0-9A-Za-z]{0,16}((?:[A-Z]-)?[0-9]{4,8})(?![0-9])',
-      caseSensitive: false,
-    ).firstMatch(body);
-    if (kw != null && (kw.group(1)?.isNotEmpty ?? false)) {
-      return kw.group(1);
-    }
-    final prefixed = RegExp(r'\b([A-Z]-[0-9]{4,8})\b').firstMatch(body);
-    if (prefixed != null && (prefixed.group(1)?.isNotEmpty ?? false)) {
-      return prefixed.group(1);
-    }
-    final candidates = RegExp(r'(?<![0-9+-])([0-9]{4,8})(?![0-9])')
-        .allMatches(body)
-        .map((m) => m.group(1)!)
-        .where((t) {
-          if (t.length != 4) return true;
-          final yr = int.tryParse(t);
-          return yr == null || yr < 1990 || yr > 2035;
-        })
-        .toList();
-    if (candidates.isEmpty) return null;
-    return candidates.where((c) => c.length == 6).firstOrNull ?? candidates.first;
-  }
+  static String? _extractOtpFromSmsBody(String body) => extractOtpCode(body);
 
   Future<String?> _resolveCfMiniAppUrl([SmsRelayConfiguration? preloaded]) async {
     try {
@@ -5104,7 +4506,7 @@ class RemoteGatewayService {
         ? '<code>🟢 每 ${kaRule.intervalDays} 天</code> · 下次 <code>${DateTime.fromMillisecondsSinceEpoch(kaRule.nextRunEpochMillis).toIso8601String().substring(0, 10)}</code>'
         : '⚪ <i>未开启自动切卡保号</i>';
     final text = StringBuffer()
-      ..writeln('💠 <b>SimPilot · 单卡精细管理面板</b>  <code>#$slot</code> <code>$flag $iso</code>')
+      ..writeln('💠 <b>SimPilot · 单卡精细管理面板</b>  <code>#$slot $flag</code>')
       ..writeln('<blockquote>')
       ..writeln('💳 <b>卡片名称：</b>$flag <b>【$safeName】</b>')
       ..writeln('🔢 <b>ICCID：</b><code>$safeMaskedIccid</code>')
@@ -5155,7 +4557,7 @@ class RemoteGatewayService {
       if (target.enabled) ...[
         [
           _TelegramButton(
-            isDefault ? '✅ 【已设为默认主卡】' : '⭐ 设为默认主卡',
+            isDefault ? '✅ 已设为默认主卡' : '⭐ 设为默认主卡',
             'cmd:default',
             style: isDefault ? 'success' : 'primary',
           ),
@@ -5163,7 +4565,7 @@ class RemoteGatewayService {
         ],
         [
           _TelegramButton(
-            kaRule != null ? '✅ 【自动保号 · ${kaRule.intervalDays}天】' : '⏱️ 配置保号周期',
+            kaRule != null ? '✅ 自动保号 · ${kaRule.intervalDays}天' : '⏱️ 配置保号周期',
             'ka_panel:$slot',
             style: kaRule != null ? 'success' : null,
           ),
@@ -5176,7 +4578,7 @@ class RemoteGatewayService {
         ],
         [
           _TelegramButton(
-            kaRule != null ? '✅ 【自动保号 · ${kaRule.intervalDays}天】' : '⏱️ 配置保号周期',
+            kaRule != null ? '✅ 自动保号 · ${kaRule.intervalDays}天' : '⏱️ 配置保号周期',
             'ka_panel:$slot',
             style: kaRule != null ? 'success' : null,
           ),
@@ -5187,6 +4589,7 @@ class RemoteGatewayService {
         _TelegramButton('⬅️ 返回卡片矩阵', 'cmd:list'),
         _TelegramButton('🛰️ 基带态势', 'cmd:status'),
       ],
+      _primaryNavRow('cards'),
     ];
     return _TelegramReply(text.toString(), keyboard: rows);
   }
@@ -5223,8 +4626,8 @@ class RemoteGatewayService {
             ),
           ],
         const [
-          _TelegramButton('💳 切换卡槽与芯片', 'cmd:readers', style: 'primary'),
-          _TelegramButton('📥 远程下卡说明', 'cmd:download'),
+          _TelegramButton('💳 卡槽与芯片', 'cmd:readers', style: 'primary'),
+          _TelegramButton('📥 远程写卡', 'cmd:download'),
         ],
         _primaryNavRow('cards'),
       ];
@@ -5330,12 +4733,13 @@ class RemoteGatewayService {
     }
     buffer.writeln(
       _telegramListTempMode
-          ? '⚡ <b>点卡模式：</b><code>✅</code> <b>【5分临时接码】</b> <i>(到期自动回主卡)</i>'
-          : '📌 <b>点卡模式：</b><code>✅</code> <b>【持久切卡】</b> <i>(长驻不自动回滚)</i>',
+          ? '⚡ <b>点卡模式：</b><code>✅ 5分临时接码</code> <i>(自动回主卡)</i>'
+          : '📌 <b>点卡模式：</b><code>✅ 持久切卡</code> <i>(长驻不回滚)</i>',
     );
     buffer.writeln('</blockquote>');
 
     const maxButtonProfiles = 40;
+    final useTwoColCards = rawProfiles.where((p) => !p.enabled).length <= 12;
     _TelegramButton? activeHeroButton;
     final standbyButtons = <_TelegramButton>[];
     for (var i = 0; i < profiles.length; i++) {
@@ -5355,29 +4759,35 @@ class RemoteGatewayService {
       final idxLabel = (i + 1).toString().padLeft(2, '0');
       if (active) {
         buffer.writeln(
-          '<code>$idxLabel</code> 🟢 $flag <code>··${_escapeHtml(suffix)}</code>  <b>【${_escapeHtml(alias)}】</b> <code>🟢驻网</code>$defBadge$kaBadge',
+          '<code>$idxLabel</code> 🟢 $flag <code>··${_escapeHtml(suffix)}</code> <b>【${_escapeHtml(alias)}】</b> <code>驻网</code>$defBadge$kaBadge',
         );
       } else {
         buffer.writeln(
-          '<code>$idxLabel</code> ⚪ $flag <code>··${_escapeHtml(suffix)}</code>  <b>${_escapeHtml(alias)}</b>$defBadge$kaBadge',
+          '<code>$idxLabel</code> ⚪ $flag <code>··${_escapeHtml(suffix)}</code> <b>${_escapeHtml(alias)}</b>$defBadge$kaBadge',
         );
       }
 
       if (i < maxButtonProfiles) {
         if (active) {
           activeHeroButton = _TelegramButton(
-            '🟢 【#${i + 1} $flag ${_clipDisplay(alias, maxUnits: 14)} · 驻网中 ▸ 管理】',
+            '🟢 #${i + 1} $flag ${_clipDisplay(alias, maxUnits: 16)} · 驻网中 ▸ 管理',
             'card_panel:${i + 1}',
             style: 'success',
           );
         } else {
           if (_telegramListTempMode) {
-            final gridName = _clipDisplay(alias, maxUnits: 10);
+            final gridName = _clipDisplay(
+              alias,
+              maxUnits: useTwoColCards ? 14 : 9,
+            );
             standbyButtons.add(
               _TelegramButton('$flag #${i + 1} $gridName', 'use_temp:${i + 1}'),
             );
           } else {
-            final gridName = _clipDisplay(alias, maxUnits: 8);
+            final gridName = _clipDisplay(
+              alias,
+              maxUnits: useTwoColCards ? 12 : 7,
+            );
             standbyButtons.add(
               _TelegramButton('$flag 📌 #${i + 1} $gridName', 'use:${i + 1}'),
             );
@@ -5396,7 +4806,7 @@ class RemoteGatewayService {
       buffer.writeln('🆔 <b>EID</b>  <code>${_escapeHtml(cardInfo.eid!)}</code>');
     }
     buffer
-      ..writeln('💡 <i>点绿键管理驻网卡 · 展开看远程写卡指引</i>')
+      ..writeln('💡 <i>点绿键管理驻网卡 · 展开看写卡指引</i>')
       ..writeln('📷 <b>扫码写卡：</b>直发 eSIM 二维码图片，离线解码写入')
       ..writeln('🔑 <b>激活码写卡：</b>直接粘贴发送 <code>LPA:1\$smdp\$匹配码</code>')
       ..write('🛡️ <b>防误删保护：</b>需手动发 <code>/delete 序号</code> 二步确认</blockquote>');
@@ -5404,20 +4814,23 @@ class RemoteGatewayService {
     final rows = <List<_TelegramButton>>[
       [
         _TelegramButton(
-          _telegramListTempMode ? '✅ 【⚡ 5分临时接码】' : '⚡ 5分临时接码',
+          _telegramListTempMode ? '✅ ⚡ 5分临时接码' : '⚡ 5分临时接码',
           'list_mode:temp',
           style: _telegramListTempMode ? 'primary' : null,
         ),
         _TelegramButton(
-          !_telegramListTempMode ? '✅ 【📌 持久切卡】' : '📌 持久切卡',
+          !_telegramListTempMode ? '✅ 📌 持久切卡' : '📌 持久切卡',
           'list_mode:perm',
           style: !_telegramListTempMode ? 'primary' : null,
         ),
       ],
       if (activeHeroButton != null) [activeHeroButton],
     ];
-    for (var k = 0; k < standbyButtons.length; k += 3) {
-      rows.add(standbyButtons.sublist(k, min(k + 3, standbyButtons.length)));
+    final cardCols = useTwoColCards ? 2 : 3;
+    for (var k = 0; k < standbyButtons.length; k += cardCols) {
+      rows.add(
+        standbyButtons.sublist(k, min(k + cardCols, standbyButtons.length)),
+      );
     }
 
     rows.add([
@@ -5426,16 +4839,16 @@ class RemoteGatewayService {
           '🔀 切至 ${_shortChipCode(otherEstkChip)}',
           'reader:${otherEstkChip.id}',
         ),
-      const _TelegramButton('💳 卡槽与芯片', 'cmd:readers'),
+      const _TelegramButton('💳 卡槽芯片', 'cmd:readers'),
       if (cardInfo.eid != null && cardInfo.eid!.isNotEmpty)
-        _TelegramButton.copy('📋 复制 EID', cardInfo.eid!),
+        _TelegramButton.copy('📋 复制EID', cardInfo.eid!),
     ]);
 
     rows.add([
       const _TelegramButton('🏠 切回主卡', 'cmd:back'),
       const _TelegramButton('⭐ 设为主卡', 'cmd:default'),
       if (cfWebAppUrl != null)
-        _TelegramButton.webApp('🔐 Web 接码舱', cfWebAppUrl)
+        _TelegramButton.webApp('🔐 接码舱', cfWebAppUrl)
       else
         const _TelegramButton('🔄 刷新矩阵', 'cmd:list'),
     ]);
@@ -5456,7 +4869,7 @@ class RemoteGatewayService {
     final dormant = summary['dormantVaultCount'] ?? 0;
     final bindings = summary['totalBindings'] ?? 0;
     final buf = StringBuffer()
-      ..writeln('📒 <b>SimPilot · 金库保号 · 保号账本</b>  <code>$total 张在管</code>')
+      ..writeln('📒 <b>SimPilot · 保号账本</b>  <code>$total 张在管</code>')
       ..writeln('<blockquote>')
       ..writeln(
         '💳 <b>在管卡片：</b><code>$total 张</code>  '
@@ -5526,7 +4939,7 @@ class RemoteGatewayService {
       );
     } catch (_) {}
     final buf = StringBuffer()
-      ..writeln('🗄️ <b>SimPilot · 金库保号 · 囤卡保险箱</b>  <code>${entries.length} 张待激活</code>')
+      ..writeln('🗄️ <b>SimPilot · 囤卡金库</b>  <code>${entries.length} 张待激活</code>')
       ..writeln('<blockquote>')
       ..writeln('📦 <b>待装激活码：</b><code>${entries.length} 张</code>  <code>🔐 AES 硬件托管</code>')
       ..writeln('🛡️ <b>凭证防泄露：</b><i>已自动脱敏完整匹配码，防止聊天记录暴露激活凭证</i>')
@@ -5596,7 +5009,7 @@ class RemoteGatewayService {
     } catch (_) {}
 
     final buf = StringBuffer()
-      ..writeln('🔗 <b>SimPilot · 金库保号 · 服务绑定台账</b>  <code>${bindings.length} 项绑定</code>')
+      ..writeln('🔗 <b>SimPilot · 绑定台账</b>  <code>${bindings.length} 项绑定</code>')
       ..writeln('<blockquote>')
       ..writeln('🛡️ <b>已登记关系：</b><code>${bindings.length} 项</code>  <code>🚨 删卡联动核验</code>')
       ..writeln('🔒 <b>防误删拦截：</b><i>执行</i> <code>/delete</code> <i>前自动校验此台账并高亮告警</i>')
@@ -5715,7 +5128,7 @@ class RemoteGatewayService {
             const [
               _TelegramButton('🔄 刷新状态', 'cmd:vowifi', style: 'primary'),
               _TelegramButton('🔍 校验连接', 'cmd:vowifi_check'),
-              _TelegramButton('🛑 断开 VoWiFi', 'cmd:vowifi_off', style: 'danger'),
+              _TelegramButton('🛑 断开连接', 'cmd:vowifi_off', style: 'danger'),
             ],
             _primaryNavRow('comms'),
           ],
@@ -5753,7 +5166,7 @@ class RemoteGatewayService {
       msg.writeln();
     }
     msg
-      ..writeln('📶 <b>SimPilot · 通信接码 · VoWiFi</b>  <code>$badge</code>')
+      ..writeln('📶 <b>SimPilot · VoWiFi</b>  <code>$badge</code>')
       ..writeln('<blockquote>')
       ..writeln('📡 <b>会话状态：</b>${registered ? '<code>🟢 已注册就绪</code>' : (active ? '<code>🟡 握手中 ($safePhase)</code>' : '<code>⚪ 未连接</code>')}')
       ..writeln('🌐 <b>驻留载体：</b><b>$safeCarrier</b> · <b>ePDG：</b><code>$safeEpdg</code>')
@@ -5765,8 +5178,15 @@ class RemoteGatewayService {
     if (snap['error'] != null && '${snap['error']}'.isNotEmpty) {
       msg.writeln('🚨 <b>最近错误：</b><code>${_escapeHtml('${snap['error']}')}</code>');
     }
-    msg.writeln('</blockquote>');
-    msg.write('💡 <i>入站 VoWiFi 短信与呼入来电将自动经接码网关实时推送至此会话。</i>');
+    msg
+      ..writeln('</blockquote>')
+      ..writeln(
+        '<blockquote expandable>💡 <i>远控发信与拨码指令速查</i>\n'
+        '📤 <b>二步发信：</b><code>/vowifisms +号码 内容</code>\n'
+        '（先回显号码与正文，点确认后才真正发送）\n'
+        '🔢 <b>USSD 查询：</b><code>/vowifiussd *#100#</code></blockquote>',
+      )
+      ..write('💡 <i>入站 VoWiFi 短信与呼入来电将自动实时推送至此会话。</i>');
     return _TelegramReply(
       msg.toString(),
       keyboard: [
@@ -5781,9 +5201,9 @@ class RemoteGatewayService {
           ],
         if (!active)
           const [
-            _TelegramButton('📶 拉起直连 VoWiFi', 'cmd:vowifi_on', style: 'success'),
+            _TelegramButton('📶 拉起直连', 'cmd:vowifi_on', style: 'success'),
             _TelegramButton('📜 连接日志', 'cmd:vowifi_logs'),
-            _TelegramButton('🔄 刷新', 'cmd:vowifi'),
+            _TelegramButton('🔄 刷新状态', 'cmd:vowifi'),
           ]
         else ...const [
           [
@@ -5834,6 +5254,34 @@ class RemoteGatewayService {
     }
   }
 
+  bool _isVoWifiMessagingReady() {
+    final override = _voWifiSmsBackendOverride;
+    if (override != null) return override.isReady();
+    final svc = VoWifiSessionOwner.instance.activeService;
+    return svc != null && svc.messagingReady;
+  }
+
+  Future<void> _dispatchVoWifiSms(String peer, String text) async {
+    final override = _voWifiSmsBackendOverride;
+    if (override != null) {
+      await override.sendSms(peer, text);
+      return;
+    }
+    final svc = VoWifiSessionOwner.instance.activeService;
+    if (svc == null || !svc.messagingReady) {
+      throw const RemoteGatewayException('vowifi_not_ready');
+    }
+    await svc.sendSms(peer, text);
+  }
+
+  String _generateShortHexNonce([int byteLength = 6]) {
+    final rng = Random.secure();
+    return List<String>.generate(
+      byteLength,
+      (_) => rng.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+  }
+
   Future<_TelegramReply> _handleTelegramVoWifiSms(String argument) async {
     final trimmed = argument.trim();
     final firstSpace = trimmed.indexOf(RegExp(r'\s+'));
@@ -5848,20 +5296,68 @@ class RemoteGatewayService {
     if (peer.isEmpty || text.isEmpty) {
       return const _TelegramReply('💡 请提供目标号码与短信内容。');
     }
-    final svc = VoWifiSessionOwner.instance.activeService;
-    if (svc == null || !svc.messagingReady) {
+    if (text.length > 1000) {
+      return const _TelegramReply('⚠️ 短信内容超出 1000 字符上限。');
+    }
+    if (!_isVoWifiMessagingReady()) {
       return const _TelegramReply(
         '⚠️ VoWiFi 尚未注册或短信通道未就绪，请先发送 <code>/vowifi on</code> 拉起连接。',
         keyboard: [
-          [_TelegramButton('📶 拉起直连 VoWiFi', 'cmd:vowifi_on', style: 'success')],
+          [_TelegramButton('📶 拉起直连', 'cmd:vowifi_on', style: 'success')],
         ],
       );
     }
-    await svc.sendSms(peer, text);
+    final nonce = _generateShortHexNonce(6);
+    _pendingVoWifiSms = _PendingVoWifiSms(
+      nonce: nonce,
+      peer: peer,
+      text: text,
+      expiresAt: DateTime.now().add(voWifiSmsConfirmTtl),
+    );
+    final preview = text.length > 160 ? '${text.substring(0, 157)}...' : text;
     return _TelegramReply(
-      '🟢 已通过 VoWiFi 提交短信至 <code>${_escapeHtml(peer)}</code>。',
+      '💬 <b>SimPilot · VoWiFi 短信发送确认</b>\n'
+      '<blockquote>📱 <b>目标号码：</b><code>${_escapeHtml(peer)}</code>\n'
+      '📝 <b>短信内容：</b>${_escapeHtml(preview)}\n'
+      '⏱️ <b>有效时间：</b><code>120 秒（防误触漫游扣费）</code></blockquote>',
+      keyboard: [
+        [
+          _TelegramButton('✅ 确认发送', 'vwsms_ok:$nonce', style: 'danger'),
+          const _TelegramButton('✖️ 取消', 'vwsms_no', style: 'primary'),
+        ],
+      ],
+    );
+  }
+
+  Future<_TelegramReply> _confirmTelegramVoWifiSms(String suppliedNonce) async {
+    final pending = _pendingVoWifiSms;
+    if (pending == null || pending.isExpired) {
+      _pendingVoWifiSms = null;
+      return const _TelegramReply(
+        '⚠️ 该短信确认请求已过期或已处理，请重新执行 <code>/vowifisms</code>。',
+        keyboard: [
+          [_TelegramButton('⬅️ 查看状态', 'cmd:vowifi', style: 'primary')],
+        ],
+      );
+    }
+    if (!_constantTimeEquals(pending.nonce, suppliedNonce)) {
+      return const _TelegramReply('⚠️ 短信确认凭证不匹配，请使用最新确认面板。');
+    }
+    // Consume single-use token before awaiting I/O so double-taps cannot double-send.
+    _pendingVoWifiSms = null;
+    if (!_isVoWifiMessagingReady()) {
+      return const _TelegramReply(
+        '⚠️ VoWiFi 通道已断开，本次短信未发送。',
+        keyboard: [
+          [_TelegramButton('📶 拉起直连', 'cmd:vowifi_on', style: 'success')],
+        ],
+      );
+    }
+    await _dispatchVoWifiSms(pending.peer, pending.text);
+    return _TelegramReply(
+      '🟢 已通过 VoWiFi 提交短信至 <code>${_escapeHtml(pending.peer)}</code>。',
       keyboard: const [
-        [_TelegramButton('⬅️ 查看 VoWiFi 状态', 'cmd:vowifi', style: 'primary')],
+        [_TelegramButton('⬅️ 查看状态', 'cmd:vowifi', style: 'primary')],
       ],
     );
   }
@@ -6042,7 +5538,7 @@ class RemoteGatewayService {
     final safeName = _escapeHtml(target.alias);
     final safeSuffix = _escapeHtml(_suffix(target.iccid));
     final buf = StringBuffer()
-      ..writeln('⏱️ <b>SimPilot · 单卡保号周期面板</b>  <code>#$slot</code> <code>$flag $iso</code>')
+      ..writeln('⏱️ <b>SimPilot · 单卡保号周期</b>  <code>#$slot $flag</code>')
       ..writeln('<blockquote>')
       ..writeln('💳 <b>目标卡片：</b>$flag <b>【$safeName】</b> <code>··$safeSuffix</code>');
     if (rule != null) {
@@ -6062,7 +5558,7 @@ class RemoteGatewayService {
     }
     buf
       ..writeln('</blockquote>')
-      ..write('💡 <i>带</i> <code>✅ 【…】</code> <i>的翡翠绿按钮为当前已生效周期，点击一键切换或立即驻网顺延：</i>');
+      ..write('💡 <i>翡翠绿高亮按钮为当前已生效周期，点击一键切换或立即驻网顺延：</i>');
 
     final customLedgerDays = ledger?.cycleDays;
     final hasCustomDays =
@@ -6075,17 +5571,17 @@ class RemoteGatewayService {
     final rows = <List<_TelegramButton>>[
       [
         _TelegramButton(
-          rule?.intervalDays == 90 ? '✅ 【90天】' : '⏱️ 90天',
+          rule?.intervalDays == 90 ? '✅ 90天' : '⏱️ 90天',
           'ka_set:$slot:90',
           style: rule?.intervalDays == 90 ? 'success' : null,
         ),
         _TelegramButton(
-          rule?.intervalDays == 180 ? '✅ 【180天】' : '⏱️ 180天',
+          rule?.intervalDays == 180 ? '✅ 180天' : '⏱️ 180天',
           'ka_set:$slot:180',
           style: rule?.intervalDays == 180 ? 'success' : null,
         ),
         _TelegramButton(
-          rule?.intervalDays == 360 ? '✅ 【360天】' : '⏱️ 360天',
+          rule?.intervalDays == 360 ? '✅ 360天' : '⏱️ 360天',
           'ka_set:$slot:360',
           style: rule?.intervalDays == 360 ? 'success' : null,
         ),
@@ -6094,7 +5590,7 @@ class RemoteGatewayService {
         [
           _TelegramButton(
             rule?.intervalDays == customLedgerDays
-                ? '✅ 【账本 $customLedgerDays天】'
+                ? '✅ 账本 $customLedgerDays天'
                 : '📒 按账本 $customLedgerDays天',
             'ka_set:$slot:$customLedgerDays',
             style: rule?.intervalDays == customLedgerDays ? 'success' : null,
@@ -6102,7 +5598,7 @@ class RemoteGatewayService {
         ],
       [
         _TelegramButton('⚡ 立即驻网 3m', 'ka_now:$slot', style: 'primary'),
-        _TelegramButton('📅 今日已保号顺延', 'ka_done:$slot', style: 'success'),
+        _TelegramButton('📅 今日已保号', 'ka_done:$slot', style: 'success'),
       ],
       [
         if (rule != null)
@@ -6111,6 +5607,7 @@ class RemoteGatewayService {
           _TelegramButton('⚪ 自动保号：未开', 'ka_off:$slot'),
         const _TelegramButton('⬅️ 返回保号列表', 'cmd:keepalive'),
       ],
+      _primaryNavRow('vault'),
     ];
     return _TelegramReply(buf.toString(), keyboard: rows);
   }
@@ -6147,7 +5644,7 @@ class RemoteGatewayService {
     final activePill = rules.isNotEmpty
         ? '<code>🟢 ${rules.length} 条生效</code>'
         : '<code>⚪ 0 条生效</code>';
-    buffer.writeln('⏱️ <b>SimPilot · 金库保号 · 自动保号</b>  $activePill');
+    buffer.writeln('⏱️ <b>SimPilot · 自动保号</b>  $activePill');
     buffer.writeln('<blockquote>');
     if (_profiles.selectedReaderId != null) {
       final chipSuffix =
@@ -6156,10 +5653,11 @@ class RemoteGatewayService {
         '💳 <b>当前通道：</b><code>${_escapeHtml('${_profiles.selectedReaderId}$chipSuffix')}</code>',
       );
     }
-    buffer.writeln('🛡️ <b>巡航策略：</b><i>到期自动跨芯片切至目标卡漫游驻网 3m 后切回主卡</i>');
+    buffer.writeln('🛡️ <b>巡航策略：</b><i>到期自动跨芯片驻网 3m 后切回主卡</i>');
     buffer.writeln('</blockquote>');
 
     const maxButtonProfiles = 40;
+    final useTwoColKa = rawProfiles.length <= 12;
     final gridButtons = <_TelegramButton>[];
     final currentIccids = <String>{};
     for (var i = 0; i < rawProfiles.length; i++) {
@@ -6177,18 +5675,18 @@ class RemoteGatewayService {
       final safeAlias = _escapeHtml(p.alias);
       final safeSuffix = _escapeHtml(_suffix(p.iccid));
       final idxLabel = (i + 1).toString().padLeft(2, '0');
-      final gridName = _clipDisplay(p.alias, maxUnits: 9);
+      final gridName = _clipDisplay(p.alias, maxUnits: useTwoColKa ? 13 : 8);
       if (rule != null) {
         final nextDate = DateTime.fromMillisecondsSinceEpoch(rule.nextRunEpochMillis)
             .toIso8601String()
             .substring(0, 10);
         buffer.writeln(
-          '<code>$idxLabel</code> 🟢 $flag <code>··$safeSuffix</code>  <b>【$safeAlias】</b> <code>✅${rule.intervalDays}d</code> · <code>$nextDate</code>$balanceSuffix',
+          '<code>$idxLabel</code> 🟢 $flag <code>··$safeSuffix</code> <b>【$safeAlias】</b> <code>✅${rule.intervalDays}d</code> · <code>$nextDate</code>$balanceSuffix',
         );
         if (i < maxButtonProfiles) {
           gridButtons.add(
             _TelegramButton(
-              '✅ #${i + 1} $flag ${_clipDisplay(p.alias, maxUnits: 6)}',
+              '✅ #${i + 1} $flag ${_clipDisplay(p.alias, maxUnits: useTwoColKa ? 11 : 6)}',
               'ka_panel:${i + 1}',
               style: 'success',
             ),
@@ -6200,16 +5698,19 @@ class RemoteGatewayService {
             ? ' · <code>${ledger.nextExpiry!.toIso8601String().substring(0, 10)}</code>'
             : '';
         buffer.writeln(
-          '<code>$idxLabel</code> 🟡 $flag <code>··$safeSuffix</code>  <b>$safeAlias</b> <code>📒${ledgerDays}d</code>$nextStr$balanceSuffix',
+          '<code>$idxLabel</code> 🟡 $flag <code>··$safeSuffix</code> <b>$safeAlias</b> <code>📒${ledgerDays}d</code>$nextStr$balanceSuffix',
         );
         if (i < maxButtonProfiles) {
           gridButtons.add(
-            _TelegramButton('📒 #${i + 1} $flag ${_clipDisplay(p.alias, maxUnits: 7)}', 'ka_panel:${i + 1}'),
+            _TelegramButton(
+              '📒 #${i + 1} $flag ${_clipDisplay(p.alias, maxUnits: useTwoColKa ? 11 : 6)}',
+              'ka_panel:${i + 1}',
+            ),
           );
         }
       } else {
         buffer.writeln(
-          '<code>$idxLabel</code> ⚪ $flag <code>··$safeSuffix</code>  <b>$safeAlias</b> <i>(未开启)</i>$balanceSuffix',
+          '<code>$idxLabel</code> ⚪ $flag <code>··$safeSuffix</code> <b>$safeAlias</b> <i>(未开启)</i>$balanceSuffix',
         );
         if (i < maxButtonProfiles) {
           gridButtons.add(
@@ -6243,15 +5744,16 @@ class RemoteGatewayService {
       buffer.writeln('</blockquote>');
     }
     buffer
-      ..writeln('\n<blockquote expandable>💡 <i>绿键已开自动保号 · 点任意卡片配置周期</i>')
+      ..writeln('\n<blockquote expandable>💡 <i>绿键已开保号 · 点卡片设周期</i>')
       ..writeln('⏱️ <b>预设周期：</b>支持一键切换 <code>90天</code> / <code>180天</code> / <code>360天</code> 驻网')
       ..write('📅 <b>手动同步：</b>支持「立即驻网 3m」与「今日已保号顺延」</blockquote>');
 
     final rows = <List<_TelegramButton>>[
       _vaultSubTabRow('keepalive'),
     ];
-    for (var k = 0; k < gridButtons.length; k += 3) {
-      rows.add(gridButtons.sublist(k, min(k + 3, gridButtons.length)));
+    final kaCols = useTwoColKa ? 2 : 3;
+    for (var k = 0; k < gridButtons.length; k += kaCols) {
+      rows.add(gridButtons.sublist(k, min(k + kaCols, gridButtons.length)));
     }
     if (otherEstkChip != null) {
       rows.add([
@@ -6272,7 +5774,7 @@ class RemoteGatewayService {
       buffer.writeln(prefixHeader);
       buffer.writeln();
     }
-    buffer.writeln('💳 <b>SimPilot · 物理卡槽与双芯片通道</b>  <code>${readers.length} 个通道</code>');
+    buffer.writeln('💳 <b>SimPilot · 卡槽与双芯片</b>  <code>${readers.length} 通道</code>');
     final rows = <List<_TelegramButton>>[];
     if (readers.isEmpty) {
       buffer.writeln('<blockquote>⚠️ 当前未检测到可用物理卡槽或外接读卡器。</blockquote>');
@@ -6330,7 +5832,7 @@ class RemoteGatewayService {
     final badge = settings.dataGuardEnabled ? '🟢 已布防' : '⚪ 已关闭';
     final lines = <String>[
       if (header != null && header.isNotEmpty) ...[header, ''],
-      '🛡️ <b>SimPilot · 3D 联动 · 流量卫士</b>  <code>$badge</code>',
+      '🛡️ <b>SimPilot · 流量卫士</b>  <code>$badge</code>',
       '<blockquote>'
           '🔒 <b>自动断流：</b>${settings.dataGuardEnabled ? '<code>🟢 已启用</code>' : '<code>⚪ 已关闭</code>'}\n'
           '🔄 <b>回主卡还原：</b>${settings.dataGuardRestoreOnRevert ? '<code>🟢 开启</code> <i>(按切卡前状态还原)</i>' : '<code>⚪ 关闭</code>'}\n'
@@ -6347,16 +5849,16 @@ class RemoteGatewayService {
         _linkageSubTabRow('guard'),
         [
           _TelegramButton(
-            settings.dataGuardEnabled ? '✅ 【流量卫士：已开】' : '⚪ 流量卫士：已关',
+            settings.dataGuardEnabled ? '✅ 流量卫士：已开' : '⚪ 流量卫士：已关',
             'cmd:guard_toggle',
             style: settings.dataGuardEnabled ? 'success' : null,
           ),
-          const _TelegramButton('🔒 立即锁定当前卡', 'cmd:guard_now', style: 'primary'),
+          const _TelegramButton('🔒 立即锁定数据', 'cmd:guard_now', style: 'primary'),
         ],
         [
           _TelegramButton(
             settings.dataGuardRestoreOnRevert
-                ? '✅ 【回主卡自动还原数据：开】'
+                ? '✅ 回主卡自动还原数据：开'
                 : '⚪ 回主卡自动还原数据：关',
             'cmd:guard_restore_toggle',
             style: settings.dataGuardRestoreOnRevert ? 'success' : null,
@@ -6417,7 +5919,7 @@ class RemoteGatewayService {
       final badge = injecting ? '🟢 注入中' : '⚪ 真实GPS';
       final lines = <String>[
         if (header != null && header.isNotEmpty) ...[header, ''],
-        '📍 <b>SimPilot · 3D 联动 · 虚拟定位</b>  <code>$badge</code>',
+        '📍 <b>SimPilot · 虚拟定位</b>  <code>$badge</code>',
         '<blockquote>'
             '🛰️ <b>注入状态：</b>${injecting ? '<code>🟢 正在注入</code>$safeLabel' : '<code>⚪ 未注入</code>'}\n'
             '${injecting && lat is num && lng is num ? '🧭 <b>当前坐标：</b><code>${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}</code>\n' : ''}'
@@ -6425,7 +5927,7 @@ class RemoteGatewayService {
             '🛡️ <b>权限检测：</b><code>${st['isMockApp'] == true ? '🟢' : '⚪'} 模拟应用</code>  <code>${st['isShizukuAvailable'] == true ? '🟢' : '⚪'} Shizuku</code>\n'
             '🔀 <b>切卡策略：</b><code>${settings.mockLocationLinkageEnabled ? '🟢 自动注入' : '⚪ 关闭'}</code>  <code>${settings.mockLocationAutoRestore ? '🟢 回主卡恢复' : '⚪ 不恢复'}</code>'
             '</blockquote>',
-        '💡 <i>发送</i> <code>/location 22.3193 114.1694 香港尖沙咀</code> <i>或点击下方城市一键注入：</i>',
+        '💡 <i>发送</i> <code>/location 22.3193 114.1694 香港尖沙咀</code> <i>或点城市一键注入：</i>',
       ];
       bool isCity(String keyword) => injecting && '$label'.contains(keyword);
       return _TelegramReply(
@@ -6434,55 +5936,55 @@ class RemoteGatewayService {
           _linkageSubTabRow('location'),
           [
             _TelegramButton(
-              settings.mockLocationLinkageEnabled ? '✅ 【切卡定位：开】' : '⚪ 切卡定位：关',
+              settings.mockLocationLinkageEnabled ? '✅ 切卡定位：开' : '⚪ 切卡定位：关',
               'cmd:location_link_toggle',
               style: settings.mockLocationLinkageEnabled ? 'success' : null,
             ),
             _TelegramButton(
-              settings.mockLocationAutoRestore ? '✅ 【回主卡恢复：开】' : '⚪ 回主卡恢复：关',
+              settings.mockLocationAutoRestore ? '✅ 回主卡恢复：开' : '⚪ 回主卡恢复：关',
               'cmd:location_restore_toggle',
               style: settings.mockLocationAutoRestore ? 'success' : null,
             ),
           ],
           [
             _TelegramButton(
-              isCity('香港') ? '✅ 【🇭🇰 香港尖沙咀】' : '🇭🇰 香港尖沙咀',
+              isCity('香港') ? '✅ 🇭🇰 香港尖沙咀' : '🇭🇰 香港尖沙咀',
               'loc_preset:hk',
               style: isCity('香港') ? 'success' : null,
             ),
             _TelegramButton(
-              isCity('伦敦') ? '✅ 【🇬🇧 英国伦敦】' : '🇬🇧 英国伦敦',
+              isCity('伦敦') ? '✅ 🇬🇧 英国伦敦' : '🇬🇧 英国伦敦',
               'loc_preset:uk',
               style: isCity('伦敦') ? 'success' : null,
             ),
           ],
           [
             _TelegramButton(
-              isCity('新加坡') ? '✅ 【🇸🇬 新加坡】' : '🇸🇬 新加坡滨海湾',
+              isCity('新加坡') ? '✅ 🇸🇬 新加坡' : '🇸🇬 新加坡滨海湾',
               'loc_preset:sg',
               style: isCity('新加坡') ? 'success' : null,
             ),
             _TelegramButton(
-              isCity('纽约') ? '✅ 【🇺🇸 美国纽约】' : '🇺🇸 美国纽约',
+              isCity('纽约') ? '✅ 🇺🇸 美国纽约' : '🇺🇸 美国纽约',
               'loc_preset:us',
               style: isCity('纽约') ? 'success' : null,
             ),
           ],
           [
             _TelegramButton(
-              isCity('东京') ? '✅ 【🇯🇵 日本东京】' : '🇯🇵 日本东京',
+              isCity('东京') ? '✅ 🇯🇵 日本东京' : '🇯🇵 日本东京',
               'loc_preset:jp',
               style: isCity('东京') ? 'success' : null,
             ),
             _TelegramButton(
-              isCity('法兰克福') ? '✅ 【🇩🇪 法兰克福】' : '🇩🇪 德国法兰克福',
+              isCity('法兰克福') ? '✅ 🇩🇪 法兰克福' : '🇩🇪 德国法兰克福',
               'loc_preset:de',
               style: isCity('法兰克福') ? 'success' : null,
             ),
           ],
           [
             _TelegramButton(
-              '⚙️ 通道 · 【$modeDisplay】',
+              '⚙️ 通道 · $modeDisplay',
               'cmd:location_mode_toggle',
               style: 'primary',
             ),
@@ -6603,7 +6105,7 @@ class RemoteGatewayService {
         : '';
     final lines = <String>[
       if (header != null && header.isNotEmpty) ...[header, ''],
-      '🌐 <b>SimPilot · 3D 联动 · 代理联动</b>  <code>${conn.alive ? '🟢' : '⚪'} ${_escapeHtml(settings.proxyTargetGroup)}</code>',
+      '🌐 <b>SimPilot · 代理联动</b>  <code>${conn.alive ? '🟢' : '⚪'} ${_escapeHtml(_clipDisplay(settings.proxyTargetGroup, maxUnits: 10))}</code>',
       '<blockquote>'
           '🔀 <b>切卡策略：</b><code>${settings.proxyLinkageEnabled ? '🟢 自动联动' : '⚪ 已关闭'}</code>  <code>${settings.proxyAutoRestore ? '🟢 回主卡还原' : '⚪ 不还原'}</code>\n'
           '🔌 <b>控制器：</b><code>${_escapeHtml(settings.proxyControllerUrl)}</code> $connectionText\n'
@@ -6697,12 +6199,12 @@ class RemoteGatewayService {
         _linkageSubTabRow('proxy'),
         [
           _TelegramButton(
-            settings.proxyLinkageEnabled ? '✅ 【代理联动：已开】' : '⚪ 代理联动：已关',
+            settings.proxyLinkageEnabled ? '✅ 代理联动：已开' : '⚪ 代理联动：已关',
             'cmd:proxy_toggle',
             style: settings.proxyLinkageEnabled ? 'success' : null,
           ),
           _TelegramButton(
-            settings.proxyAutoRestore ? '✅ 【回主卡还原：开】' : '⚪ 回主卡还原：关',
+            settings.proxyAutoRestore ? '✅ 回主卡还原：开' : '⚪ 回主卡还原：关',
             'cmd:proxy_restore_toggle',
             style: settings.proxyAutoRestore ? 'success' : null,
           ),
@@ -6844,7 +6346,7 @@ class RemoteGatewayService {
         prefixHeader,
         '',
       ],
-      '🔐 <b>SimPilot · 通信接码 · 接码通道</b>  <code>$badge</code>',
+      '🔐 <b>SimPilot · 接码通道</b>  <code>$badge</code>',
       '<blockquote>',
       '📡 <b>转发模式：</b><b>$modeLabel</b>  <code>${config.enabled ? '🟢 已启用' : '⚪ 未启用'}</code>',
     ];
@@ -6916,7 +6418,7 @@ class RemoteGatewayService {
     final cfWebAppUrl = await _resolveCfMiniAppUrl();
 
     final buf = StringBuffer()
-      ..writeln('📩 <b>SimPilot · 通信接码 · 最近收码</b>  <code>共 ${sorted.length} 条</code>');
+      ..writeln('📩 <b>SimPilot · 最近收码</b>  <code>共 ${sorted.length} 条</code>');
     final otpButtons = <List<_TelegramButton>>[];
     if (sorted.isEmpty) {
       buf.write('<blockquote>⚪ <i>当前暂无本机接收到的历史短信记录。</i></blockquote>');
@@ -6953,10 +6455,11 @@ class RemoteGatewayService {
           ..writeln('<i>${_escapeHtml(preview)}</i>')
           ..writeln('</blockquote>');
         if (otp != null && otp.length <= 64 && otpButtons.length < 4) {
+          final copyDigits = stripOtpPrefix(otp);
           otpButtons.add([
             _TelegramButton.copy(
-              '🔑 一键复制验证码 · $otp (${_shortAlias(item.sender, maxLen: 12)})',
-              otp,
+              '🔑 一键复制验证码 · $copyDigits (${_shortAlias(item.sender, maxLen: 12)})',
+              copyDigits,
               style: 'success',
             ),
           ]);
@@ -6969,10 +6472,10 @@ class RemoteGatewayService {
         _commsSubTabRow('sms_recent'),
         ...otpButtons,
         [
-          const _TelegramButton('📨 补发未送达', 'cmd:retry_sms'),
+          const _TelegramButton('📨 补发短信', 'cmd:retry_sms'),
           const _TelegramButton('🔄 刷新收码', 'cmd:sms_recent'),
           if (cfWebAppUrl != null)
-            _TelegramButton.webApp('🔐 Web 接码舱', cfWebAppUrl),
+            _TelegramButton.webApp('🔐 接码舱', cfWebAppUrl),
         ],
         _primaryNavRow('comms'),
       ],
@@ -6991,9 +6494,9 @@ class RemoteGatewayService {
           final st = await status();
           final cfWebAppUrl = await _resolveCfMiniAppUrl();
           return _TelegramReply(
-            '💠 <b>SimPilot · 钛金远控总控台</b>  <code>🟢 COCKPIT · ONLINE</code>\n'
+            '💠 <b>SimPilot · 远控总控台</b>  <code>🟢 ONLINE</code>\n'
             '${_formatStatus(st)}\n'
-            '<blockquote expandable>💡 <i>四大主域实时同步 · 展开看远程写卡与指令速查</i>\n'
+            '<blockquote expandable>💡 <i>四大主域同步 · 展开看写卡与指令速查</i>\n'
             '📷 <b>扫码写卡：</b>直发二维码图片或粘贴 <code>LPA:1\$...</code>\n'
             '⚡ <b>快捷切卡：</b><code>/use_temp 序号</code> (5分接码) · <code>/back</code> (回主卡)\n'
             '🛡️ <b>安全删卡：</b><code>/delete 序号</code> (二步确认防误删)</blockquote>',
@@ -7006,7 +6509,7 @@ class RemoteGatewayService {
           final cfWebAppUrl = await _resolveCfMiniAppUrl();
           final gwBadge = st['gateway'] == 'running' ? '🟢 ONLINE' : '⚪ STOPPED';
           return _TelegramReply(
-            '🛰️ <b>SimPilot · 3D 联动 · 基带态势</b>  <code>$gwBadge</code>\n'
+            '🛰️ <b>SimPilot · 基带态势</b>  <code>$gwBadge</code>\n'
             '${_formatStatus(st)}',
             keyboard: [
               _linkageSubTabRow('status'),
@@ -7014,7 +6517,7 @@ class RemoteGatewayService {
                 const _TelegramButton('📡 重搜基站', 'cmd:kick', style: 'primary'),
                 const _TelegramButton('🏠 切回主卡', 'cmd:back'),
                 if (cfWebAppUrl != null)
-                  _TelegramButton.webApp('🔐 Web 接码舱', cfWebAppUrl)
+                  _TelegramButton.webApp('🔐 接码舱', cfWebAppUrl)
                 else
                   const _TelegramButton('🔄 刷新态势', 'cmd:status'),
               ],
@@ -7783,8 +7286,9 @@ class RemoteGatewayService {
       final tempStr = temp is num ? ' · <code>${temp.toStringAsFixed(1)}°C</code>' : '';
       final netStr = net is String && net.isNotEmpty ? ' · <code>${_escapeHtml(net)}</code>' : '';
       final batIcon = charging ? '🔌' : (pctInt <= 20 ? '🪫' : '🔋');
+      coreLines.add('$batIcon <b>宿主电量：</b><code>$batBar</code> <b>$pctInt%</b>$tempStr');
       coreLines.add(
-        '$batIcon <b>宿主电量：</b><code>$batBar</code> <b>$pctInt%</b> <i>(${charging ? "充电 · $source" : "电池供电"})</i>$tempStr$netStr',
+        '🌐 <b>供电网络：</b><code>${charging ? "充电 · $source" : "电池供电"}</code>$netStr',
       );
     }
     blocks.add('<blockquote>${coreLines.join('\n')}</blockquote>');
@@ -8168,6 +7672,7 @@ class RemoteGatewayService {
   Future<void> _sendWebhookHeartbeat() async {
     final config = _configuration;
     if (config?.webhookEndpoint == null || config?.webhookToken == null) return;
+    _lastWebhookHeartbeatAt = DateTime.now();
     await _postWebhookEventPayload({
       'event': 'gateway.heartbeat',
       'gateway': _running ? 'running' : 'stopped',
@@ -8759,20 +8264,35 @@ function showNotice(msg,isErr){
   bar.className='alert-bar'+(isErr?'':' ok');
   if(!isErr){clearTimeout(bar._h);bar._h=setTimeout(()=>bar.classList.add('hide'),3600)}
 }
+const ERR_MAP={unauthorized:'鉴权失败或令牌已失效，请重新输入 Bearer Token',waiting_for_baseband:'上一次切卡仍在等待基带驻网，请稍后再试',profile_switch_cooldown:'eUICC 芯片复位冷却中，请间隔 15 秒后再切卡',switch_in_progress:'已有切卡任务正在执行，请稍候',exactly_one_profile_must_be_enabled:'芯片内必须且只能有一张 Profile 处于激活状态',profile_not_found:'未找到目标 Profile，请刷新页面后重试',no_profiles:'当前读卡通道内无可用 eSIM 配置',reader_not_selected:'尚未选定读卡器通道，请先切换读卡器',gateway_stopped:'手机网关服务未启动',activation_code_required:'请先填写 LPA:1$ 激活码',invalid_controller_url:'控制器地址必须为本机回路地址 (127.0.0.1 / localhost)',custom_rules_too_large:'自定义代理规则数量超出上限',invalid_custom_rules:'自定义代理规则格式无效',invalid_dwell_seconds:'保号驻留时长参数无效',subscription_not_found:'当前未检测到可锁定的活动 SIM 订阅',vowifi_not_ready:'VoWiFi 引擎尚未就绪或未完成 IMS 注册',ledger_not_found:'该卡片尚未建立保号台账记录',cannot_delete_active_profile:'无法删除当前驻网中的卡片，请先切换至其它卡片',cannot_delete_default_profile:'无法删除默认主卡，请先将主卡改绑到其它卡片',delete_target_mismatch:'删除令牌与当前选中 Profile 不匹配，已拒绝删除',invalid_delete_token:'删除确认令牌不匹配',delete_token_expired:'删除确认令牌已过期，请重新申请',profile_alias_ambiguous_use_iccid:'存在同名或同尾号卡片，请在下拉框按具体卡片选择'};
+function explainErr(raw,detail){const code=String(raw||'').trim();if(ERR_MAP[code])return ERR_MAP[code];return detail?(code+' · '+detail):code}
+function extractOtpJs(body){
+  const t=String(body||'').trim();if(!t)return '';
+  const norm=v=>(v&&v.length>2&&v[1]==='-'&&(v.charCodeAt(0)<65||v.charCodeAt(0)>90))?v.slice(2):v;
+  const kw=t.match(/(?:验证码|驗證碼|动态码|校验码|安全码|认证码|確認コード|認証コード|(?<![A-Za-z])(?:verification\s*code|security\s*code|auth(?:entication)?\s*code|confirmation\s*code|login\s*code|one-time\s*password|passcode|otp|pin|code)\b)[^\d\r\n]{0,20}?((?:(?<![A-Za-z])[A-Z]-)?[0-9]{4,8})(?![0-9])/i);
+  if(kw&&kw[1])return norm(kw[1]);
+  const pf=t.match(/\b([A-Z]-[0-9]{4,8})\b/);
+  if(pf&&pf[1])return pf[1];
+  const curPre=/(?:[¥￥$€£₩#]|(?:\b(?:RMB|USD|CNY|HKD|GBP|EUR|TWD|JPY|SGD|NT\$)))\s*$/i;
+  const curSuf=/^\s*(?:元|圆|块|\b(?:RMB|USD|CNY|HKD|GBP|EUR|TWD|JPY|SGD)\b)/i;
+  const all=[...t.matchAll(/(?<![0-9+¥￥$€£₩#.-])([0-9]{4,8})(?![0-9.%元块角分])/g)].filter(m=>!curPre.test(t.slice(0,m.index))&&!curSuf.test(t.slice(m.index+m[0].length))).map(m=>m[1]).filter(c=>!(c.length===4&&+c>=1990&&+c<=2035));
+  return all.find(c=>c.length===6)||all[0]||'';
+}
+function stripOtpTag(v){const s=String(v||'').trim();return /^[A-Za-z]-[0-9]{4,8}$/.test(s)?s.slice(2):s}
 async function api(path,method='GET',body){
   const res=await fetch(path,{method,headers:{Authorization:'Bearer '+S.token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
   const text=await res.text();
   let data={};try{data=text?JSON.parse(text):{}}catch(_){data={raw:text}}
-  if(!res.ok)throw new Error(data.error||('HTTP '+res.status));
+  if(!res.ok){const err=new Error(explainErr(data.error||('HTTP '+res.status),data.detail));err.code=data.error||('HTTP_'+res.status);throw err}
   return data;
 }
-const ITU_PREFIX=[['89852','HK'],['89853','MO'],['89886','TW'],['89372','EE'],['89995','GE'],['89351','PT'],['89353','IE'],['89358','FI'],['89971','AE'],['89882','GL'],['89883','GL'],['8944','GB'],['8965','SG'],['8948','PL'],['8949','DE'],['8981','JP'],['8982','KR'],['8963','PH'],['8986','CN'],['8966','TH'],['8960','MY'],['8984','VN'],['8962','ID'],['8961','AU'],['8964','NZ'],['8933','FR'],['8931','NL'],['8934','ES'],['8939','IT'],['8941','CH'],['8943','AT'],['8901','US']];
+const ITU_PREFIX=[['89852','HK'],['89853','MO'],['89886','TW'],['89372','EE'],['89995','GE'],['89351','PT'],['89353','IE'],['89358','FI'],['89971','AE'],['89882','INTL'],['89883','INTL'],['8944','GB'],['8965','SG'],['8948','PL'],['8949','DE'],['8981','JP'],['8982','KR'],['8963','PH'],['8986','CN'],['8966','TH'],['8960','MY'],['8984','VN'],['8962','ID'],['8961','AU'],['8964','NZ'],['8933','FR'],['8931','NL'],['8934','ES'],['8939','IT'],['8941','CH'],['8943','AT'],['8901','US']];
 function countryOf(alias,prefix){
   const p=String(prefix||'').trim();
   for(const[k,code]of ITU_PREFIX)if(p.startsWith(k))return code;
   if(p&&PREFIX[p])return PREFIX[p];
   for(const[re,code]of KEYWORDS)if(re.test(alias||''))return code;
-  return 'GL';
+  return 'INTL';
 }
 function isoBadge(alias,prefix){return '<span class="iso-badge">'+esc(countryOf(alias,prefix))+'</span>'}
 function signalBars(dbm){const n=dbm==null?0:dbm>=-70?4:dbm>=-85?3:dbm>=-100?2:dbm>=-110?1:0;return '<span class="signal" aria-hidden="true">'+[3,6,9,12].map((h,i)=>'<i class="'+(i<n?'on':'')+'" style="height:'+h+'px"></i>').join('')+'</span>'}
@@ -8787,6 +8307,7 @@ function fmtRemain(sec){if(sec==null)return null;const s=Math.max(0,sec|0);const
 function profileIdOf(p,i){return (p&&(p.id||p.iccid))?String(p.id||p.iccid):String(i+1)}
 function renderKeycaps(otp,receivedMs){
   const raw=String(otp||'').trim();
+  const copyDigits=stripOtpTag(raw);
   const dash=raw.indexOf('-');
   let prefixHtml='',digitsStr=raw;
   if(dash>0&&dash<raw.length-1){prefixHtml='<span class="keycap-prefix">'+esc(raw.slice(0,dash+1))+'</span>';digitsStr=raw.slice(dash+1)}
@@ -8798,7 +8319,7 @@ function renderKeycaps(otp,receivedMs){
   const remSec=Math.ceil(remMs/1000);
   const remLabel=remMs<=0?'已超 10m 有效期':('鲜活余量 '+String(Math.floor(remSec/60)).padStart(2,'0')+':'+String(remSec%60).padStart(2,'0'));
   const barColor=remMs<=0?'var(--muted)':(remainRatio<.35?'var(--warn)':'var(--ok)');
-  return '<div class="otp-cabin"><div class="otp-row"><div class="keycaps">'+caps+'</div><button type="button" class="primary" data-act="copyOtp" data-otp="'+esc(raw)+'">复制验证码 '+esc(raw)+'</button></div><div class="decay-meta"><span>10m 鲜活度</span><span>'+remLabel+'</span></div><div class="decay"><i style="width:'+Math.round(remainRatio*100)+'%;background:'+barColor+'"></i></div></div>';
+  return '<div class="otp-cabin"><div class="otp-row"><div class="keycaps">'+caps+'</div><button type="button" class="primary" data-act="copyOtp" data-otp="'+esc(copyDigits)+'">复制验证码 '+esc(copyDigits)+'</button></div><div class="decay-meta"><span>10m 鲜活度</span><span>'+remLabel+'</span></div><div class="decay"><i style="width:'+Math.round(remainRatio*100)+'%;background:'+barColor+'"></i></div></div>';
 }
 function clearPendingDeleteUi(){
   S.pendingDeleteToken='';
@@ -8842,6 +8363,8 @@ function render(){
   $('#sessionBox').innerHTML=sb.join('');
 
   const db=[];
+  db.push('<div class="kv"><span>监听范围</span><b>'+(st.allowLanHttp?'局域网明文已开放':'仅本机 / Tailscale')+'</b></div>');
+  if(st.heartbeatIntervalSeconds!=null)db.push('<div class="kv"><span>心跳节流</span><b class="mono">'+(st.heartbeatIntervalSeconds>=300?'蜂窝省流 5m':'实时 60s')+'</b></div>');
   if(device&&device.batteryPercent!=null){
     db.push('<div class="kv"><span>宿主电量</span><b>'+device.batteryPercent+'% · '+(device.charging?'充电中':'电池供电')+'</b></div>');
     if(device.temperatureCelsius!=null)db.push('<div class="kv"><span>机身温度</span><b class="mono">'+Number(device.temperatureCelsius).toFixed(1)+' °C</b></div>');
@@ -8926,7 +8449,8 @@ function render(){
     const rawSender=String(m.sender||'');
     const isCall=/^(?:\u{1F4DE}\s*)?来电\s*[:·：]/u.test(rawSender);
     const cleanSender=isCall?('呼入来电 · '+(rawSender.replace(/^(?:\u{1F4DE}\s*)?来电\s*[:·：]\s*/u,'').trim()||'未知号码')):rawSender;
-    return '<div class="msg"><div class="top"><span class="mono" style="font-weight:700;color:var(--fg)">'+esc(cleanSender)+'</span><span>'+fmtEpoch(m.receivedAtMillis)+(m.delivered?' · 已投递':' · 待补发')+'</span></div><div class="body">'+esc(m.body)+'</div>'+(!isCall&&m.otp?renderKeycaps(m.otp,m.receivedAtMillis):'')+'</div>';
+    const otpCode=!isCall?(m.otp||extractOtpJs(m.body)):'';
+    return '<div class="msg"><div class="top"><span class="mono" style="font-weight:700;color:var(--fg)">'+esc(cleanSender)+'</span><span>'+fmtEpoch(m.receivedAtMillis)+(m.delivered?' · 已投递':' · 待补发')+'</span></div><div class="body">'+esc(m.body)+'</div>'+(otpCode?renderKeycaps(otpCode,m.receivedAtMillis):'')+'</div>';
   }).join(''):'<div class="muted">暂无本机接收到的短信记录。</div>';
 
   const opts=profiles.map((p,i)=>'<option value="'+esc(profileIdOf(p,i))+'">'+esc((p.alias||('Profile '+(i+1)))+' (尾号 '+(p.iccidSuffix||'?')+')')+'</option>').join('');
@@ -8987,7 +8511,7 @@ async function refresh(quiet){
     render();
   }catch(e){
     if(!quiet)showNotice('刷新失败：'+e.message,true);
-    if(/401|unauthorized|invalid_token/i.test(e.message)){if(S.timer){clearInterval(S.timer);S.timer=null}$('#login').classList.remove('hide');$('#app').classList.add('hide');showNotice('访问令牌无效或已过期，请重新输入网关 Bearer Token。',true)}
+    if(/401|unauthorized|invalid_token/i.test((e&&e.code)||e.message)){if(S.timer){clearInterval(S.timer);S.timer=null}$('#login').classList.remove('hide');$('#app').classList.add('hide');showNotice('访问令牌无效或已过期，请重新输入网关 Bearer Token。',true)}
   }finally{S.busy=false}
 }
 
@@ -9065,9 +8589,9 @@ document.addEventListener('click',async ev=>{
       showNotice('已删除：'+(r.target||curPid),false);
       await refresh(true);
     }catch(e){
-      if(e.message==='delete_target_mismatch'){
+      if((e&&e.code)==='delete_target_mismatch'||e.message==='delete_target_mismatch'){
         clearPendingDeleteUi();
-        showNotice('删除令牌与当前目标不匹配，已拒绝删除',true);
+        showNotice(ERR_MAP.delete_target_mismatch,true);
       }else{
         showNotice(e.message,true);
       }
@@ -9087,9 +8611,13 @@ document.addEventListener('click',async ev=>{
     }catch(e){showNotice(e.message,true)}finally{btn.disabled=false}
   })();
   if(act==='proxySave')return run(async()=>{
+    const secEl=$('#pSecret');
     const body={enabled:true,controllerUrl:$('#pUrl').value,targetGroup:$('#pGroup').value};
-    if($('#pSecret').value)body.secret=$('#pSecret').value;
-    await api('/api/v1/proxy/config','POST',body);S.proxyCfg=body;return body;
+    if(secEl&&secEl.value)body.secret=secEl.value;
+    await api('/api/v1/proxy/config','POST',body);
+    if(secEl)secEl.value='';
+    S.proxyCfg={enabled:true,controllerUrl:body.controllerUrl,targetGroup:body.targetGroup};
+    return S.proxyCfg;
   },'代理联动已保存并启用');
   if(act==='locApply')return (async()=>{
     const lat=parseFloat($('#locLat').value),lng=parseFloat($('#locLng').value);
@@ -9305,6 +8833,22 @@ class _PendingDeletion {
   final String alias;
   final DateTime expiresAt;
   int failedAttempts = 0;
+
+  bool get isExpired => DateTime.now().isAfter(expiresAt);
+}
+
+class _PendingVoWifiSms {
+  const _PendingVoWifiSms({
+    required this.nonce,
+    required this.peer,
+    required this.text,
+    required this.expiresAt,
+  });
+
+  final String nonce;
+  final String peer;
+  final String text;
+  final DateTime expiresAt;
 
   bool get isExpired => DateTime.now().isAfter(expiresAt);
 }

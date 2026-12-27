@@ -643,7 +643,7 @@ void main() {
     );
 
     test(
-      '/list uses V3 mode dial + 3-column named card grid without inline delete buttons',
+      '/list uses mode dial + 2-column mobile-safe named card grid without inline delete buttons',
       () async {
         final adapter = _FakeDualSlotEstkAdapter(
           slots: {

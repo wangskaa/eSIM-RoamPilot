@@ -88,6 +88,8 @@ class AdbBridgePlugin :
                 result.success(null)
             }
             "disconnect" -> disconnect(result)
+            "consumeGatewayBootstrapTicket" ->
+                result.success(GatewayBootstrapTicket.consume(call.argument<String>("ticket")))
 
             "listSlots" -> forward(result) { it.listSlots() }
             "connectLogicalChannel" -> forward(result) {

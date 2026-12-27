@@ -68,6 +68,7 @@ class ReaderTypesSettingsPage extends StatelessWidget {
               final int colCount = (width / 450).floor().clamp(1, 10);
 
               final List<Widget> sections = [
+                if (PlatformX.isAndroid) const ShizukuStatusTile(),
                 _buildSection(
                   context,
                   title: l10n.enabledReaderTypes,
@@ -76,7 +77,6 @@ class ReaderTypesSettingsPage extends StatelessWidget {
                     if (!PlatformX.isLinux) _buildBleConnectorSwitcher(context),
                     _buildRemoteConnectorSwitcher(context),
                     if (PlatformX.isAndroid) ...[
-                      const ShizukuStatusTile(),
                       _buildQrtrConnectorSwitcher(context),
                       _buildSeHalConnectorSwitcher(context),
                       if (AppSettings().enableSeHalConnector)
@@ -414,7 +414,7 @@ class ReaderTypesSettingsPage extends StatelessWidget {
       context,
       icon: PilotIconBox(
         icon: Icons.developer_board_rounded,
-        tone: tokens.secondary,
+        tone: tokens.gold,
         size: 36,
         iconSize: 18,
       ),
@@ -439,7 +439,7 @@ class ReaderTypesSettingsPage extends StatelessWidget {
       context,
       icon: PilotIconBox(
         icon: Icons.bluetooth_rounded,
-        tone: tokens.info,
+        tone: tokens.cyan,
         size: 36,
         iconSize: 18,
       ),
@@ -462,8 +462,8 @@ class ReaderTypesSettingsPage extends StatelessWidget {
     return _buildResponsiveTile(
       context,
       icon: PilotIconBox(
-        icon: Icons.cloud_outlined,
-        tone: tokens.primary,
+        icon: Icons.cloud_rounded,
+        tone: tokens.violet,
         size: 36,
         iconSize: 18,
       ),
@@ -516,11 +516,11 @@ class ReaderTypesSettingsPage extends StatelessWidget {
       context,
       icon: _buildApiSquircle(
         context,
-        tone: tokens.secondary,
+        tone: tokens.gold,
         child: ReaderApiIcon(
           type: ReaderApiIconType.telephony,
           size: 18,
-          color: tokens.secondary,
+          color: tokens.gold,
         ),
       ),
       title: l10n.tmapiReaderTitle,

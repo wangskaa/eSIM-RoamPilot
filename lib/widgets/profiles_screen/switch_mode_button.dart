@@ -22,11 +22,13 @@ class SwitchModeButton extends StatelessWidget {
     final tokens = PilotThemeTokens.of(context);
     final isSmall = MediaQuery.of(context).size.width < 350;
     final radius = tokens.smallRadius;
+    final activeTone = tokens.secondary;
+    final enabled = onPressed != null && !isLoading;
 
     return Tooltip(
       message: '$topLabel ⇄ $bottomLabel',
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minWidth: 46, minHeight: 44),
+        constraints: const BoxConstraints(minWidth: 50, minHeight: 44),
         child: Center(
           child: Material(
             color: Colors.transparent,
@@ -35,11 +37,18 @@ class SwitchModeButton extends StatelessWidget {
               onTap: isLoading ? null : onPressed,
               child: Ink(
                 height: isSmall ? 36 : 38,
-                padding: EdgeInsets.symmetric(horizontal: isSmall ? 8 : 10),
+                padding: EdgeInsets.symmetric(horizontal: isSmall ? 7.5 : 9.5),
                 decoration: BoxDecoration(
-                  color: tokens.surface,
+                  color: enabled
+                      ? activeTone.withValues(alpha: tokens.isDark ? 0.16 : 0.09)
+                      : tokens.surface,
                   borderRadius: BorderRadius.circular(radius),
-                  border: Border.all(color: tokens.border),
+                  border: Border.all(
+                    color: enabled
+                        ? activeTone.withValues(alpha: tokens.isDark ? 0.48 : 0.34)
+                        : tokens.border,
+                    width: 1.2,
+                  ),
                 ),
                 child: Center(
                   child: isLoading
@@ -48,19 +57,32 @@ class SwitchModeButton extends StatelessWidget {
                           height: 15,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: tokens.primary,
+                            color: activeTone,
                           ),
                         )
-                      : Text(
-                          topLabel,
-                          style: tokens.tabularStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w800,
-                            color: onPressed == null
-                                ? tokens.textDisabled
-                                : tokens.textSecondary,
-                            letterSpacing: 0.3,
-                          ),
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.swap_horiz_rounded,
+                              size: 13.5,
+                              color: onPressed == null
+                                  ? tokens.textDisabled
+                                  : activeTone,
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              topLabel,
+                              style: tokens.tabularStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: onPressed == null
+                                    ? tokens.textDisabled
+                                    : activeTone,
+                                letterSpacing: 0.3,
+                              ),
+                            ),
+                          ],
                         ),
                 ),
               ),

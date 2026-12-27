@@ -40,6 +40,13 @@ android {
 
     packagingOptions {
         jniLibs {
+            // Compressed native libs: the APK is sideloaded / self-updated, so
+            // download size matters more than install size. Measured on
+            // v1.0.0: 65.5 MB stored → ~33 MB deflated. Do not re-add
+            // android:extractNativeLibs="false" to the manifest; it silently
+            // overrides this and stores every .so uncompressed again.
+            // QrtrUserService loads from nativeLibraryDir first, so extraction
+            // keeps the Shizuku/root path working.
             useLegacyPackaging = true
             // Exclude non-target ABIs from AAR dependencies (e.g. mobilecore.aar,
             // mlkit/barhopper, sentry) when Flutter builds for specific --target-platform
@@ -143,8 +150,8 @@ android {
 
     buildTypes {
         getByName("release") {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -162,7 +169,7 @@ android {
         }
     }
     lint {
-        checkReleaseBuilds = false
+        checkReleaseBuilds = true
         abortOnError = false
         checkDependencies = false
     }

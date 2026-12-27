@@ -34,7 +34,6 @@ class DisplaySettingsPage extends StatelessWidget {
                   title: l10n.general,
                   children: [
                     _buildCompactCardSwitcher(context),
-                    _buildThemeTypeSwitcher(context),
                     if (PlatformX.isMobile)
                       _buildForceDeviceDropdownSwitcher(context),
                     _buildUseWaterfallLayoutSwitcher(context),
@@ -165,18 +164,21 @@ class DisplaySettingsPage extends StatelessWidget {
               };
               settings.setThemeMode(next);
             },
-            items: const [
+            items: [
               PilotSegmentItem(
                 label: '跟随系统',
                 icon: Icons.brightness_auto_rounded,
+                accentColor: tokens.cyan,
               ),
               PilotSegmentItem(
                 label: '陶瓷白钛',
                 icon: Icons.light_mode_rounded,
+                accentColor: tokens.gold,
               ),
               PilotSegmentItem(
                 label: '黑曜暗钛',
                 icon: Icons.dark_mode_rounded,
+                accentColor: tokens.primary,
               ),
             ],
           ),
@@ -419,36 +421,6 @@ class DisplaySettingsPage extends StatelessWidget {
     return PilotSwitch(value: value, onChanged: enabled ? onChanged : null);
   }
 
-  Widget _buildThemeTypeSwitcher(BuildContext context) {
-    final settings = AppSettings();
-    final l10n = AppLocalizations.of(context)!;
-    final tokens = PilotThemeTokens.of(context);
-
-    return _buildResponsiveTile(
-      context,
-      icon: _sectionIcon(tokens.primary, Icons.palette_outlined),
-      title: l10n.themeStyle,
-      subtitle: l10n.themeStyleSubtitle,
-      child: _buildAdaptiveDropdown<AppThemeType>(
-        context: context,
-        value: settings.themeType,
-        items: [
-          DropdownMenuItem(
-            value: AppThemeType.custom,
-            child: Text(l10n.customDesign),
-          ),
-          DropdownMenuItem(
-            value: AppThemeType.stock,
-            child: Text(l10n.stockMD3),
-          ),
-        ],
-        onChanged: (type) {
-          if (type != null) settings.setThemeType(type);
-        },
-      ),
-    );
-  }
-
   Widget _buildForceDeviceDropdownSwitcher(BuildContext context) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
@@ -456,7 +428,7 @@ class DisplaySettingsPage extends StatelessWidget {
 
     return _buildResponsiveTile(
       context,
-      icon: _sectionIcon(tokens.primary, Icons.arrow_drop_down_circle_outlined),
+      icon: _sectionIcon(tokens.cyan, Icons.arrow_drop_down_circle_outlined),
       title: l10n.forceDeviceDropdown,
       subtitle: l10n.forceDeviceDropdownSubtitle,
       child: _buildCustomSwitch(
@@ -511,7 +483,7 @@ class DisplaySettingsPage extends StatelessWidget {
     final tokens = PilotThemeTokens.of(context);
     return _buildResponsiveTile(
       context,
-      icon: _sectionIcon(tokens.warning, Icons.analytics_outlined),
+      icon: _sectionIcon(tokens.gold, Icons.analytics_outlined),
       title: l10n.estimateProfileSize,
       subtitle: l10n.estimateProfileSizeSubtitle,
       child: _buildCustomSwitch(
@@ -540,7 +512,7 @@ class DisplaySettingsPage extends StatelessWidget {
 
     return _buildResponsiveTile(
       context,
-      icon: _sectionIcon(tokens.secondary, Icons.phone_iphone_rounded),
+      icon: _sectionIcon(tokens.info, Icons.phone_iphone_rounded),
       title: l10n.phoneFormat,
       subtitle: l10n.phoneFormatSubtitle,
       child: _buildAdaptiveDropdown<PhoneFormatStrategy>(
@@ -568,7 +540,7 @@ class DisplaySettingsPage extends StatelessWidget {
 
     return _buildResponsiveTile(
       context,
-      icon: _sectionIcon(tokens.primary, Icons.dashboard_rounded),
+      icon: _sectionIcon(tokens.violet, Icons.dashboard_rounded),
       title: l10n.waterfallLayout,
       subtitle: l10n.waterfallLayoutSubtitle,
       child: _buildCustomSwitch(
@@ -591,7 +563,7 @@ class DisplaySettingsPage extends StatelessWidget {
 
     return _buildResponsiveTile(
       context,
-      icon: _sectionIcon(tokens.secondary, Icons.tab_rounded),
+      icon: _sectionIcon(tokens.cyan, Icons.tab_rounded),
       title: l10n.enableBrowser,
       subtitle: l10n.enableBrowserSubtitle,
       child: _buildCustomSwitch(
@@ -610,7 +582,7 @@ class DisplaySettingsPage extends StatelessWidget {
 
     return _buildResponsiveTile(
       context,
-      icon: _sectionIcon(tokens.primary, Icons.auto_awesome_rounded),
+      icon: _sectionIcon(tokens.rose, Icons.auto_awesome_rounded),
       title: l10n.useNekokoIcons,
       subtitle: l10n.useNekokoIconsSubtitle,
       child: _buildCustomSwitch(
@@ -629,7 +601,7 @@ class DisplaySettingsPage extends StatelessWidget {
 
     return _buildResponsiveTile(
       context,
-      icon: _sectionIcon(tokens.primary, Icons.sync_rounded),
+      icon: _sectionIcon(tokens.success, Icons.sync_rounded),
       title: l10n.autoLoadProfiles,
       subtitle: l10n.autoLoadProfilesSubtitle,
       child: _buildCustomSwitch(

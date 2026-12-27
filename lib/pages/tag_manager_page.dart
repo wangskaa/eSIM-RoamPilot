@@ -243,8 +243,12 @@ class _TagManagerPageState extends State<TagManagerPage> {
   ) {
     final isDate = tag is DateTag;
     final color = isDate
-        ? (tag.countdown.isNegative ? tokens.danger : tokens.secondary)
-        : tokens.primary;
+        ? (tag.countdown.isNegative
+              ? tokens.danger
+              : (tag.countdown.inDays <= 7
+                    ? tokens.gold
+                    : tokens.secondary))
+        : tokens.accentForKey((tag as TextTag).text);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -269,22 +273,31 @@ class _TagManagerPageState extends State<TagManagerPage> {
               leading: PilotIconBox(
                 icon: isDate
                     ? Icons.calendar_today_rounded
-                    : Icons.label_outline_rounded,
+                    : Icons.label_rounded,
                 tone: color,
                 size: 36,
                 iconSize: 18,
               ),
               title: Text(
                 isDate ? tag.displayDate : (tag as TextTag).text,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: tokens.textPrimary,
-                ),
+                style: isDate
+                    ? tokens.tabularStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.textPrimary,
+                      )
+                    : TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.textPrimary,
+                      ),
               ),
               subtitle: Text(
                 l10n.profileCount(profiles.length),
-                style: TextStyle(fontSize: 12, color: tokens.textSecondary),
+                style: tokens.tabularStyle(
+                  fontSize: 12,
+                  color: tokens.textSecondary,
+                ),
               ),
               trailing: isDate
                   ? Container(
@@ -305,7 +318,24 @@ class _TagManagerPageState extends State<TagManagerPage> {
                         ),
                       ),
                     )
-                  : null,
+                  : Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2.5,
+                      ),
+                      decoration: tokens.semanticPillDecoration(
+                        color,
+                        radius: 6,
+                      ),
+                      child: Text(
+                        '${profiles.length}',
+                        style: tokens.tabularStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: color,
+                        ),
+                      ),
+                    ),
               children: [
                 Divider(height: 1, color: tokens.borderSubtle),
                 for (var i = 0; i < profiles.length; i++) ...[

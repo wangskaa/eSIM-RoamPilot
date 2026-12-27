@@ -68,8 +68,8 @@ void main() {
         'OperationResult': 1,
         'SubscriptionResult': 2,
         'DownloadInfo': {
-          'ProfileActivationCode': 'encodedValue=' +
-              base64.encode(utf8.encode('1\$smdp.example.com\$MATCH-123')),
+          'ProfileActivationCode':
+              'encodedValue=${base64.encode(utf8.encode('1\$smdp.example.com\$MATCH-123'))}',
           'ProfileIccid': '8900000000000000002',
         },
       },

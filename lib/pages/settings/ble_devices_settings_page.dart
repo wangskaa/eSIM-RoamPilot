@@ -195,9 +195,16 @@ class _BleDevicesSettingsPageState extends State<BleDevicesSettingsPage> {
                             vertical: 3,
                           ),
                           decoration: BoxDecoration(
-                            color: tokens.cockpitSurface,
+                            color: revealed
+                                ? tokens.keycapBg
+                                : tokens.cockpitSurface,
                             borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: tokens.borderSubtle),
+                            border: Border.all(
+                              color: revealed
+                                  ? tokens.borderActive.withValues(alpha: 0.72)
+                                  : tokens.borderSubtle,
+                              width: revealed ? 1.3 : 1.0,
+                            ),
                           ),
                           child: SelectableText(
                             revealed ? record.password : '••••••••',
@@ -218,6 +225,17 @@ class _BleDevicesSettingsPageState extends State<BleDevicesSettingsPage> {
             ),
             IconButton(
               constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              style: revealed
+                  ? IconButton.styleFrom(
+                      backgroundColor: tokens.surfaceActive,
+                      side: BorderSide(
+                        color: tokens.borderActive.withValues(alpha: 0.65),
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    )
+                  : null,
               tooltip: isZh
                   ? (revealed ? '隐藏密码' : '显示密码')
                   : (revealed ? 'Hide password' : 'Show password'),
@@ -232,10 +250,10 @@ class _BleDevicesSettingsPageState extends State<BleDevicesSettingsPage> {
               },
               icon: Icon(
                 revealed
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
+                    ? Icons.visibility_rounded
+                    : Icons.visibility_off_outlined,
                 size: 19,
-                color: tokens.textSecondary,
+                color: revealed ? tokens.primary : tokens.textSecondary,
               ),
             ),
           ],

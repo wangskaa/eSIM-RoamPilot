@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart' show PlatformException;
+import 'package:logging/logging.dart';
 
 import '../adapter/composite_adapter.dart';
 import '../adapter/euicc_adapter.dart';
@@ -16,6 +17,7 @@ import '../utils/apdu_exception.dart';
 import '../utils/error_codes.dart';
 import '../utils/foreground_card_session.dart';
 import '../utils/profile_tag_utils.dart';
+import '../utils/swallowed_error.dart';
 import 'transfer_downloader.dart';
 
 enum _EstkSe1ProbeOutcome {
@@ -112,6 +114,7 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
   }
 
   final Adapter _adapter;
+  static final Logger _log = Logger('LpaRemoteProfileControl');
   late final ProfileManager _manager;
   final NetworkStatusService _networkStatus = const NetworkStatusService();
   final VowifiService _vowifi = const VowifiService();
@@ -394,12 +397,16 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
                 autoSendDelete: settings.notifAutoSendDelete,
                 autoRemoveDelete: settings.notifAutoRemoveDelete,
               );
-            } catch (_) {}
+            } catch (e, st) {
+              logSwallowed(_log, 'post-delete notification processing', e, st);
+            }
           }
         } finally {
           try {
             await channel.close();
-          } catch (_) {}
+          } catch (e, st) {
+            logSwallowed(_log, 'deleteProfile channel close', e, st);
+          }
         }
       });
       _cachedProfiles = null;
@@ -443,10 +450,14 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
         } finally {
           try {
             await channel.close();
-          } catch (_) {}
+          } catch (e, st) {
+            logSwallowed(_log, 'purgeSwitchNotifications channel close', e, st);
+          }
         }
       });
-    } catch (_) {}
+    } catch (e, st) {
+      logSwallowed(_log, 'purgeSwitchNotifications', e, st);
+    }
   }
 
   @override
@@ -484,10 +495,13 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
         } finally {
           try {
             await channel.close();
-          } catch (_) {}
+          } catch (e, st) {
+            logSwallowed(_log, 'getCardResourceInfo channel close', e, st);
+          }
         }
       });
-    } catch (_) {
+    } catch (e, st) {
+      logSwallowed(_log, 'getCardResourceInfo', e, st);
       return _cachedResourceInfo ?? const RemoteCardResourceInfo();
     }
   }
@@ -539,11 +553,15 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
                 eid: existing.eid,
               );
             }
-          } catch (_) {}
+          } catch (e, st) {
+            logSwallowed(_log, 'renameProfile metadata sync', e, st);
+          }
         } finally {
           try {
             await channel.close();
-          } catch (_) {}
+          } catch (e, st) {
+            logSwallowed(_log, 'renameProfile channel close', e, st);
+          }
         }
       });
       _cachedProfiles = null;
@@ -1050,7 +1068,9 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
     _resourceCachedAt = null;
     try {
       await _networkStatus.refresh();
-    } catch (_) {}
+    } catch (e, st) {
+      logSwallowed(_log, 'selectReader network refresh', e, st);
+    }
     return RemoteReaderEntry(
       id: matched.id,
       name: matched.name,

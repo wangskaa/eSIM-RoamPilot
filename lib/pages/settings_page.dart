@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../settings/app_settings.dart';
 import '../plugins/plugin_base.dart';
@@ -107,23 +108,41 @@ class SettingsPage extends StatelessWidget {
             final isSelected = item.value == safeValue;
             return PopupMenuItem<T>(
               value: item.value,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: DefaultTextStyle.merge(
-                      style: TextStyle(
-                        color: isSelected ? tokens.primary : tokens.textPrimary,
-                        fontWeight: isSelected
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                        fontSize: 13.5,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                decoration: isSelected
+                    ? BoxDecoration(
+                        color: tokens.surfaceActive,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: tokens.borderActive.withValues(alpha: 0.60),
+                        ),
+                      )
+                    : null,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: DefaultTextStyle.merge(
+                        style: TextStyle(
+                          color: isSelected
+                              ? tokens.primary
+                              : tokens.textPrimary,
+                          fontWeight: isSelected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          fontSize: 13.5,
+                        ),
+                        child: item.child,
                       ),
-                      child: item.child,
                     ),
-                  ),
-                  if (isSelected)
-                    Icon(Icons.check_rounded, size: 16, color: tokens.primary),
-                ],
+                    if (isSelected)
+                      Icon(
+                        Icons.check_circle_rounded,
+                        size: 16,
+                        color: tokens.primary,
+                      ),
+                  ],
+                ),
               ),
             );
           }).toList();
@@ -137,36 +156,78 @@ class SettingsPage extends StatelessWidget {
     if (rawIcon is Container && rawIcon.child is Icon) {
       final inner = rawIcon.child! as Icon;
       final rawColor = inner.color;
+      final iconData = inner.icon ?? Icons.tune_rounded;
       final isDanger =
           rawColor == Colors.red ||
           rawColor == Colors.redAccent ||
-          inner.icon == Icons.delete_forever ||
-          inner.icon == Icons.delete_forever_outlined ||
-          inner.icon == Icons.delete_outline ||
-          inner.icon == Icons.restore;
-      final isSuccess = rawColor == Colors.green;
-      final isWarning =
+          iconData == Icons.delete_forever ||
+          iconData == Icons.delete_forever_outlined ||
+          iconData == Icons.delete_outline ||
+          iconData == Icons.restore;
+      final isRose =
+          rawColor == Colors.pink ||
+          rawColor == Colors.pinkAccent ||
+          iconData == Icons.visibility_off_outlined ||
+          iconData == Icons.privacy_tip_outlined;
+      final isViolet =
+          rawColor == Colors.purple ||
+          rawColor == Colors.deepPurple ||
+          rawColor == Colors.purpleAccent ||
+          iconData == Icons.palette_outlined ||
+          iconData == Icons.palette_rounded;
+      final isSuccess =
+          rawColor == Colors.green || rawColor == Colors.lightGreen;
+      final isGold =
           rawColor == Colors.amber ||
+          rawColor == Colors.amber.shade800 ||
           rawColor == Colors.orange ||
+          rawColor == Colors.deepOrange ||
           rawColor == Colors.brown;
       final isTeal = rawColor == Colors.teal;
-      final isInfo =
-          rawColor == Colors.blue ||
-          rawColor == Colors.blueAccent ||
-          rawColor == Colors.blueGrey;
+      final isCyan =
+          rawColor == Colors.cyan ||
+          rawColor == Colors.lightBlue ||
+          rawColor == Colors.blueAccent;
+      final isSlate = rawColor == Colors.blueGrey || rawColor == Colors.grey;
+      final isInfo = rawColor == Colors.blue;
       final Color tone = isDanger
           ? tokens.danger
+          : isRose
+          ? tokens.rose
+          : isViolet
+          ? tokens.violet
           : isSuccess
           ? tokens.success
-          : isWarning
-          ? tokens.warning
+          : isGold
+          ? tokens.gold
           : isTeal
           ? tokens.secondary
+          : isCyan
+          ? tokens.cyan
+          : isSlate
+          ? tokens.slate
           : isInfo
           ? tokens.info
-          : tokens.primary;
+          : (rawColor != null && rawColor != Colors.indigo
+                ? tokens.clampReadableAccent(rawColor)
+                : tokens.primary);
+      final normalizedGlyph = switch (iconData) {
+        Icons.history => Icons.history_rounded,
+        Icons.language => Icons.language_rounded,
+        Icons.light_mode => Icons.light_mode_rounded,
+        Icons.dark_mode => Icons.dark_mode_rounded,
+        Icons.settings_ethernet => Icons.settings_ethernet_rounded,
+        Icons.power_settings_new => Icons.power_settings_new_rounded,
+        Icons.nfc => Icons.nfc_rounded,
+        Icons.code => Icons.code_rounded,
+        Icons.terminal => Icons.terminal_rounded,
+        Icons.receipt_long => Icons.receipt_long_rounded,
+        Icons.update => Icons.update_rounded,
+        Icons.info_outline => Icons.info_outline_rounded,
+        _ => iconData,
+      };
       return PilotIconBox(
-        icon: inner.icon ?? Icons.tune_rounded,
+        icon: normalizedGlyph,
         tone: tone,
         size: 36,
         iconSize: 18,
@@ -319,7 +380,7 @@ class SettingsPage extends StatelessWidget {
                       title: l10n.displaySettings,
                       subtitle: l10n.appearanceSubtitle,
                       child: Icon(
-                        Icons.chevron_right,
+                        Icons.chevron_right_rounded,
                         color: AppTheme.onSurfaceVerySubtle(context),
                       ),
                       onTap: () => Navigator.push(
@@ -355,7 +416,7 @@ class SettingsPage extends StatelessWidget {
                           ? '配置卡片列表、通知与日志中的标识符脱敏策略'
                           : 'Control on-screen privacy for profile data',
                       child: Icon(
-                        Icons.chevron_right,
+                        Icons.chevron_right_rounded,
                         color: AppTheme.onSurfaceVerySubtle(context),
                       ),
                       onTap: () => Navigator.push(
@@ -391,6 +452,7 @@ class SettingsPage extends StatelessWidget {
                   children: [
                     _buildLoadProfileIconsSwitcher(context, width),
                     _buildRspProxyTile(context, width),
+                    _buildStrictSmdpTlsSwitcher(context, width),
                     _buildManageAidsLink(context, width),
                     if (AppSettings().developerModeEnabled) ...[
                       _buildDisableRefreshFlagsSwitcher(context, width),
@@ -543,7 +605,7 @@ class SettingsPage extends StatelessWidget {
             title: l10n.notificationSettings,
             subtitle: l10n.notificationSettingsSubtitle,
             child: Icon(
-              Icons.chevron_right,
+              Icons.chevron_right_rounded,
               color: AppTheme.onSurfaceVerySubtle(context),
             ),
             onTap: () => Navigator.push(
@@ -571,7 +633,7 @@ class SettingsPage extends StatelessWidget {
           title: l10n.notificationHistory,
           subtitle: l10n.notificationHistorySubtitle,
           child: Icon(
-            Icons.chevron_right,
+            Icons.chevron_right_rounded,
             color: AppTheme.onSurfaceVerySubtle(context),
           ),
           onTap: () => Navigator.push(
@@ -610,7 +672,7 @@ class SettingsPage extends StatelessWidget {
           title: l10n.tagsAndReminders,
           subtitle: l10n.manageTagsAndRemindersSubtitle,
           child: Icon(
-            Icons.chevron_right,
+            Icons.chevron_right_rounded,
             color: AppTheme.onSurfaceVerySubtle(context),
           ),
           onTap: () => Navigator.push(
@@ -620,7 +682,6 @@ class SettingsPage extends StatelessWidget {
             ),
           ),
         ),
-        _buildDivider(context),
         _buildResponsiveTile(
           context,
           screenWidth: screenWidth,
@@ -639,7 +700,7 @@ class SettingsPage extends StatelessWidget {
           title: '卡务与离线工具箱',
           subtitle: 'Wi-Fi 通话控制台、未启用 LPA 卡片库、保号账本、服务绑定台账、MCC-MNC/APN/容量查询',
           child: Icon(
-            Icons.chevron_right,
+            Icons.chevron_right_rounded,
             color: AppTheme.onSurfaceVerySubtle(context),
           ),
           onTap: () => Navigator.push(
@@ -942,6 +1003,37 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
+  Widget _buildStrictSmdpTlsSwitcher(
+    BuildContext context,
+    double screenWidth,
+  ) {
+    final settings = AppSettings();
+    final tokens = PilotThemeTokens.of(context);
+    final l10n = AppLocalizations.of(context)!;
+    final strictOn = settings.strictSmdpTlsVerification;
+
+    return _buildResponsiveTile(
+      context,
+      screenWidth: screenWidth,
+      icon: PilotIconBox(
+        icon: strictOn
+            ? Icons.verified_user_rounded
+            : Icons.verified_user_outlined,
+        tone: tokens.secondary,
+        size: 36,
+        iconSize: 18,
+      ),
+      title: l10n.strictSmdpTlsTitle,
+      subtitle: l10n.strictSmdpTlsSubtitle,
+      child: _buildCustomSwitch(
+        context,
+        strictOn,
+        (v) => settings.setStrictSmdpTlsVerification(v),
+      ),
+      onTap: () => settings.setStrictSmdpTlsVerification(!strictOn),
+    );
+  }
+
   // ignore: unused_element
   Widget _buildForceDeviceDropdownSwitcher(
     BuildContext context,
@@ -1018,7 +1110,7 @@ class SettingsPage extends StatelessWidget {
         title: l10n.notificationHistory,
         subtitle: l10n.notificationHistorySubtitle,
         child: Icon(
-          Icons.chevron_right,
+          Icons.chevron_right_rounded,
           color: AppTheme.onSurfaceVerySubtle(context),
         ),
         onTap: () => Navigator.push(
@@ -1892,7 +1984,7 @@ class SettingsPage extends StatelessWidget {
         final update = await UpdateService().checkForUpdates();
         if (context.mounted) {
           if (update != null) {
-            showUpdateDialog(context, update);
+            unawaited(showUpdateDialog(context, update));
           } else {
             ScaffoldMessenger.of(
               context,
@@ -2461,15 +2553,19 @@ class _StorageCleanupDialogState extends State<_StorageCleanupDialog> {
   bool _compactDb = true;
   bool _clearSmsRelayHistory = false;
   String? _resultSummary;
+  String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
-    _loadReport();
+    unawaited(_loadReport());
   }
 
   Future<void> _loadReport() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _errorMessage = null;
+    });
     try {
       final rep = await _service.inspect();
       if (!mounted) return;
@@ -2478,14 +2574,24 @@ class _StorageCleanupDialogState extends State<_StorageCleanupDialog> {
         _loading = false;
       });
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _cleanupFailed = false;
+          _errorMessage = '读取本地存储统计失败，可点击下方立即清理或重试。';
+        });
+      }
     }
   }
+
+  bool _cleanupFailed = false;
 
   Future<void> _runCleanup() async {
     setState(() {
       _cleaning = true;
+      _cleanupFailed = false;
       _resultSummary = null;
+      _errorMessage = null;
     });
     try {
       final res = await _service.clean(
@@ -2503,6 +2609,12 @@ class _StorageCleanupDialogState extends State<_StorageCleanupDialog> {
             '清理完成：已释放 ${StorageUsageReport.formatBytes(res.reclaimedBytes)}'
             '（清理缓存/残余记录 ${res.purgedRows} 条，临时项 ${res.deletedTempFiles} 个），'
             '当前总占用 ${StorageUsageReport.formatBytes(res.afterBytes)}。';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _cleanupFailed = true;
+        _errorMessage = '执行存储清理时发生异常，请关闭正在运行的读写任务后重试。';
       });
     } finally {
       if (mounted) setState(() => _cleaning = false);
@@ -2532,12 +2644,13 @@ class _StorageCleanupDialogState extends State<_StorageCleanupDialog> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
           decoration: BoxDecoration(
-            color: tokens.cockpitSurface,
+            color: value ? tokens.surfaceActive : tokens.cockpitSurface,
             borderRadius: BorderRadius.circular(tokens.smallRadius + 1),
             border: Border.all(
               color: value
-                  ? tokens.primary.withValues(alpha: 0.3)
+                  ? tokens.borderActive.withValues(alpha: 0.72)
                   : tokens.borderSubtle,
+              width: value ? 1.3 : 1.0,
             ),
           ),
           child: Row(
@@ -2708,6 +2821,48 @@ class _StorageCleanupDialogState extends State<_StorageCleanupDialog> {
                 color: tokens.textTertiary,
               ),
             ),
+            if (_errorMessage != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: tokens.semanticPillDecoration(
+                  tokens.danger,
+                  radius: tokens.smallRadius + 1,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.error_outline_rounded,
+                      size: 16,
+                      color: tokens.danger,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _errorMessage!,
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.4,
+                          fontWeight: FontWeight.w600,
+                          color: tokens.danger,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _cleaning
+                          ? null
+                          : (_cleanupFailed ? _runCleanup : _loadReport),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        minimumSize: const Size(0, 30),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      child: const Text('重试', style: TextStyle(fontSize: 12)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             if (_resultSummary != null) ...[
               const SizedBox(height: 10),
               Container(

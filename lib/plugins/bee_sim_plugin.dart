@@ -14,6 +14,7 @@ import '../models/euicc_profile.dart';
 import '../theme/pilot_theme_tokens.dart';
 import '../utils/hex_utils.dart';
 import '../widgets/common/pilot_visuals.dart';
+import '../widgets/common/simple_dialog_container.dart';
 import '../widgets/profiles_screen/action_button.dart';
 import 'plugin_base.dart';
 
@@ -61,7 +62,7 @@ class BeeSimPlugin extends ProfilePlugin {
     final l10n = AppLocalizations.of(context)!;
     return <Widget>[
       ActionButton(
-        icon: Icons.memory,
+        icon: Icons.hive_rounded,
         label: l10n.beeSimFirmwareAction,
         onPressed: () => _runFirmwareUpgrade(context, beeAdapter),
       ),
@@ -311,46 +312,42 @@ class _BeeSimUpgradeDialog extends StatelessWidget {
 
     return ValueListenableBuilder<bool>(
       valueListenable: done,
-      builder: (context, isDone, _) => PopScope(
-        canPop: isDone,
-        child: AlertDialog(
-          backgroundColor: tokens.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: BorderSide(color: tokens.border),
-          ),
-          title: Row(
-            children: [
-              PilotIconBox(
-                icon: Icons.memory_rounded,
-                tone: tokens.primary,
-                size: 36,
-                iconSize: 18,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  l10n.beeSimFirmwareTitle,
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    color: tokens.textPrimary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          content: SizedBox(
-            width: 460,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ValueListenableBuilder<bool>(
-                  valueListenable: awaitingConfirmation,
-                  builder: (_, needsConfirmation, _) {
-                    if (!needsConfirmation) return const SizedBox.shrink();
-                    return Container(
+      builder: (context, isDone, _) => ValueListenableBuilder<bool>(
+        valueListenable: awaitingConfirmation,
+        builder: (ctx, needsConfirmation, _) => PopScope(
+          canPop: isDone,
+          child: SimpleDialogContainer(
+            title: l10n.beeSimFirmwareTitle,
+            headerAction: PilotIconBox(
+              icon: Icons.hive_rounded,
+              tone: tokens.gold,
+              size: 32,
+              iconSize: 16,
+            ),
+            maxWidth: 480,
+            secondaryActionLabel: needsConfirmation
+                ? l10n.cancel
+                : (isDone ? l10n.close : null),
+            onSecondaryAction: needsConfirmation
+                ? () {
+                    onConfirmation(false);
+                    Navigator.of(ctx).pop();
+                  }
+                : (isDone ? () => Navigator.of(ctx).pop() : null),
+            primaryActionLabel: needsConfirmation
+                ? l10n.beeSimFirmwareConfirm
+                : null,
+            onPrimaryAction: needsConfirmation
+                ? () => onConfirmation(true)
+                : null,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (needsConfirmation)
+                    Container(
                       margin: const EdgeInsets.only(bottom: 12),
                       padding: const EdgeInsets.all(12),
                       decoration: tokens.semanticPillDecoration(
@@ -378,110 +375,72 @@ class _BeeSimUpgradeDialog extends StatelessWidget {
                           ),
                         ],
                       ),
-                    );
-                  },
-                ),
-                ValueListenableBuilder<_UpgradeProgress?>(
-                  valueListenable: progress,
-                  builder: (_, p, _) {
-                    if (p == null) return const SizedBox.shrink();
-                    final fraction = p.total == 0 ? null : p.current / p.total;
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(999),
-                            child: LinearProgressIndicator(
-                              value: fraction,
-                              minHeight: 5,
-                              backgroundColor: tokens.borderSubtle,
-                              color: tokens.primary,
+                    ),
+                  ValueListenableBuilder<_UpgradeProgress?>(
+                    valueListenable: progress,
+                    builder: (_, p, _) {
+                      if (p == null) return const SizedBox.shrink();
+                      final fraction = p.total == 0
+                          ? null
+                          : p.current / p.total;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(999),
+                              child: LinearProgressIndicator(
+                                value: fraction,
+                                minHeight: 5,
+                                backgroundColor: tokens.borderSubtle,
+                                color: tokens.gold,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 5),
-                          Text(
-                            Localizations.localeOf(
-                                      context,
-                                    ).languageCode.startsWith('zh')
-                                ? '固件帧 ${p.current} / ${p.total}'
-                                : 'Row ${p.current} / ${p.total}',
-                            style: tokens.tabularStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: tokens.textSecondary,
+                            const SizedBox(height: 5),
+                            Text(
+                              Localizations.localeOf(
+                                    context,
+                                  ).languageCode.startsWith('zh')
+                                  ? '固件帧 ${p.current} / ${p.total}'
+                                  : 'Row ${p.current} / ${p.total}',
+                              style: tokens.tabularStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: tokens.textSecondary,
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-                Container(
-                  constraints: const BoxConstraints(maxHeight: 240),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: tokens.cockpitSurface,
-                    borderRadius: BorderRadius.circular(tokens.mediumRadius),
-                    border: Border.all(color: tokens.border),
+                          ],
+                        ),
+                      );
+                    },
                   ),
-                  child: ValueListenableBuilder<List<String>>(
-                    valueListenable: logs,
-                    builder: (_, lines, _) => SingleChildScrollView(
-                      reverse: true,
-                      child: Text(
-                        lines.join('\n'),
-                        style: tokens.monoStyle(
-                          fontSize: 11.5,
-                          color: tokens.textPrimary,
+                  Container(
+                    constraints: const BoxConstraints(maxHeight: 240),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: tokens.cockpitSurface,
+                      borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                      border: Border.all(color: tokens.border),
+                    ),
+                    child: ValueListenableBuilder<List<String>>(
+                      valueListenable: logs,
+                      builder: (_, lines, _) => SingleChildScrollView(
+                        reverse: true,
+                        child: Text(
+                          lines.join('\n'),
+                          style: tokens.monoStyle(
+                            fontSize: 11.5,
+                            color: tokens.textPrimary,
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-          actions: [
-            ValueListenableBuilder<bool>(
-              valueListenable: awaitingConfirmation,
-              builder: (ctx, needsConfirmation, _) {
-                if (needsConfirmation) {
-                  return Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      TextButton(
-                        onPressed: () {
-                          onConfirmation(false);
-                          Navigator.of(ctx).pop();
-                        },
-                        child: Text(l10n.cancel),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton(
-                        onPressed: () => onConfirmation(true),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: tokens.primarySolid,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(
-                              tokens.smallRadius,
-                            ),
-                          ),
-                        ),
-                        child: Text(l10n.beeSimFirmwareConfirm),
-                      ),
-                    ],
-                  );
-                }
-                return TextButton(
-                  onPressed: isDone ? () => Navigator.of(ctx).pop() : null,
-                  child: Text(l10n.close),
-                );
-              },
-            ),
-          ],
         ),
       ),
     );

@@ -354,7 +354,7 @@ class VowifiEpdgTunnel {
     _nattKeepalive = null;
     _inbox.packetHandler = null;
     await _inbox.close();
-    _packets.close();
+    unawaited(_packets.close());
     _outer.close();
   }
 

@@ -25,11 +25,13 @@ internal object TelegramBotClient {
     private val tokenPattern = Regex("^[0-9]+:[A-Za-z0-9_-]+$")
     private val startCommandPattern = Regex("^/start(?:@[A-Za-z0-9_]+)?(?:\\s|$)")
     private val keywordOtpPattern = Regex(
-        "(?:验证码|驗證碼|动态码|校验码|認証コード|코드|verification\\s*code|security\\s*code|auth(?:entication)?\\s*code|confirmation\\s*code|login\\s*code|passcode|one-time\\s*password|otp|pin|code)[^0-9A-Za-z]{0,16}((?:[A-Z]-)?[0-9]{4,8})(?![0-9])",
+        "(?:验证码|驗證碼|动态码|校验码|安全码|认证码|認証コード|確認コード|코드|(?<![A-Za-z])(?:verification\\s*code|security\\s*code|auth(?:entication)?\\s*code|confirmation\\s*code|login\\s*code|passcode|one-time\\s*password|otp|pin|code)\\b)[^\\d\\r\\n]{0,20}?((?:(?<![A-Za-z])[A-Z]-)?[0-9]{4,8})(?![0-9])",
         RegexOption.IGNORE_CASE,
     )
     private val prefixOtpPattern = Regex("\\b([A-Z]-[0-9]{4,8})\\b")
-    private val standaloneDigitsPattern = Regex("(?<![0-9+-])([0-9]{4,8})(?![0-9])")
+    private val standaloneDigitsPattern = Regex("(?<![0-9+¥￥$€£₩#.-])([0-9]{4,8})(?![0-9.%元块角分])")
+    private val currencyPrefixGuard = Regex("(?:[¥￥$€£₩#]|尾号|尾號|ending\\s+in|(?:\\b(?:RMB|USD|CNY|HKD|GBP|EUR|TWD|JPY|SGD|NT\\$)))\\s*$", RegexOption.IGNORE_CASE)
+    private val currencySuffixGuard = Regex("^\\s*(?:元|圆|块|\\b(?:RMB|USD|CNY|HKD|GBP|EUR|TWD|JPY|SGD)\\b)", RegexOption.IGNORE_CASE)
     fun discoverPrivateChat(rawToken: String): TelegramPrivateChat {
         val token = normalizeToken(rawToken)
         val response = execute(token, UPDATES_METHOD, null)
@@ -97,14 +99,34 @@ internal object TelegramBotClient {
         }
     }
 
+    private fun normalizeMatchedOtp(raw: String): String {
+        if (raw.length > 2 && raw[1] == '-' && (raw[0] < 'A' || raw[0] > 'Z')) {
+            return raw.substring(2)
+        }
+        return raw
+    }
+
+    internal fun stripOtpPrefix(raw: String): String {
+        val clean = raw.trim()
+        if (clean.length > 2 && clean[1] == '-' && clean[0].isLetter()) {
+            return clean.substring(2)
+        }
+        return clean
+    }
+
     internal fun extractOtp(body: String): String? {
         keywordOtpPattern.find(body)?.groupValues?.getOrNull(1)?.takeIf { it.isNotEmpty() }?.let {
-            return it
+            return normalizeMatchedOtp(it)
         }
         prefixOtpPattern.find(body)?.groupValues?.getOrNull(1)?.takeIf { it.isNotEmpty() }?.let {
             return it
         }
         val candidates = standaloneDigitsPattern.findAll(body)
+            .filterNot { match ->
+                val before = body.substring(0, match.range.first)
+                val after = body.substring(match.range.last + 1)
+                currencyPrefixGuard.containsMatchIn(before) || currencySuffixGuard.containsMatchIn(after)
+            }
             .map { it.groupValues[1] }
             .filterNot { token ->
                 token.length == 4 && token.toIntOrNull()?.let { it in 1990..2035 } == true
@@ -316,9 +338,10 @@ internal object TelegramBotClient {
         val keyboard = org.json.JSONArray()
         val safeOtp = otp?.trim()?.takeIf { it.isNotEmpty() && it.length <= 256 }
         if (safeOtp != null) {
+            val copyDigits = stripOtpPrefix(safeOtp)
             val copyBtn = JSONObject()
-                .put("text", "🔑 一键复制验证码 · $safeOtp")
-                .put("copy_text", JSONObject().put("text", safeOtp))
+                .put("text", "🔑 一键复制验证码 · $copyDigits")
+                .put("copy_text", JSONObject().put("text", copyDigits))
             if (includeStyles) {
                 copyBtn.put("style", "success")
             }

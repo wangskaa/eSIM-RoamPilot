@@ -411,11 +411,17 @@ class _ProfileTagManagerPageState extends State<ProfileTagManagerPage> {
 
   Widget _buildTagChip(PilotThemeTokens tokens, ProfileTag tag) {
     final isDate = tag is DateTag;
-    final color = isDate ? tokens.secondary : tokens.primary;
+    final color = isDate
+        ? (tag.countdown.isNegative
+              ? tokens.danger
+              : (tag.countdown.inDays <= 7
+                    ? tokens.gold
+                    : tokens.secondary))
+        : tokens.accentForKey((tag as TextTag).text);
 
     return InputChip(
       avatar: Icon(
-        isDate ? Icons.event_rounded : Icons.label_outline_rounded,
+        isDate ? Icons.event_rounded : Icons.label_rounded,
         size: 15,
         color: color,
       ),
@@ -423,11 +429,17 @@ class _ProfileTagManagerPageState extends State<ProfileTagManagerPage> {
         isDate
             ? '${tag.displayDate}${tag.note != null ? ' (${tag.note})' : ''}'
             : (tag as TextTag).text,
-        style: TextStyle(
-          fontSize: 12.5,
-          fontWeight: FontWeight.w700,
-          color: tokens.textPrimary,
-        ),
+        style: isDate
+            ? tokens.tabularStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: tokens.textPrimary,
+              )
+            : TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: tokens.textPrimary,
+              ),
       ),
       onPressed: () {
         if (isDate) {
@@ -445,8 +457,8 @@ class _ProfileTagManagerPageState extends State<ProfileTagManagerPage> {
         });
       },
       deleteIcon: Icon(Icons.close_rounded, size: 15, color: color),
-      backgroundColor: color.withValues(alpha: tokens.isDark ? 0.14 : 0.08),
-      side: BorderSide(color: color.withValues(alpha: 0.3)),
+      backgroundColor: color.withValues(alpha: tokens.isDark ? 0.16 : 0.09),
+      side: BorderSide(color: color.withValues(alpha: 0.42)),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(tokens.smallRadius),
       ),

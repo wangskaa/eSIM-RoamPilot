@@ -153,7 +153,7 @@ class _MainTabScreenState extends State<MainTabScreen>
           id: 'comms-hub',
           label: '通信接码',
           semanticHint: 'Wi-Fi 通话、短信验证码与远控网关',
-          icon: Icons.chat_bubble_outline_rounded,
+          icon: Icons.perm_phone_msg_outlined,
           activeIcon: Icons.perm_phone_msg_rounded,
           showLiveDot: voWifiLive || RemoteGatewayService.instance.isRunning,
           pageBuilder: (_) =>
@@ -163,7 +163,7 @@ class _MainTabScreenState extends State<MainTabScreen>
         id: 'vault-diagnostics',
         label: '金库诊断',
         semanticHint: '保号账本、LPA 囤卡库与离线排障',
-        icon: Icons.shield_outlined,
+        icon: Icons.verified_user_outlined,
         activeIcon: Icons.verified_user_rounded,
         pageBuilder: (_) => const CardToolsHubPage(),
       ),
@@ -394,19 +394,40 @@ class _MainTabScreenState extends State<MainTabScreen>
               curve: Curves.easeOutCubic,
               constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
               decoration: BoxDecoration(
-                color: isActive
-                    ? tokens.primary.withValues(
-                        alpha: tokens.isDark ? 0.16 : 0.10,
+                gradient: isActive
+                    ? LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          tokens.primarySolid.withValues(
+                            alpha: tokens.isDark ? 0.28 : 0.16,
+                          ),
+                          tokens.primarySolid.withValues(
+                            alpha: tokens.isDark ? 0.18 : 0.09,
+                          ),
+                        ],
                       )
-                    : Colors.transparent,
+                    : null,
                 borderRadius: BorderRadius.circular(18),
                 border: Border.all(
                   color: isActive
-                      ? tokens.primary.withValues(
-                          alpha: tokens.isDark ? 0.38 : 0.26,
+                      ? tokens.borderActive.withValues(
+                          alpha: tokens.isDark ? 0.85 : 0.62,
                         )
                       : Colors.transparent,
+                  width: isActive ? 1.4 : 1.0,
                 ),
+                boxShadow: isActive
+                    ? [
+                        BoxShadow(
+                          color: tokens.primarySolid.withValues(
+                            alpha: tokens.isDark ? 0.20 : 0.10,
+                          ),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ]
+                    : null,
               ),
               child: Stack(
                 alignment: Alignment.center,
@@ -415,11 +436,17 @@ class _MainTabScreenState extends State<MainTabScreen>
                     Positioned(
                       top: 3,
                       child: Container(
-                        width: 14,
-                        height: 2.5,
+                        width: 20,
+                        height: 3,
                         decoration: BoxDecoration(
                           color: tokens.primary,
                           borderRadius: BorderRadius.circular(99),
+                          boxShadow: [
+                            BoxShadow(
+                              color: tokens.primary.withValues(alpha: 0.45),
+                              blurRadius: 5,
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -461,7 +488,7 @@ class _MainTabScreenState extends State<MainTabScreen>
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: fg,
-                          fontSize: isUltraCompact ? 10.5 : 11,
+                          fontSize: isUltraCompact ? 11.0 : 11.5,
                           fontWeight: isActive
                               ? FontWeight.w700
                               : FontWeight.w600,
@@ -539,7 +566,7 @@ class _MainTabScreenState extends State<MainTabScreen>
                                   'TITANIUM COCKPIT',
                                   maxLines: 1,
                                   style: tokens.tabularStyle(
-                                    fontSize: 9.5,
+                                    fontSize: 10.0,
                                     fontWeight: FontWeight.w800,
                                     color: tokens.primary,
                                     letterSpacing: 0.5,
@@ -592,16 +619,20 @@ class _MainTabScreenState extends State<MainTabScreen>
                             ),
                             decoration: BoxDecoration(
                               color: isActive
-                                  ? tokens.surface
+                                  ? tokens.surfaceActive
                                   : Colors.transparent,
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(
                                 color: isActive
-                                    ? tokens.primary.withValues(alpha: 0.40)
+                                    ? tokens.borderActive.withValues(
+                                        alpha: tokens.isDark ? 0.78 : 0.58,
+                                      )
                                     : Colors.transparent,
+                                width: isActive ? 1.4 : 1.0,
                               ),
                             ),
                             child: Stack(
+                              clipBehavior: Clip.none,
                               alignment: expanded
                                   ? Alignment.centerLeft
                                   : Alignment.center,
@@ -611,7 +642,7 @@ class _MainTabScreenState extends State<MainTabScreen>
                                     left: expanded ? -12 : -6,
                                     child: Container(
                                       width: 3.5,
-                                      height: 20,
+                                      height: 22,
                                       decoration: BoxDecoration(
                                         color: tokens.primary,
                                         borderRadius:
@@ -661,12 +692,34 @@ class _MainTabScreenState extends State<MainTabScreen>
                                   Column(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Icon(
-                                        isActive
-                                            ? entry.activeIcon
-                                            : entry.icon,
-                                        size: 20,
-                                        color: fg,
+                                      Stack(
+                                        clipBehavior: Clip.none,
+                                        children: [
+                                          Icon(
+                                            isActive
+                                                ? entry.activeIcon
+                                                : entry.icon,
+                                            size: 20,
+                                            color: fg,
+                                          ),
+                                          if (entry.showLiveDot)
+                                            Positioned(
+                                              top: -1,
+                                              right: -3,
+                                              child: Container(
+                                                width: 6.5,
+                                                height: 6.5,
+                                                decoration: BoxDecoration(
+                                                  shape: BoxShape.circle,
+                                                  color: tokens.success,
+                                                  border: Border.all(
+                                                    color: tokens.cockpitSurface,
+                                                    width: 1,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                        ],
                                       ),
                                       const SizedBox(height: 3),
                                       Text(

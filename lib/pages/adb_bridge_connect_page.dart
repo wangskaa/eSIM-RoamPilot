@@ -59,23 +59,30 @@ class _AdbBridgeConnectPageState extends State<AdbBridgeConnectPage> {
   }
 
   Future<void> _startWindow() async {
-    final window = await AdbBridgeService.beginConnect();
-    if (!mounted) return;
-    _stopCountdown();
-    setState(() {
-      _secondsLeft = window.inSeconds;
-      _windowTotalSeconds = window.inSeconds > 0 ? window.inSeconds : 60;
-    });
-    _countdown = Timer.periodic(const Duration(seconds: 1), (timer) {
+    try {
+      final window = await AdbBridgeService.beginConnect();
       if (!mounted) return;
+      _stopCountdown();
       setState(() {
-        _secondsLeft -= 1;
-        if (_secondsLeft <= 0) {
-          _secondsLeft = 0;
-          timer.cancel();
-        }
+        _secondsLeft = window.inSeconds;
+        _windowTotalSeconds = window.inSeconds > 0 ? window.inSeconds : 60;
       });
-    });
+      _countdown = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted) return;
+        setState(() {
+          _secondsLeft -= 1;
+          if (_secondsLeft <= 0) {
+            _secondsLeft = 0;
+            timer.cancel();
+          }
+        });
+      });
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('开启 ADB 配对窗口失败，请重试')),
+      );
+    }
   }
 
   void _stopCountdown() {
@@ -86,7 +93,7 @@ class _AdbBridgeConnectPageState extends State<AdbBridgeConnectPage> {
 
   Future<void> _copy(AppLocalizations l10n) async {
     await Clipboard.setData(ClipboardData(text: _command));
-    HapticFeedback.lightImpact();
+    unawaited(HapticFeedback.lightImpact());
     if (!mounted) return;
     ScaffoldMessenger.of(
       context,
@@ -94,9 +101,16 @@ class _AdbBridgeConnectPageState extends State<AdbBridgeConnectPage> {
   }
 
   Future<void> _disconnect() async {
-    await AdbBridgeService.disconnect();
-    if (!mounted) return;
-    setState(() => _connected = false);
+    try {
+      await AdbBridgeService.disconnect();
+      if (!mounted) return;
+      setState(() => _connected = false);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('断开 ADB 桥接失败，请重试')),
+      );
+    }
   }
 
   @override
@@ -129,6 +143,32 @@ class _AdbBridgeConnectPageState extends State<AdbBridgeConnectPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Row(
+                  children: [
+                    PilotIconBox(
+                      icon: Icons.terminal_rounded,
+                      tone: tokens.cyan,
+                      size: 36,
+                      iconSize: 18,
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Text(
+                        Localizations.localeOf(
+                                  context,
+                                ).languageCode.startsWith('zh')
+                            ? 'Shell 免密配对指令'
+                            : 'ADB Shell Pairing Command',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
                 Text(
                   l10n.adbBridgeDescription,
                   style: TextStyle(
@@ -238,6 +278,9 @@ class _AdbBridgeConnectPageState extends State<AdbBridgeConnectPage> {
                                 style: FilledButton.styleFrom(
                                   backgroundColor: tokens.primarySolid,
                                   foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                  ),
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(
                                       tokens.smallRadius + 1,
@@ -269,7 +312,7 @@ class _AdbBridgeConnectPageState extends State<AdbBridgeConnectPage> {
                   Container(
                     padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
                     decoration: tokens.semanticPillDecoration(
-                      tokens.primary,
+                      tokens.gold,
                       radius: tokens.smallRadius,
                     ),
                     child: Column(
@@ -278,9 +321,9 @@ class _AdbBridgeConnectPageState extends State<AdbBridgeConnectPage> {
                         Row(
                           children: [
                             Icon(
-                              Icons.timer_outlined,
+                              Icons.hourglass_top_rounded,
                               size: 15,
-                              color: tokens.primary,
+                              color: tokens.gold,
                             ),
                             const SizedBox(width: 8),
                             Expanded(
@@ -289,7 +332,7 @@ class _AdbBridgeConnectPageState extends State<AdbBridgeConnectPage> {
                                 style: tokens.tabularStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
-                                  color: tokens.primary,
+                                  color: tokens.gold,
                                 ),
                               ),
                             ),
@@ -308,7 +351,7 @@ class _AdbBridgeConnectPageState extends State<AdbBridgeConnectPage> {
                               alpha: 0.45,
                             ),
                             valueColor: AlwaysStoppedAnimation<Color>(
-                              tokens.primary,
+                              tokens.gold,
                             ),
                           ),
                         ),
@@ -316,6 +359,59 @@ class _AdbBridgeConnectPageState extends State<AdbBridgeConnectPage> {
                     ),
                   ),
                 ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: tokens.surface,
+              borderRadius: BorderRadius.circular(tokens.cardRadius),
+              border: Border.all(color: tokens.borderSubtle),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                PilotIconBox(
+                  icon: Icons.verified_user_outlined,
+                  tone: tokens.secondary,
+                  size: 36,
+                  iconSize: 18,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        Localizations.localeOf(
+                                  context,
+                                ).languageCode.startsWith('zh')
+                            ? '系统 Shell UID 级一次性握手隔离'
+                            : 'System Shell UID-Isolated ADB Handshake',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        Localizations.localeOf(
+                                  context,
+                                ).languageCode.startsWith('zh')
+                            ? '仅授权 ADB Shell 与电脑端 esim-hub 签发一次性配对票据；手机本机其它第三方应用无法通过 127.0.0.1 回路伪造网关接入。'
+                            : 'Only the ADB shell user and desktop esim-hub can obtain a one-time bootstrap ticket; untrusted apps on 127.0.0.1 cannot hijack the gateway.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.48,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),

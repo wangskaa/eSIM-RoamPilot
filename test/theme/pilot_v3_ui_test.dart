@@ -417,7 +417,13 @@ void main() {
             supportedLocales: AppLocalizations.supportedLocales,
             locale: const Locale('zh'),
             theme: AppTheme.theme(false),
-            home: const CardToolsHubPage(),
+            home: CardToolsHubPage(
+              loadSummaryCountsOverride: () async => (
+                dormantCount: 0,
+                urgentKeepAliveCount: 0,
+                bindingCount: 0,
+              ),
+            ),
           ),
         );
         await tester.pumpAndSettle();

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -259,7 +260,12 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage> {
                           await Clipboard.setData(ClipboardData(text: snippet));
                           if (!ctx.mounted) return;
                           Navigator.of(ctx).pop();
-                          _copy(snippet, '分流规则片段');
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text('已复制 $carrierTitle 分流规则片段'),
+                            ),
+                          );
                         },
                       ),
                     ),
@@ -704,8 +710,19 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage> {
                     return Padding(
                       padding: const EdgeInsets.symmetric(vertical: 10),
                       child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
+                          PilotIconBox(
+                            icon: exact
+                                ? Icons.verified_rounded
+                                : Icons.sd_storage_rounded,
+                            tone: fits == false
+                                ? tokens.danger
+                                : (exact ? tokens.secondary : tokens.cyan),
+                            size: 36,
+                            iconSize: 17,
+                          ),
+                          const SizedBox(width: 11),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -753,16 +770,38 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage> {
                                   color: sizeColor,
                                 ),
                               ),
-                              const SizedBox(height: 2),
-                              Text(
-                                fits == false
-                                    ? '空间不足'
-                                    : (exact ? '精确匹配' : '参考估算'),
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: fits == false
-                                      ? tokens.danger
-                                      : tokens.textTertiary,
+                              const SizedBox(height: 3),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 1.5,
+                                ),
+                                decoration: fits == false
+                                    ? tokens.semanticPillDecoration(
+                                        tokens.danger,
+                                        radius: 5,
+                                      )
+                                    : (exact
+                                          ? tokens.semanticPillDecoration(
+                                              tokens.secondary,
+                                              radius: 5,
+                                            )
+                                          : tokens.neutralPillDecoration(
+                                              radius: 5,
+                                            )),
+                                child: Text(
+                                  fits == false
+                                      ? '空间不足'
+                                      : (exact ? '精确匹配' : '参考估算'),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: fits == false
+                                        ? tokens.danger
+                                        : (exact
+                                              ? tokens.secondary
+                                              : tokens.textSecondary),
+                                  ),
                                 ),
                               ),
                             ],

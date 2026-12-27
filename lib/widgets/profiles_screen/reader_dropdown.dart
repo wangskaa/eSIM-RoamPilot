@@ -89,7 +89,6 @@ Widget buildReaderDropdown({
                       selectedReader,
                       context,
                       size: 16,
-                      color: tokens.primary,
                     ),
                     const SizedBox(width: 9),
                     Expanded(
@@ -139,24 +138,39 @@ Widget buildReaderDropdown({
                 final isSelected = r == selectedReader;
                 final isPersistent = ReaderHelper.isPersistent(r.id);
 
+                final transportTone =
+                    ReaderHelper.getIconColor(r.id, context) ?? tokens.primary;
                 return PopupMenuItem<Reader>(
                   value: r,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 6,
+                    ),
+                    decoration: isSelected
+                        ? BoxDecoration(
+                            color: tokens.surfaceActive,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: tokens.borderActive.withValues(alpha: 0.65),
+                              width: 1.2,
+                            ),
+                          )
+                        : null,
                     child: Row(
                       children: [
                         Container(
                           width: 32,
                           height: 32,
                           decoration: BoxDecoration(
-                            color: isSelected
-                                ? tokens.primary.withValues(alpha: 0.14)
-                                : tokens.surface,
+                            color: transportTone.withValues(
+                              alpha: tokens.isDark ? 0.18 : 0.11,
+                            ),
                             borderRadius: BorderRadius.circular(9),
                             border: Border.all(
-                              color: isSelected
-                                  ? tokens.primary.withValues(alpha: 0.35)
-                                  : tokens.borderSubtle,
+                              color: transportTone.withValues(
+                                alpha: tokens.isDark ? 0.40 : 0.28,
+                              ),
                             ),
                           ),
                           child: Center(
@@ -164,9 +178,7 @@ Widget buildReaderDropdown({
                               r,
                               context,
                               size: 15,
-                              color: isSelected
-                                  ? tokens.primary
-                                  : tokens.textSecondary,
+                              color: transportTone,
                             ),
                           ),
                         ),
@@ -182,8 +194,8 @@ Widget buildReaderDropdown({
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   color: isSelected
-                                      ? tokens.textPrimary
-                                      : tokens.textSecondary,
+                                      ? tokens.primary
+                                      : tokens.textPrimary,
                                   fontWeight: isSelected
                                       ? FontWeight.w700
                                       : FontWeight.w500,
@@ -210,8 +222,8 @@ Widget buildReaderDropdown({
                         ),
                         if (isSelected)
                           Icon(
-                            Icons.check_rounded,
-                            size: 17,
+                            Icons.check_circle_rounded,
+                            size: 18,
                             color: tokens.primary,
                           )
                         else if (isPersistent && onRemove != null)

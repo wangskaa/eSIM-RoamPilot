@@ -5,6 +5,7 @@ import '../services/card_ledger_service.dart';
 import '../services/database_service.dart';
 import '../services/remote_gateway_service.dart';
 import '../theme/pilot_theme_tokens.dart';
+import '../widgets/common/loading_spinner.dart';
 import '../widgets/common/pilot_visuals.dart';
 import '../widgets/common/simple_dialog_container.dart';
 import '../widgets/styled_header_scaffold.dart';
@@ -1784,7 +1785,7 @@ class _CardLedgerPageState extends State<CardLedgerPage>
           ),
           Expanded(
             child: _loading
-                ? const Center(child: CircularProgressIndicator())
+                ? Center(child: LoadingSpinner(color: tokens.primary))
                 : TabBarView(
                     controller: _tabs,
                     children: [
@@ -1819,13 +1820,24 @@ class _CardLedgerPageState extends State<CardLedgerPage>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                '资产与保号总览',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: tokens.textPrimary,
-                ),
+              Row(
+                children: [
+                  PilotIconBox(
+                    icon: Icons.account_balance_wallet_rounded,
+                    tone: tokens.gold,
+                    size: 32,
+                    iconSize: 16,
+                  ),
+                  const SizedBox(width: 10),
+                  Text(
+                    '资产与保号总览',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 10),
               Wrap(
@@ -2005,7 +2017,7 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                                   ? '过期 ${-days}天'
                                   : (days == 0 ? '今日到期' : '剩 $days天'),
                               style: tokens.tabularStyle(
-                                fontSize: 10.5,
+                                fontSize: 11,
                                 color: urgencyColor,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -2202,16 +2214,52 @@ class _CardLedgerPageState extends State<CardLedgerPage>
       ),
       children: [
         for (final section in nonEmpty) ...[
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text(
-              '${section.key} (${section.value.length})',
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w700,
-                color: tokens.textPrimary,
-              ),
-            ),
+          Builder(
+            builder: (context) {
+              final (Color secTone, IconData secIcon) = switch (section.key) {
+                '已过期（请立即处理）' => (tokens.danger, Icons.error_rounded),
+                '7 天内到期' => (tokens.gold, Icons.warning_amber_rounded),
+                '30 天内到期' => (tokens.cyan, Icons.schedule_rounded),
+                '30 天以上' => (tokens.success, Icons.verified_rounded),
+                _ => (tokens.slate, Icons.help_outline_rounded),
+              };
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(
+                  children: [
+                    Icon(secIcon, size: 16, color: secTone),
+                    const SizedBox(width: 6),
+                    Text(
+                      section.key,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6.5,
+                        vertical: 1.5,
+                      ),
+                      decoration: tokens.semanticPillDecoration(
+                        secTone,
+                        radius: 6,
+                      ),
+                      child: Text(
+                        '${section.value.length}',
+                        style: tokens.tabularStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: secTone,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
           for (final entry in section.value)
             Container(
@@ -2224,13 +2272,17 @@ class _CardLedgerPageState extends State<CardLedgerPage>
               child: Material(
                 type: MaterialType.transparency,
                 child: ListTile(
-                title: Text(
-                  entry.displayLabel ?? entry.iccid,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: tokens.textPrimary,
+                  leading: IsoCountryBadge(
+                    iccid: entry.iccid,
+                    carrierHint: entry.displayLabel,
                   ),
-                ),
+                  title: Text(
+                    entry.displayLabel ?? entry.iccid,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
                 subtitle: Text(
                   '${entry.nextExpiry != null ? DateFormat('yyyy-MM-dd').format(entry.nextExpiry!) : '无截止日'}'
                   '${entry.keepaliveMethod != null ? '  ·  ${entry.keepaliveMethod}' : ''}',
@@ -2320,6 +2372,21 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                   itemCount: visible.length,
                   itemBuilder: (_, idx) {
                     final b = visible[idx];
+                    final (Color catTone, IconData catIcon) =
+                        switch (b.category) {
+                          'social' => (tokens.cyan, Icons.forum_rounded),
+                          'finance' => (
+                            tokens.gold,
+                            Icons.account_balance_rounded,
+                          ),
+                          'ai' => (tokens.violet, Icons.auto_awesome_rounded),
+                          'cloud' => (tokens.primary, Icons.cloud_done_rounded),
+                          'shopping' => (
+                            tokens.rose,
+                            Icons.shopping_bag_rounded,
+                          ),
+                          _ => (tokens.secondary, Icons.verified_user_rounded),
+                        };
                     return Container(
                       margin: const EdgeInsets.only(bottom: 10),
                       decoration: BoxDecoration(
@@ -2330,47 +2397,54 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                       child: Material(
                         type: MaterialType.transparency,
                         child: ListTile(
-                        title: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                b.serviceName,
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: tokens.textPrimary,
-                                ),
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
-                              ),
-                              decoration: tokens.neutralPillDecoration(
-                                radius: 8,
-                              ),
-                              child: Text(
-                                _categoryLabels[b.category] ?? '其他',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: tokens.textSecondary,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        subtitle: Text(
-                          '卡：${_labelForIccid(b.iccid)}'
-                          '${b.phoneNumber != null ? ' (${b.phoneNumber})' : ''}'
-                          '${b.accountHint != null ? '\n账号：${b.accountHint}' : ''}'
-                          '${b.notes != null ? '\n备注：${b.notes}' : ''}',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            height: 1.4,
-                            color: tokens.textSecondary,
+                          leading: PilotIconBox(
+                            icon: catIcon,
+                            tone: catTone,
+                            size: 38,
+                            iconSize: 18,
                           ),
-                        ),
+                          title: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  b.serviceName,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: tokens.textPrimary,
+                                  ),
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 2,
+                                ),
+                                decoration: tokens.semanticPillDecoration(
+                                  catTone,
+                                  radius: 8,
+                                ),
+                                child: Text(
+                                  _categoryLabels[b.category] ?? '其他',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: catTone,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          subtitle: Text(
+                            '卡：${_labelForIccid(b.iccid)}'
+                            '${b.phoneNumber != null ? ' (${b.phoneNumber})' : ''}'
+                            '${b.accountHint != null ? '\n账号：${b.accountHint}' : ''}'
+                            '${b.notes != null ? '\n备注：${b.notes}' : ''}',
+                            style: tokens.tabularStyle(
+                              fontSize: 12.5,
+                              height: 1.4,
+                              color: tokens.textSecondary,
+                            ),
+                          ),
                         isThreeLine: true,
                         trailing: PopupMenuButton<String>(
                           onSelected: (action) async {

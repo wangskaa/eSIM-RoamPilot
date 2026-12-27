@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../l10n/app_localizations.dart';
 import '../services/profile_metadata_service.dart';
 import '../theme/pilot_theme_tokens.dart';
 import '../utils/iccid_formatter.dart';
+import '../utils/profile_tag_utils.dart';
 import '../widgets/common/loading_spinner.dart';
 import '../widgets/common/pilot_visuals.dart';
 import '../widgets/styled_header_scaffold.dart';
@@ -179,7 +181,7 @@ class _ReminderDetailsPageState extends State<ReminderDetailsPage> {
                   _buildDetailRow(
                     tokens,
                     l10n.lastSeen,
-                    p.lastSeen.toString(),
+                    DateFormat('yyyy-MM-dd HH:mm').format(p.lastSeen.toLocal()),
                   ),
                 ],
               ),
@@ -216,28 +218,59 @@ class _ReminderDetailsPageState extends State<ReminderDetailsPage> {
                   : Wrap(
                       spacing: 8,
                       runSpacing: 8,
-                      children: p.tags
-                          .map(
-                            (t) => Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 5,
+                      children: p.tags.map((t) {
+                        final parsed = ProfileTag.parse(t);
+                        final isDate = parsed is DateTag;
+                        final tone = isDate
+                            ? (parsed.countdown.isNegative
+                                  ? tokens.danger
+                                  : (parsed.countdown.inDays <= 7
+                                        ? tokens.gold
+                                        : tokens.secondary))
+                            : tokens.accentForKey(
+                                (parsed as TextTag).text,
+                              );
+                        final label = isDate
+                            ? '${parsed.displayDate}${parsed.note != null ? ' · ${parsed.note}' : ''}'
+                            : (parsed as TextTag).text;
+                        return Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: tokens.semanticPillDecoration(
+                            tone,
+                            radius: 8,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                isDate
+                                    ? Icons.event_rounded
+                                    : Icons.label_rounded,
+                                size: 13.5,
+                                color: tone,
                               ),
-                              decoration: tokens.semanticPillDecoration(
-                                tokens.primary,
-                                radius: 8,
+                              const SizedBox(width: 5),
+                              Text(
+                                label,
+                                style: isDate
+                                    ? tokens.tabularStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: tone,
+                                      )
+                                    : TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: tone,
+                                      ),
                               ),
-                              child: Text(
-                                t,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: tokens.primary,
-                                ),
-                              ),
-                            ),
-                          )
-                          .toList(),
+                            ],
+                          ),
+                        );
+                      }).toList(),
                     ),
             ),
           ],

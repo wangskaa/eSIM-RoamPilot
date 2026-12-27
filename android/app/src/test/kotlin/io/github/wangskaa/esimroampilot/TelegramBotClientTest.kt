@@ -96,6 +96,14 @@ class TelegramBotClientTest {
     @Test
     fun extractsOtpAndFormatsHtmlClickToCopyCode() {
         assertEquals("G-482910", TelegramBotClient.extractOtp("Your Google verification code is G-482910. Do not share."))
+        assertEquals("4821", TelegramBotClient.extractOtp("Your code is 4821. Order #123456"))
+        assertEquals("4821", TelegramBotClient.extractOtp("Your verification code for Telegram is 4821. Order #123456"))
+        assertEquals("5829", TelegramBotClient.extractOtp("Shipping postcode 10001, login code is 5829"))
+        assertEquals("839204", TelegramBotClient.extractOtp("[106901] Your verification code is 839204."))
+        assertEquals("4829", TelegramBotClient.extractOtp("[10086] Your login code is 4829."))
+        assertEquals("123456", TelegramBotClient.extractOtp("OTP: e-123456"))
+        assertNull(TelegramBotClient.extractOtp("您的信用卡消费 ¥1288 元，余额 5600.00 元"))
+        assertEquals("482910", TelegramBotClient.stripOtpPrefix("G-482910"))
         assertEquals("839201", TelegramBotClient.extractOtp("【招商银行】您的动态验证码为：839201，5分钟内有效。"))
         assertEquals("7482", TelegramBotClient.extractOtp("2026年11月登录PIN码 7482"))
         assertNull(TelegramBotClient.extractOtp("Hello world in 2026!"))

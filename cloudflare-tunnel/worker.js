@@ -130,7 +130,8 @@ async function handleRequest(request, env, ctx) {
   const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, X-Channel-Id, X-Channel-Token',
+    'Access-Control-Allow-Headers':
+      'Content-Type, Authorization, X-Channel-Id, X-Channel-Token',
   };
 
   if (request.method === 'OPTIONS') {
@@ -223,10 +224,20 @@ function constantTimeEqual(a, b) {
 }
 
 function isValidCipherField(val, maxLen) {
-  return typeof val === 'string' && val.length > 0 && val.length <= maxLen;
+  return (
+    typeof val === 'string' &&
+    val.length >= 8 &&
+    val.length <= maxLen &&
+    /^[A-Za-z0-9+/=_-]+$/.test(val)
+  );
 }
 
-async function verifyAuth(kv, channelId, token, { allowCreate = true } = {}) {
+async function verifyAuth(
+  kv,
+  channelId,
+  token,
+  { allowCreate = true, createTtlSeconds = 86400 * 30 } = {},
+) {
   if (!kv) return false;
   if (!channelId || !token) return false;
   if (!/^[a-zA-Z0-9_-]{4,64}$/.test(channelId)) return false;
@@ -264,7 +275,7 @@ async function verifyAuth(kv, channelId, token, { allowCreate = true } = {}) {
     }
     const normalized = token.toLowerCase();
     await kv.put(authKey, normalized, {
-      expirationTtl: 86400 * 30,
+      expirationTtl: createTtlSeconds,
       metadata: { refreshedAt: now },
     });
     pruneMap(authMemCache);
@@ -487,14 +498,6 @@ async function handlePush(request, kv, corsHeaders, ctx) {
     });
   }
 
-  const authed = await verifyAuth(kv, channelId, token, { allowCreate: true });
-  if (!authed) {
-    return new Response(JSON.stringify({ error: 'unauthorized_channel' }), {
-      status: 403,
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders },
-    });
-  }
-
   const body = await parseJsonObject(request);
   if (!body) {
     return new Response(JSON.stringify({ error: 'invalid_json' }), {
@@ -518,6 +521,14 @@ async function handlePush(request, kv, corsHeaders, ctx) {
   if (!isValidCipherField(item.iv, 128) || !isValidCipherField(item.ciphertext, 32768)) {
     return new Response(JSON.stringify({ error: 'invalid_payload' }), {
       status: 400,
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders },
+    });
+  }
+
+  const authed = await verifyAuth(kv, channelId, token, { allowCreate: true });
+  if (!authed) {
+    return new Response(JSON.stringify({ error: 'unauthorized_channel' }), {
+      status: 403,
       headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders },
     });
   }
@@ -550,14 +561,6 @@ async function handleHeartbeat(request, kv, corsHeaders, ctx) {
     });
   }
 
-  const authed = await verifyAuth(kv, channelId, token, { allowCreate: true });
-  if (!authed) {
-    return new Response(JSON.stringify({ error: 'unauthorized_channel' }), {
-      status: 403,
-      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders },
-    });
-  }
-
   const payload = await parseJsonObject(request);
   if (!payload) {
     return new Response(JSON.stringify({ error: 'invalid_json' }), {
@@ -568,6 +571,17 @@ async function handleHeartbeat(request, kv, corsHeaders, ctx) {
   if (!isValidCipherField(payload.iv, 128) || !isValidCipherField(payload.ciphertext, 8192)) {
     return new Response(JSON.stringify({ error: 'invalid_payload' }), {
       status: 400,
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders },
+    });
+  }
+
+  const authed = await verifyAuth(kv, channelId, token, {
+    allowCreate: true,
+    createTtlSeconds: 86400,
+  });
+  if (!authed) {
+    return new Response(JSON.stringify({ error: 'unauthorized_channel' }), {
+      status: 403,
       headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...corsHeaders },
     });
   }
@@ -598,8 +612,16 @@ async function handlePoll(request, url, kv, corsHeaders, ctx) {
     });
   }
 
-  const channelId = url.searchParams.get('channel');
-  const token = url.searchParams.get('token');
+  const authHeader = (request.headers.get('Authorization') || '').trim();
+  const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+  const bearerToken = bearerMatch ? bearerMatch[1].trim() : '';
+  const channelId =
+    (request.headers.get('X-Channel-Id') || '').trim() ||
+    (url.searchParams.get('channel') || '').trim();
+  const token =
+    (request.headers.get('X-Channel-Token') || '').trim() ||
+    bearerToken ||
+    (url.searchParams.get('token') || '').trim();
   const since = parseInt(url.searchParams.get('since') || '0', 10);
 
   if (!channelId || !token) {
@@ -632,20 +654,32 @@ async function handlePoll(request, url, kv, corsHeaders, ctx) {
 }
 
 async function handleStream(request, url, kv) {
+  const errHeaders = {
+    'Content-Type': 'text/plain; charset=utf-8',
+    'Cache-Control': 'no-store',
+    ...corsHeaders,
+  };
   if (!kv) {
-    return new Response('storage_unconfigured', { status: 503 });
+    return new Response('storage_unconfigured', { status: 503, headers: errHeaders });
   }
 
-  const channelId = url.searchParams.get('channel');
-  const token = url.searchParams.get('token');
+  const authHeader = (request.headers.get('Authorization') || '').trim();
+  const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+  const bearerToken = bearerMatch ? bearerMatch[1].trim() : '';
+  const channelId =
+    (request.headers.get('X-Channel-Id') || '').trim() ||
+    (url.searchParams.get('channel') || '').trim();
+  const token =
+    (request.headers.get('X-Channel-Token') || '').trim() ||
+    bearerToken;
 
   if (!channelId || !token) {
-    return new Response('channel and token required', { status: 400 });
+    return new Response('channel and header token required', { status: 400, headers: errHeaders });
   }
 
   const authed = await verifyAuth(kv, channelId, token, { allowCreate: false });
   if (!authed) {
-    return new Response('unauthorized_channel', { status: 403 });
+    return new Response('unauthorized_channel', { status: 403, headers: errHeaders });
   }
 
   const encoder = new TextEncoder();
@@ -2287,17 +2321,33 @@ function renderDashboardHtml(portal = {}) {
       return { caller, copyable: /[0-9]/.test(caller) };
     }
 
+    function normalizeMatchedOtp(raw) {
+      if (raw && raw.length > 2 && raw[1] === '-' && (raw[0] < 'A' || raw[0] > 'Z')) {
+        return raw.slice(2);
+      }
+      return raw;
+    }
+
+    function stripOtpPrefix(raw) {
+      return String(raw || '').trim().replace(/^[A-Z]-/, '');
+    }
+
     function extractOtp(body) {
       if (!body) return null;
-      const kw = /(?:验证码|驗證碼|校验码|动态码|安全码|(?:verification\\s*code|security\\s*code|auth(?:entication)?\\s*code|login\\s*code|passcode|otp|pin|code))[^0-9A-Za-z]{0,16}((?:[A-Z]-)?[0-9]{4,8})(?![0-9])/i.exec(body);
-      if (kw && kw[1]) return kw[1];
+      const kw = /(?:验证码|驗證碼|校验码|动态码|安全码|认证码|認証コード|確認コード|코드|(?<![A-Za-z])(?:verification\\s*code|security\\s*code|auth(?:entication)?\\s*code|confirmation\\s*code|login\\s*code|passcode|one-time\\s*password|otp|pin|code)\\b)[^\\d\\r\\n]{0,20}?((?:(?<![A-Za-z])[A-Z]-)?[0-9]{4,8})(?![0-9])/i.exec(body);
+      if (kw && kw[1]) return normalizeMatchedOtp(kw[1]);
       const pref = /\\b([A-Z]-[0-9]{4,8})\\b/.exec(body);
       if (pref && pref[1]) return pref[1];
-      const stand = /(?<![0-9+-])([0-9]{4,8})(?![0-9])/g;
+      const stand = /(?<![0-9+¥￥$€£₩#.-])([0-9]{4,8})(?![0-9.%元圆块角分])/g;
+      const currBefore = /(?:[¥￥$€£₩#]|尾号|尾號|ending\\s+in|(?:\\b(?:RMB|USD|CNY|HKD|GBP|EUR|TWD|JPY|SGD|NT\\$)))\\s*$/i;
+      const currAfter = /^\\s*(?:元|圆|块|角|分|\\b(?:RMB|USD|CNY|HKD|GBP|EUR|TWD|JPY|SGD)\\b)/i;
       let match;
       const candidates = [];
       while ((match = stand.exec(body)) !== null) {
-        if (!/^(?:199[0-9]|20[0-3][0-9])$/.test(match[1])) {
+        const before = body.slice(0, match.index);
+        const after = body.slice(match.index + match[0].length);
+        if (currBefore.test(before) || currAfter.test(after)) continue;
+        if (!/^(?:199[0-9]|20[0-2][0-9]|203[0-5])$/.test(match[1])) {
           candidates.push(match[1]);
         }
       }
@@ -2588,7 +2638,7 @@ function renderDashboardHtml(portal = {}) {
           renderSplitKeycaps(otp) +
           '</div>' +
           '<button class="btn-copy-otp" type="button" data-action="copy-otp" data-otp="' +
-          escapeHtml(otp) +
+          escapeHtml(stripOtpPrefix(otp)) +
           '">' +
           '<svg class="svg-icon sm" aria-hidden="true"><use href="#ic-copy"></use></svg>' +
           '<span>复制验证码</span>' +
@@ -2807,7 +2857,8 @@ function renderDashboardHtml(portal = {}) {
             if (otp) state.latestOtp = otp;
             updateDocumentTitle();
           } else if (state.autoCopyOtp && otp) {
-            if (await copyText(otp)) showToast('已自动复制验证码 ' + otp);
+            const digitsOnly = stripOtpPrefix(otp);
+            if (await copyText(digitsOnly)) showToast('已自动复制验证码 ' + digitsOnly);
           }
           if (
             state.notifyEnabled &&
@@ -2866,18 +2917,16 @@ function renderDashboardHtml(portal = {}) {
       state.pollInFlight = true;
       if (manual) dom.btnRefresh.classList.add('spinning');
       try {
-        const sinceParam =
+        const sinceQuery =
           !manual && state.initialPollDone && state.newestServerTs > 5000
-            ? '&since=' + Math.floor(state.newestServerTs - 5000)
+            ? '?since=' + Math.floor(state.newestServerTs - 5000)
             : '';
-        const resp = await fetch(
-          API_POLL_PATH +
-            '?channel=' +
-            encodeURIComponent(state.channel) +
-            '&token=' +
-            encodeURIComponent(state.tokenHex) +
-            sinceParam,
-        );
+        const resp = await fetch(API_POLL_PATH + sinceQuery, {
+          headers: {
+            'X-Channel-Id': state.channel,
+            'X-Channel-Token': state.tokenHex,
+          },
+        });
         if (resp.status === 403) {
           state.consecutiveFailures = 0;
           state.authPending403 = true;

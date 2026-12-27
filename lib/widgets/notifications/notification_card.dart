@@ -350,7 +350,7 @@ class _NotificationCardState extends State<NotificationCard>
                                         context,
                                       )!.failedToSend,
                                 style: TextStyle(
-                                  fontSize: 10.5,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w700,
                                   color: widget.status == 'sent'
                                       ? tokens.success

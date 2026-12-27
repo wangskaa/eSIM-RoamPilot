@@ -186,7 +186,7 @@ class _VoWifiCallHistoryPageState extends State<VoWifiCallHistoryPage> {
                 width: double.infinity,
                 child: CupertinoSlidingSegmentedControl<String>(
                   backgroundColor: tokens.cockpitSurface,
-                  thumbColor: tokens.surface,
+                  thumbColor: tokens.surfaceActive,
                   groupValue: _filter,
                   children: {
                     'all': Padding(
@@ -308,7 +308,9 @@ class _VoWifiCallHistoryPageState extends State<VoWifiCallHistoryPage> {
             icon: incoming
                 ? Icons.call_received_rounded
                 : Icons.call_made_rounded,
-            tone: attention ? tokens.danger : tokens.primary,
+            tone: attention
+                ? tokens.danger
+                : (incoming ? tokens.success : tokens.cyan),
             size: 36,
             iconSize: 17,
           ),

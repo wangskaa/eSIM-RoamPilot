@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 
 internal class GatewayAlarmReceiver : BroadcastReceiver() {
@@ -160,21 +161,23 @@ internal object GatewayWatchdogAlarm {
         val shouldRun = GatewayBootReceiver.shouldStartBackgroundService(context)
         val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             manager.canScheduleExactAlarms()
-        val triggerAtMillis = System.currentTimeMillis() + delayMillis.coerceAtLeast(1_000L)
+        // A relative delay belongs on the monotonic clock: with RTC_WAKEUP a
+        // NITZ/NTP or manual time change shifted (or skipped) the watchdog.
+        val triggerAtElapsed = SystemClock.elapsedRealtime() + delayMillis.coerceAtLeast(1_000L)
         return GatewayAlarmPolicy.scheduleWatchdog(
             shouldRun = shouldRun,
             canScheduleExactAlarms = canExact,
             scheduleExact = {
                 manager.setExactAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    triggerAtMillis,
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    triggerAtElapsed,
                     pendingIntent,
                 )
             },
             scheduleInexact = {
                 manager.setAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    triggerAtMillis,
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    triggerAtElapsed,
                     pendingIntent,
                 )
             },

@@ -18,6 +18,7 @@ import '../services/remote_gateway_service.dart';
 import '../services/sim_pin_service.dart';
 import '../settings/app_settings.dart';
 import '../theme/app_theme.dart';
+import '../utils/otp.dart';
 import '../utils/platform_adapter.dart';
 import '../widgets/common/pilot_visuals.dart';
 import '../widgets/common/simple_dialog_container.dart';
@@ -2053,12 +2054,18 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
             children: [
               Row(
                 children: [
-                  Icon(Icons.terminal_rounded, color: tokens.primary, size: 20),
-                  const SizedBox(width: 8),
+                  PilotIconBox(
+                    icon: Icons.terminal_rounded,
+                    tone: tokens.cyan,
+                    size: 32,
+                    iconSize: 16,
+                  ),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       '实时连接日志 (${_logStore.entries.length})',
-                      style: theme.textTheme.titleSmall?.copyWith(
+                      style: tokens.tabularStyle(
+                        fontSize: 13.5,
                         fontWeight: FontWeight.w700,
                         color: tokens.textPrimary,
                       ),
@@ -2109,7 +2116,7 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                 width: double.infinity,
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF0A0E17),
+                  color: tokens.cockpitSurface,
                   borderRadius: BorderRadius.circular(tokens.mediumRadius),
                   border: Border.all(color: tokens.border),
                 ),
@@ -2120,7 +2127,7 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                           textAlign: TextAlign.center,
                           style: tokens.monoStyle(
                             fontSize: 12,
-                            color: const Color(0xFF94A3B8),
+                            color: tokens.textSecondary,
                           ),
                         ),
                       )
@@ -2130,11 +2137,11 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                         itemBuilder: (_, idx) {
                           final entry = filteredLogs[idx];
                           final color = switch (entry.level) {
-                            VoWifiLogLevel.error => const Color(0xFFF87171),
-                            VoWifiLogLevel.warn => const Color(0xFFFBBF24),
-                            VoWifiLogLevel.success => const Color(0xFF34D399),
-                            VoWifiLogLevel.stage => const Color(0xFF818CF8),
-                            VoWifiLogLevel.info => const Color(0xFFCBD5E1),
+                            VoWifiLogLevel.error => tokens.danger,
+                            VoWifiLogLevel.warn => tokens.warning,
+                            VoWifiLogLevel.success => tokens.success,
+                            VoWifiLogLevel.stage => tokens.primary,
+                            VoWifiLogLevel.info => tokens.textPrimary,
                           };
                           return Padding(
                             padding: const EdgeInsets.only(bottom: 4),
@@ -2144,8 +2151,8 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                                 children: [
                                   TextSpan(
                                     text: '${entry.formattedTime} ',
-                                    style: const TextStyle(
-                                      color: Color(0xFF64748B),
+                                    style: TextStyle(
+                                      color: tokens.textTertiary,
                                     ),
                                   ),
                                   TextSpan(
@@ -2830,10 +2837,7 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
     );
   }
 
-  static String? _extractOtp(String text) {
-    final match = RegExp(r'(?<!\d)(\d{4,8})(?!\d)').firstMatch(text);
-    return match?.group(1);
-  }
+  static String? _extractOtp(String text) => extractOtpCode(text);
 
   // ===========================================================================
   // TAB 2: FULL 12-KEY DIALER KEYPAD + CALL HISTORY + USSD

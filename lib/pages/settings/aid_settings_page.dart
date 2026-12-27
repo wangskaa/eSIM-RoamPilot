@@ -5,6 +5,7 @@ import '../../l10n/app_localizations.dart';
 import '../../settings/app_settings.dart';
 import '../../theme/pilot_theme_tokens.dart';
 import '../../widgets/common/pilot_visuals.dart';
+import '../../widgets/common/premium_dialogs.dart';
 import '../../widgets/styled_header_scaffold.dart';
 
 class AidSettingsPage extends StatefulWidget {
@@ -61,6 +62,17 @@ class _AidSettingsPageState extends State<AidSettingsPage> {
   }
 
   Future<void> _resetDefaults() async {
+    final l10n = AppLocalizations.of(context)!;
+    final confirmed = await PremiumDialogs.showConfirmDialog(
+      context: context,
+      title: l10n.resetToDefaults,
+      message: _isZh(context)
+          ? '确认将 ISD-R 应用标识符列表恢复为默认出厂配置吗？自定义添加的 AID 将被清除。'
+          : 'Reset ISD-R AIDs to factory defaults? Custom AID entries will be cleared.',
+      confirmLabel: l10n.resetToDefaults,
+      isDestructive: true,
+    );
+    if (confirmed != true || !mounted) return;
     final settings = AppSettings();
     const defaults = [
       'A06573746B6D65FFFF4953442D522030',
@@ -248,80 +260,128 @@ class _AidSettingsPageState extends State<AidSettingsPage> {
                             },
                             child: Padding(
                               padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
-                              child: Row(
-                                children: [
-                                  PilotIconBox(
-                                    icon: Icons.memory_rounded,
-                                    tone: tokens.primary,
-                                    size: 34,
-                                    iconSize: 17,
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
+                              child: Builder(
+                                builder: (context) {
+                                  final upper = aid.toUpperCase();
+                                  final (Color aidTone, String vendorTag) =
+                                      upper.startsWith('A06573746B6D65')
+                                      ? (
+                                          upper.endsWith('31')
+                                              ? tokens.secondary
+                                              : tokens.gold,
+                                          upper.endsWith('31')
+                                              ? 'ESTK · SE1'
+                                              : 'ESTK · SE0',
+                                        )
+                                      : upper ==
+                                            'A0000005591010FFFFFFFF8900000100'
+                                      ? (tokens.primary, 'GSMA SGP.22')
+                                      : upper.startsWith('A0000005591010')
+                                      ? (tokens.cyan, 'VENDOR ISD-R')
+                                      : (tokens.violet, 'CUSTOM AID');
+
+                                  return Row(
+                                    children: [
+                                      PilotIconBox(
+                                        icon: Icons.memory_rounded,
+                                        tone: aidTone,
+                                        size: 34,
+                                        iconSize: 17,
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
                                           children: [
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 5,
-                                                    vertical: 1,
+                                            Row(
+                                              children: [
+                                                Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 5,
+                                                        vertical: 1,
+                                                      ),
+                                                  decoration: tokens
+                                                      .neutralPillDecoration(
+                                                        radius: 4,
+                                                      ),
+                                                  child: Text(
+                                                    '#${(index + 1).toString().padLeft(2, '0')}',
+                                                    style: tokens.tabularStyle(
+                                                      fontSize: 10,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color:
+                                                          tokens.textSecondary,
+                                                    ),
                                                   ),
-                                              decoration: tokens
-                                                  .neutralPillDecoration(
-                                                    radius: 4,
-                                                  ),
-                                              child: Text(
-                                                '#${(index + 1).toString().padLeft(2, '0')}',
-                                                style: tokens.tabularStyle(
-                                                  fontSize: 10,
-                                                  fontWeight: FontWeight.w800,
-                                                  color: tokens.textSecondary,
                                                 ),
-                                              ),
+                                                const SizedBox(width: 6),
+                                                Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 5.5,
+                                                        vertical: 1,
+                                                      ),
+                                                  decoration: tokens
+                                                      .semanticPillDecoration(
+                                                        aidTone,
+                                                        radius: 4,
+                                                      ),
+                                                  child: Text(
+                                                    vendorTag,
+                                                    style: tokens.tabularStyle(
+                                                      fontSize: 10,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color: aidTone,
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 6),
+                                                Expanded(
+                                                  child: Text(
+                                                    '$byteCount Bytes · ${isZh ? '点击复制' : 'Tap to copy'}',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: tokens.tabularStyle(
+                                                      fontSize: 11,
+                                                      color:
+                                                          tokens.textTertiary,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
                                             ),
-                                            const SizedBox(width: 6),
-                                            Expanded(
-                                              child: Text(
-                                                '$byteCount Bytes · ${isZh ? '点击复制' : 'Tap to copy'}',
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  fontSize: 11,
-                                                  color: tokens.textTertiary,
-                                                ),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              aid,
+                                              style: tokens.monoStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w700,
+                                                color: tokens.textPrimary,
                                               ),
                                             ),
                                           ],
                                         ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          aid,
-                                          style: tokens.monoStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w700,
-                                            color: tokens.textPrimary,
-                                          ),
+                                      ),
+                                      IconButton(
+                                        constraints: const BoxConstraints(
+                                          minWidth: 48,
+                                          minHeight: 48,
                                         ),
-                                      ],
-                                    ),
-                                  ),
-                                  IconButton(
-                                    constraints: const BoxConstraints(
-                                      minWidth: 48,
-                                      minHeight: 48,
-                                    ),
-                                    icon: Icon(
-                                      Icons.delete_outline_rounded,
-                                      size: 19,
-                                      color: tokens.danger,
-                                    ),
-                                    onPressed: () => _removeAid(index),
-                                  ),
-                                ],
+                                        icon: Icon(
+                                          Icons.delete_outline_rounded,
+                                          size: 19,
+                                          color: tokens.danger,
+                                        ),
+                                        onPressed: () => _removeAid(index),
+                                      ),
+                                    ],
+                                  );
+                                },
                               ),
                             ),
                           ),

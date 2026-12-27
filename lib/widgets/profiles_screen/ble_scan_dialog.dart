@@ -75,7 +75,10 @@ Future<String?> showBluetoothReaderPicker(BuildContext context) async {
                                   icon: ReaderHelper.getBleAdapterIconData(
                                     accessory.type,
                                   ),
-                                  tone: tokens.primary,
+                                  tone: ReaderHelper.getBleAdapterTone(
+                                    accessory.type,
+                                    tokens,
+                                  ),
                                   size: 36,
                                   iconSize: 18,
                                 ),
@@ -333,7 +336,10 @@ class _BleScanDialogState extends State<BleScanDialog> {
                                               ReaderHelper.getBleAdapterIconData(
                                                 info.type,
                                               ),
-                                          tone: tokens.primary,
+                                          tone: ReaderHelper.getBleAdapterTone(
+                                            info.type,
+                                            tokens,
+                                          ),
                                           size: 38,
                                           iconSize: 19,
                                         ),

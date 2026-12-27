@@ -341,8 +341,8 @@ class _StatsSettingsPageState extends State<StatsSettingsPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           PilotIconBox(
-            icon: Icons.analytics_outlined,
-            tone: tokens.primary,
+            icon: Icons.analytics_rounded,
+            tone: tokens.cyan,
             size: 34,
             iconSize: 17,
           ),

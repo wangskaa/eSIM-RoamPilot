@@ -116,7 +116,7 @@ class OperatorIconService {
       _memoryCache[cacheKey] = dbImage;
       return dbImage;
     } finally {
-      _pendingLoads.remove(cacheKey);
+      unawaited(_pendingLoads.remove(cacheKey));
     }
   }
 
@@ -248,7 +248,7 @@ class OperatorIconService {
         downloaded: downloaded,
       );
     } finally {
-      _pendingCacheTasks.remove(cacheKey);
+      unawaited(_pendingCacheTasks.remove(cacheKey));
     }
   }
 

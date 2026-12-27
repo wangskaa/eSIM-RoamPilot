@@ -170,18 +170,7 @@ def verify_against_policy(
     allow_container_change: bool,
     allow_key_rotation: bool,
 ) -> None:
-    env_file_var = entry.get("env_file_sha256") or ""
-    explicit_file_sha = normalize_hex(os.environ.get(env_file_var, "")) if env_file_var else ""
-    if explicit_file_sha:
-        if not HEX64_RE.match(explicit_file_sha):
-            raise KeystoreValidationError(
-                f"Invalid 64-hex digest in {env_file_var}: {explicit_file_sha!r}"
-            )
-        if info["file_sha256"] != explicit_file_sha:
-            raise KeystoreValidationError(
-                f"File SHA-256 mismatch for {entry['id']}: expected {explicit_file_sha}, got {info['file_sha256']}"
-            )
-    elif not allow_container_change:
+    if not allow_container_change:
         expected_file = normalize_hex(entry["file_sha256"])
         if info["file_sha256"] != expected_file:
             raise KeystoreValidationError(
@@ -191,9 +180,7 @@ def verify_against_policy(
     if allow_key_rotation:
         return
 
-    env_cert_var = entry.get("env_cert_sha256") or ""
-    explicit_cert_sha256 = normalize_hex(os.environ.get(env_cert_var, "")) if env_cert_var else ""
-    expected_cert_sha256 = explicit_cert_sha256 or normalize_hex(entry["cert_sha256"])
+    expected_cert_sha256 = normalize_hex(entry["cert_sha256"])
     if not HEX64_RE.match(expected_cert_sha256):
         raise KeystoreValidationError(
             f"Invalid expected cert SHA-256 for {entry['id']}: {expected_cert_sha256!r}"
@@ -203,17 +190,15 @@ def verify_against_policy(
             f"Certificate SHA-256 changed for {entry['id']}: expected {expected_cert_sha256}, got {info['cert_sha256']}"
         )
 
-    # Enforce pinned SHA-1 only when cert SHA-256 was not overridden via env var
-    if not explicit_cert_sha256:
-        expected_cert_sha1 = normalize_hex(entry["cert_sha1"])
-        if not HEX40_RE.match(expected_cert_sha1):
-            raise KeystoreValidationError(
-                f"Invalid expected cert SHA-1 for {entry['id']}: {expected_cert_sha1!r}"
-            )
-        if info["cert_sha1"] != expected_cert_sha1:
-            raise KeystoreValidationError(
-                f"Certificate SHA-1 changed for {entry['id']}: expected {expected_cert_sha1}, got {info['cert_sha1']}"
-            )
+    expected_cert_sha1 = normalize_hex(entry["cert_sha1"])
+    if not HEX40_RE.match(expected_cert_sha1):
+        raise KeystoreValidationError(
+            f"Invalid expected cert SHA-1 for {entry['id']}: {expected_cert_sha1!r}"
+        )
+    if info["cert_sha1"] != expected_cert_sha1:
+        raise KeystoreValidationError(
+            f"Certificate SHA-1 changed for {entry['id']}: expected {expected_cert_sha1}, got {info['cert_sha1']}"
+        )
 
 
 def _http_get_bytes(url: str, headers: dict[str, str], timeout: float) -> bytes:

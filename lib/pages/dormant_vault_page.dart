@@ -793,10 +793,11 @@ class _DormantVaultPageState extends State<DormantVaultPage> {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
-                              Icons.inventory_2_outlined,
-                              size: 46,
-                              color: tokens.textTertiary,
+                            PilotIconBox(
+                              icon: Icons.inventory_2_rounded,
+                              tone: tokens.primary,
+                              size: 48,
+                              iconSize: 22,
                             ),
                             const SizedBox(height: 12),
                             Text(
@@ -861,11 +862,12 @@ class _DormantVaultPageState extends State<DormantVaultPage> {
         children: [
           Row(
             children: [
-              if (entry.countryCode != null &&
-                  entry.countryCode!.isNotEmpty) ...[
-                IsoCountryBadge(isoCode: entry.countryCode, compact: true),
-                const SizedBox(width: 8),
-              ],
+              IsoCountryBadge(
+                isoCode: entry.countryCode,
+                carrierHint: '${entry.nickname} ${entry.smdpAddress}',
+                compact: true,
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   entry.nickname,
@@ -877,18 +879,16 @@ class _DormantVaultPageState extends State<DormantVaultPage> {
                 ),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 7.5, vertical: 2),
                 decoration: entry.isDormant
                     ? tokens.semanticPillDecoration(tokens.primary, radius: 6)
-                    : tokens.neutralPillDecoration(radius: 6),
+                    : tokens.semanticPillDecoration(tokens.success, radius: 6),
                 child: Text(
-                  entry.isDormant ? '待激活' : '已写入',
+                  entry.isDormant ? '待激活' : '✓ 已写入',
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    color: entry.isDormant
-                        ? tokens.primary
-                        : tokens.textSecondary,
+                    color: entry.isDormant ? tokens.primary : tokens.success,
                   ),
                 ),
               ),
@@ -1061,7 +1061,7 @@ class _DormantVaultPageState extends State<DormantVaultPage> {
           const SizedBox(width: 4),
           Text(
             text,
-            style: TextStyle(
+            style: tokens.tabularStyle(
               fontSize: 11,
               fontWeight: FontWeight.w600,
               color: fg,

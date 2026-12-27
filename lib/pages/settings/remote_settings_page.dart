@@ -651,12 +651,13 @@ class _RemoteSettingsPageState extends State<RemoteSettingsPage> {
                   children: [
                     Row(
                       children: [
-                        Icon(
-                          Icons.info_outline_rounded,
-                          size: 17,
-                          color: tokens.primary,
+                        PilotIconBox(
+                          icon: Icons.menu_book_rounded,
+                          tone: tokens.cyan,
+                          size: 32,
+                          iconSize: 16,
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 10),
                         Text(
                           l10n.instructions,
                           style: TextStyle(
@@ -696,7 +697,7 @@ class _RemoteSettingsPageState extends State<RemoteSettingsPage> {
   ) {
     final l10n = AppLocalizations.of(context)!;
     final isHttps = url.startsWith('https');
-    final tone = isHttps ? tokens.success : tokens.info;
+    final tone = isHttps ? tokens.success : tokens.warning;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -711,7 +712,7 @@ class _RemoteSettingsPageState extends State<RemoteSettingsPage> {
         child: Row(
           children: [
             PilotIconBox(
-              icon: isHttps ? Icons.lock_rounded : Icons.cloud_outlined,
+              icon: isHttps ? Icons.lock_rounded : Icons.lock_open_rounded,
               tone: tone,
               size: 36,
               iconSize: 18,
@@ -734,14 +735,14 @@ class _RemoteSettingsPageState extends State<RemoteSettingsPage> {
                   const SizedBox(height: 3),
                   Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
+                      horizontal: 6.5,
                       vertical: 1.5,
                     ),
                     decoration: tokens.semanticPillDecoration(tone, radius: 5),
                     child: Text(
                       isHttps ? l10n.secureHttps : l10n.insecureHttp,
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 11,
                         fontWeight: FontWeight.w700,
                         color: tone,
                       ),

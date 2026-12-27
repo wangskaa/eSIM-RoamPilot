@@ -48,6 +48,26 @@ class AdbBridgeService {
     await _channel.invokeMethod<void>('disconnect');
   }
 
+  /// Consume the one-time gateway bootstrap ticket that esim-hub obtained via
+  /// `adb shell content call ... --method gatewayBootstrap`. Only the `shell`
+  /// or root user can obtain one, so a valid ticket proves the request came
+  /// over ADB rather than from another app on loopback. Returns `false` when
+  /// the platform has no bridge (desktop, tests) or the ticket is wrong,
+  /// expired or already used.
+  static Future<bool> consumeGatewayBootstrapTicket(String ticket) async {
+    try {
+      return await _channel.invokeMethod<bool>(
+            'consumeGatewayBootstrapTicket',
+            <String, dynamic>{'ticket': ticket},
+          ) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   static Future<List<Map<String, dynamic>>> listSlots() async {
     final result = await _invokeMapMethod('listSlots');
     final slots = (result['slots'] as List<dynamic>? ?? const <dynamic>[]);

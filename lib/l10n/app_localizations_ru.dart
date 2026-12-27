@@ -3398,4 +3398,38 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get deleteNotificationHistoryEntry => 'Delete local history entry';
+
+  @override
+  String get strictSmdpTlsTitle => 'Strict SM-DP+ TLS verification';
+
+  @override
+  String get strictSmdpTlsSubtitle =>
+      'Trust system CAs and built-in GSMA live Root CIs to prevent activation code sniffing; turn off for non-standard carrier certificates';
+
+  @override
+  String get strictSmdpTlsBadge => 'STRICT TLS';
+
+  @override
+  String get strictSmdpTlsHandshakeHint =>
+      'Strict SM-DP+ TLS verification rejected this server\'s certificate chain. If you trust this carrier and your network environment, turn off strict verification and try again.';
+
+  @override
+  String get strictSmdpTlsDisableAndRetry => 'Turn off strict TLS & return';
+
+  @override
+  String get gatewayAllowLanHttpTitle =>
+      'Allow plaintext LAN access (LAN HTTP)';
+
+  @override
+  String get gatewayAllowLanHttpOnSubtitle =>
+      'Listening on private LAN IP; turn off when leaving trusted home Wi-Fi';
+
+  @override
+  String get gatewayAllowLanHttpOffSubtitle =>
+      'Listening on loopback & encrypted Tailscale only to prevent public Wi-Fi sniffing';
+
+  @override
+  String gatewayLanBindUpdatedToast(String address) {
+    return 'Gateway listening scope updated: $address';
+  }
 }

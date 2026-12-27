@@ -309,41 +309,46 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
     final readyCount =
         (simReady ? 1 : 0) + (proxyReady ? 1 : 0) + (gnssReady ? 1 : 0);
 
-    Widget nodePill(IconData icon, String label, bool active) {
-      final color = active ? tokens.secondary : tokens.textSecondary;
-      return Expanded(
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-          decoration: BoxDecoration(
+    Widget nodePill(
+      IconData icon,
+      String label,
+      bool active,
+      Color activeTone,
+    ) {
+      final color = active ? activeTone : tokens.textSecondary;
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+        decoration: BoxDecoration(
+          color: active
+              ? activeTone.withValues(alpha: tokens.isDark ? 0.18 : 0.10)
+              : tokens.cockpitSurface,
+          borderRadius: BorderRadius.circular(tokens.smallRadius),
+          border: Border.all(
             color: active
-                ? tokens.secondary.withValues(alpha: 0.12)
-                : tokens.cockpitSurface,
-            borderRadius: BorderRadius.circular(tokens.smallRadius),
-            border: Border.all(
-              color: active
-                  ? tokens.secondary.withValues(alpha: 0.45)
-                  : tokens.border,
-            ),
+                ? activeTone.withValues(alpha: tokens.isDark ? 0.58 : 0.42)
+                : tokens.border,
+            width: active ? 1.3 : 1.0,
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 14.5, color: color),
-              const SizedBox(width: 5),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: active ? tokens.textPrimary : tokens.textSecondary,
-                  ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14.5, color: color),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: active ? activeTone : tokens.textSecondary,
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       );
     }
@@ -393,26 +398,45 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
             ],
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              nodePill(
+          LayoutBuilder(
+            builder: (context, box) {
+              final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+              final useWrap = box.maxWidth < 330 || textScale > 1.18;
+              final p1 = nodePill(
                 Icons.cell_tower_rounded,
                 simReady ? '基带驻网' : '基带待命',
                 simReady,
-              ),
-              const SizedBox(width: 8),
-              nodePill(
+                tokens.success,
+              );
+              final p2 = nodePill(
                 Icons.router_rounded,
                 proxyReady ? '代理已联动' : '代理独立',
                 proxyReady,
-              ),
-              const SizedBox(width: 8),
-              nodePill(
+                tokens.cyan,
+              );
+              final p3 = nodePill(
                 Icons.explore_rounded,
                 gnssReady ? '定位已协同' : '真实定位',
                 gnssReady,
-              ),
-            ],
+                tokens.secondary,
+              );
+              if (useWrap) {
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [p1, p2, p3],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: p1),
+                  const SizedBox(width: 8),
+                  Expanded(child: p2),
+                  const SizedBox(width: 8),
+                  Expanded(child: p3),
+                ],
+              );
+            },
           ),
         ],
       ),
@@ -556,8 +580,10 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
           Row(
             children: [
               PilotIconBox(
-                icon: Icons.sim_card_outlined,
-                tone: inService ? tokens.primary : tokens.textSecondary,
+                icon: inService
+                    ? Icons.sim_card_rounded
+                    : Icons.sim_card_outlined,
+                tone: inService ? tokens.success : tokens.textSecondary,
                 size: 38,
                 iconSize: 19,
               ),

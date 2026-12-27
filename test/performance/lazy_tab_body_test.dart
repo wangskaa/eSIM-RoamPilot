@@ -48,7 +48,7 @@ void main() {
       child: LazyTabBody(
         active: active,
         builder: (context) {
-          tickerEnabled = TickerMode.of(context);
+          tickerEnabled = TickerMode.valuesOf(context).enabled;
           return const SizedBox();
         },
       ),

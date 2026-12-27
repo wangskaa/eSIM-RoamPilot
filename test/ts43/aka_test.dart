@@ -1,16 +1,7 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nlpa2/ts43/sim/aka.dart';
-
-Uint8List _hex(String s) {
-  final out = Uint8List(s.length ~/ 2);
-  for (var i = 0; i < out.length; i++) {
-    out[i] = int.parse(s.substring(i * 2, i * 2 + 2), radix: 16);
-  }
-  return out;
-}
 
 String _toHex(List<int> b) =>
     b.map((x) => x.toRadixString(16).padLeft(2, '0')).join().toUpperCase();

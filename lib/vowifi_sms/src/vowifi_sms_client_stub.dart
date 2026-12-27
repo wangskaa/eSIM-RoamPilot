@@ -38,7 +38,9 @@ class VowifiSmsClient {
     throw UnsupportedError('VoWiFi SMS is not available on this platform.');
   }
 
-  Future<void> disconnect() async {}
+  Future<void> disconnect() async {
+    await _events.close();
+  }
 
   Future<void> sendTextSms(String to, String text) async {
     throw UnsupportedError('VoWiFi SMS is not available on this platform.');

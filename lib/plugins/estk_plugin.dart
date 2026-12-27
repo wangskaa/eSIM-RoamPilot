@@ -486,16 +486,30 @@ class EstkPlugin extends ProfilePlugin implements SessionPlugin {
                               vertical: 1.5,
                             ),
                             decoration: tokens.semanticPillDecoration(
-                              tokens.primary,
+                              tokens.success,
                               radius: 5,
                             ),
-                            child: Text(
-                              'ACTIVE',
-                              style: tokens.tabularStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w800,
-                                color: tokens.primary,
-                              ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 5,
+                                  height: 5,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: tokens.success,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'ACTIVE',
+                                  style: tokens.tabularStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    color: tokens.success,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ],
@@ -765,8 +779,8 @@ class EstkPlugin extends ProfilePlugin implements SessionPlugin {
                   );
                   await _db.saveMapping(eid1, aid1, eid2Str, otherAid);
                   // Mark both as Estk Max in settings for fast lookup
-                  AppSettings().markAsEstkMax(eid1);
-                  AppSettings().markAsEstkMax(eid2Str);
+                  await AppSettings().markAsEstkMax(eid1);
+                  await AppSettings().markAsEstkMax(eid2Str);
                 } else {
                   _log.info(
                     "Same EID on both channels, not a dual-slot device",

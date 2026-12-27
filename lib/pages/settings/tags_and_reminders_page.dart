@@ -145,7 +145,7 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
       _countdownSeconds = 5;
     });
 
-    LocalNotificationService().scheduleTestReminder();
+    unawaited(LocalNotificationService().scheduleTestReminder());
 
     _countdownTimer?.cancel();
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
@@ -343,8 +343,8 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
     return _buildResponsiveTile(
       context,
       icon: PilotIconBox(
-        icon: Icons.label_outline_rounded,
-        tone: tokens.primary,
+        icon: Icons.label_rounded,
+        tone: tokens.violet,
         size: 36,
         iconSize: 18,
       ),
@@ -366,8 +366,8 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
     return _buildResponsiveTile(
       context,
       icon: PilotIconBox(
-        icon: Icons.timer_outlined,
-        tone: tokens.secondary,
+        icon: Icons.timer_rounded,
+        tone: tokens.gold,
         size: 36,
         iconSize: 18,
       ),
@@ -460,8 +460,8 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
     return _buildResponsiveTile(
       context,
       icon: PilotIconBox(
-        icon: Icons.science_outlined,
-        tone: tokens.primary,
+        icon: Icons.science_rounded,
+        tone: tokens.cyan,
         size: 36,
         iconSize: 18,
       ),
@@ -506,7 +506,22 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
                 ],
               ),
             )
-          : Icon(Icons.play_arrow_rounded, color: tokens.primary, size: 22),
+          : Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: tokens.surfaceActive,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: tokens.borderActive.withValues(alpha: 0.55),
+                ),
+              ),
+              child: Icon(
+                Icons.play_arrow_rounded,
+                color: tokens.primary,
+                size: 20,
+              ),
+            ),
       onTap: _countdownSeconds > 0 ? null : _startScheduledTest,
     );
   }

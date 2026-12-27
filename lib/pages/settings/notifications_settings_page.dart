@@ -135,7 +135,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
       _buildProcessCard(
         context,
         icon: Icons.download_done_rounded,
-        accent: tokens.primary,
+        accent: tokens.cyan,
         title: l10n.installation,
         description: l10n.afterProfileDownload,
         sendValue: settings.notifAutoSendInstall,
@@ -147,8 +147,8 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
       ),
       _buildProcessCard(
         context,
-        icon: Icons.delete_sweep_outlined,
-        accent: tokens.warning,
+        icon: Icons.delete_sweep_rounded,
+        accent: tokens.rose,
         title: l10n.deletion,
         description: l10n.afterProfileDeletion,
         sendValue: settings.notifAutoSendDelete,

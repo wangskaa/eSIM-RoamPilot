@@ -155,18 +155,56 @@ type HubServer struct {
 	httpClient *http.Client
 }
 
-var otpRegexes = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)(?:code|otp|码|驗證碼|验证码|动态码|校验码|確認コード)[^0-9]{0,16}([0-9]{4,8})`),
-	regexp.MustCompile(`\b([0-9]{6})\b`),
-	regexp.MustCompile(`\b([0-9]{4,8})\b`),
-}
+var (
+	otpKeywordRe     = regexp.MustCompile(`(?i)(?:验证码|驗證碼|动态码|校验码|安全码|认证码|確認コード|認証コード|\b(?:verification\s*code|security\s*code|auth(?:entication)?\s*code|confirmation\s*code|login\s*code|one-time\s*password|passcode|otp|pin|code)\b)[^\d\r\n]{0,20}?((?:(?-i:[A-Z])-)?[0-9]{4,8})\b`)
+	otpPrefixedRe    = regexp.MustCompile(`\b([A-Z]-[0-9]{4,8})\b`)
+	otpDigitsRe      = regexp.MustCompile(`(?:^|[^0-9+¥￥$€£₩#.-])([0-9]{4,8})`)
+	otpCurrencyPreRe = regexp.MustCompile(`(?i)(?:[¥￥$€£₩#]|\b(?:RMB|USD|CNY|HKD|GBP|EUR|TWD|JPY|SGD)|NT\$)\s*$`)
+	otpCurrencySufRe = regexp.MustCompile(`(?i)^(?:\.[0-9]|[0-9%元圆块]|\s*(?:元|圆|块|\b(?:RMB|USD|CNY|HKD|GBP|EUR|TWD|JPY|SGD)\b))`)
+)
 
 func extractOTP(body string) string {
-	for _, re := range otpRegexes {
-		m := re.FindStringSubmatch(body)
-		if len(m) >= 2 {
-			return m[1]
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return ""
+	}
+	if loc := otpKeywordRe.FindStringSubmatchIndex(body); len(loc) >= 4 && loc[2] >= 0 {
+		matched := body[loc[2]:loc[3]]
+		// Guard against matching uppercase `S-` inside an uppercase word like `IS-4821`.
+		if len(matched) > 2 && matched[1] == '-' && loc[2] > 0 {
+			prev := body[loc[2]-1]
+			if (prev >= 'A' && prev <= 'Z') || (prev >= 'a' && prev <= 'z') {
+				matched = matched[2:]
+			}
 		}
+		return matched
+	}
+	if m := otpPrefixedRe.FindStringSubmatch(body); len(m) >= 2 && m[1] != "" {
+		return m[1]
+	}
+	var candidates []string
+	for _, loc := range otpDigitsRe.FindAllStringSubmatchIndex(body, -1) {
+		if len(loc) < 4 || loc[2] < 0 {
+			continue
+		}
+		tok := body[loc[2]:loc[3]]
+		before := body[:loc[2]]
+		after := body[loc[3]:]
+		if otpCurrencyPreRe.MatchString(before) || otpCurrencySufRe.MatchString(after) {
+			continue
+		}
+		if len(tok) == 4 && tok >= "1990" && tok <= "2035" {
+			continue
+		}
+		candidates = append(candidates, tok)
+	}
+	for _, c := range candidates {
+		if len(c) == 6 {
+			return c
+		}
+	}
+	if len(candidates) > 0 {
+		return candidates[0]
 	}
 	return ""
 }
@@ -1859,7 +1897,7 @@ func (s *HubServer) handleADBBridge(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Ensure the app/gateway is awake on the phone.
-	_, _ = exec.CommandContext(ctx, adb, "-s", serial, "shell", "am", "start", "-n", "io.github.wangskaa.esimroampilot.multi/io.github.wangskaa.esimroampilot.MainActivity").CombinedOutput()
+	_, _ = exec.CommandContext(ctx, adb, "-s", serial, "shell", "am", "start", "-n", phoneAppPackage+"/io.github.wangskaa.esimroampilot.MainActivity").CombinedOutput()
 
 	s.mu.Lock()
 	s.config.PhoneGatewayURL = "http://127.0.0.1:18787"
@@ -1878,29 +1916,80 @@ func (s *HubServer) handleADBBridge(w http.ResponseWriter, r *http.Request) {
 	var code int
 	var respBytes []byte
 	var callErr error
-	if cfgReq, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:18787/api/v1/webhook/configure", bytes.NewReader(cfgBody)); reqErr == nil {
-		cfgReq.Header.Set("Content-Type", "application/json; charset=utf-8")
-		cfgReq.Header.Set("X-Adb-Bootstrap", "1")
-		if tok := s.getPhoneBearerToken(); tok != "" {
-			cfgReq.Header.Set("Authorization", "Bearer "+tok)
-		}
-		if resp, doErr := s.httpClient.Do(cfgReq); doErr == nil {
-			code = resp.StatusCode
-			respBytes, _ = io.ReadAll(io.LimitReader(resp.Body, 64*1024))
-			resp.Body.Close()
-			var m map[string]any
-			if json.Unmarshal(respBytes, &m) == nil {
-				if apiTok, ok := m["apiToken"].(string); ok && apiTok != "" {
-					s.mu.Lock()
-					s.config.PhoneApiToken = apiTok
-					s.phoneReachable = true
-					s.phoneLastSeen = time.Now().UnixMilli()
-					s.mu.Unlock()
-					s.saveState()
-				}
+	postWebhookConfigure := func(bearerTok, ticket string) (int, []byte, error) {
+		var lastStatus int
+		var lastBody []byte
+		var lastErr error
+		// `am start` returns before a cold Flutter engine finishes binding `:8787`,
+		// so retry short loopback resets/EOF during the startup window.
+		for attempt := 0; attempt < 10; attempt++ {
+			cfgReq, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:18787/api/v1/webhook/configure", bytes.NewReader(cfgBody))
+			if reqErr != nil {
+				return 0, nil, reqErr
 			}
-		} else {
-			callErr = doErr
+			cfgReq.Header.Set("Content-Type", "application/json; charset=utf-8")
+			if bearerTok != "" {
+				cfgReq.Header.Set("Authorization", "Bearer "+bearerTok)
+			}
+			if ticket != "" {
+				cfgReq.Header.Set("X-Adb-Bootstrap", ticket)
+			}
+			resp, doErr := s.httpClient.Do(cfgReq)
+			if doErr == nil {
+				lastStatus = resp.StatusCode
+				lastBody, _ = io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+				resp.Body.Close()
+				return lastStatus, lastBody, nil
+			}
+			lastErr = doErr
+			if ctx.Err() != nil {
+				break
+			}
+			select {
+			case <-time.After(250 * time.Millisecond):
+			case <-ctx.Done():
+				return 0, nil, ctx.Err()
+			}
+		}
+		return lastStatus, lastBody, lastErr
+	}
+
+	var configureErrMsg string
+	existingTok := s.getPhoneBearerToken()
+	if existingTok != "" {
+		code, respBytes, callErr = postWebhookConfigure(existingTok, "")
+	}
+	if existingTok == "" || (callErr == nil && code == http.StatusUnauthorized) {
+		// The phone only honours an unauthenticated first-time bootstrap when it
+		// carries a one-time ticket that the ADB shell user obtained from the
+		// app's provider; avoid minting an unused ticket when Bearer already works.
+		ticket, ticketErr := fetchGatewayBootstrapTicket(ctx, adb, serial)
+		if ticketErr != nil {
+			log.Printf("ADB gateway bootstrap ticket unavailable: %v", ticketErr)
+			if isMissingProviderOutput(ticketErr.Error()) {
+				configureErrMsg = "未检测到手机端 SimPilot multi 版 Provider：请确认已安装并升级至 v1.1.1 或更高版本"
+			} else {
+				configureErrMsg = ticketErr.Error()
+			}
+		}
+		code, respBytes, callErr = postWebhookConfigure("", ticket)
+	}
+	if callErr != nil && configureErrMsg == "" {
+		configureErrMsg = "无法连接手机端 127.0.0.1:8787 网关（请确认手机上 SimPilot「远控网关」已开启）"
+	} else if callErr == nil && code == http.StatusUnauthorized && configureErrMsg == "" {
+		configureErrMsg = "网关鉴权未通过：若手机已配对其它设备，请在系统设置核对网关 Bearer Token"
+	}
+	if callErr == nil && len(respBytes) > 0 {
+		var m map[string]any
+		if json.Unmarshal(respBytes, &m) == nil {
+			if apiTok, ok := m["apiToken"].(string); ok && apiTok != "" {
+				s.mu.Lock()
+				s.config.PhoneApiToken = apiTok
+				s.phoneReachable = true
+				s.phoneLastSeen = time.Now().UnixMilli()
+				s.mu.Unlock()
+				s.saveState()
+			}
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -1912,6 +2001,7 @@ func (s *HubServer) handleADBBridge(w http.ResponseWriter, r *http.Request) {
 		"autoConfigured":  callErr == nil && code >= 200 && code < 300,
 		"configureStatus": code,
 		"configureReply":  string(respBytes),
+		"configureError":  configureErrMsg,
 	})
 }
 

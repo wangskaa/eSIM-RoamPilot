@@ -336,15 +336,26 @@ class _VoWifiInboxPageState extends State<VoWifiInboxPage> {
                       selection: _selection,
                       read: _store.markRead,
                       remove: _store.deleteRecords,
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                        leading: PilotIconBox(
-                          icon: Icons.mark_chat_unread_outlined,
-                          tone: tokens.primary,
-                          size: 40,
-                          iconSize: 19,
-                        ),
-                        title: Row(
+                      child: Builder(
+                        builder: (context) {
+                          final hasUnread = group.messages.any(
+                            (m) =>
+                                m['is_read'] == 0 &&
+                                m['direction'] == 'incoming',
+                          );
+                          return ListTile(
+                            contentPadding: const EdgeInsets.symmetric(
+                              vertical: 8,
+                            ),
+                            leading: PilotIconBox(
+                              icon: hasUnread
+                                  ? Icons.mark_chat_unread_rounded
+                                  : Icons.chat_bubble_outline_rounded,
+                              tone: hasUnread ? tokens.success : tokens.cyan,
+                              size: 40,
+                              iconSize: 19,
+                            ),
+                            title: Row(
                           children: [
                             Expanded(
                               child: Text(
@@ -403,6 +414,8 @@ class _VoWifiInboxPageState extends State<VoWifiInboxPage> {
                           setState(
                             () => _conversation = (group.lineKey, group.peer),
                           );
+                        },
+                      );
                         },
                       ),
                     );

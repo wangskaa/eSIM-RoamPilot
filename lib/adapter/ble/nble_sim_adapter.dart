@@ -1778,7 +1778,7 @@ class NBLESimManageUI {
     BuildContext context,
     BaseAdapter adapter,
   ) async {
-    showDialog(
+    await showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (context) => _ManageDialog(adapter: adapter),
@@ -2006,7 +2006,7 @@ class _ManageDialogState extends State<_ManageDialog> {
               ).context;
               Navigator.pop(context); // Close this dialog
 
-              _performUpdate(navigatorContext, newName, passwordInput);
+              unawaited(_performUpdate(navigatorContext, newName, passwordInput));
             }
           : null,
       child: Padding(

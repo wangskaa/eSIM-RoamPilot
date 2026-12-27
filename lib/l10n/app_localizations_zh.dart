@@ -3213,6 +3213,39 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get deleteNotificationHistoryEntry => '删除本地通知历史记录';
+
+  @override
+  String get strictSmdpTlsTitle => '严格校验 SM-DP+ TLS 证书';
+
+  @override
+  String get strictSmdpTlsSubtitle =>
+      '信任系统 CA 与内置 GSMA 正式根证书以防激活码嗅探；遇到证书链不规范的冷门卡时请关闭';
+
+  @override
+  String get strictSmdpTlsBadge => '严格 TLS';
+
+  @override
+  String get strictSmdpTlsHandshakeHint =>
+      '当前已开启「严格校验 SM-DP+ TLS 证书」，该卡商服务器的 TLS 证书链未通过系统 CA 或 GSMA 正式根证书核验。若确认卡商与当前网络环境可信，可关闭严格校验后重试。';
+
+  @override
+  String get strictSmdpTlsDisableAndRetry => '关闭严格 TLS 校验并返回重试';
+
+  @override
+  String get gatewayAllowLanHttpTitle => '允许局域网明文直连 (LAN HTTP)';
+
+  @override
+  String get gatewayAllowLanHttpOnSubtitle =>
+      '已开放局域网私有 IP 监听；离开家庭可信 Wi-Fi 时建议关闭';
+
+  @override
+  String get gatewayAllowLanHttpOffSubtitle =>
+      '默认仅监听本机回环与 Tailscale 加密网，防止公共 Wi-Fi 嗅探';
+
+  @override
+  String gatewayLanBindUpdatedToast(String address) {
+    return '网关监听范围已切换：$address';
+  }
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -6428,4 +6461,37 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get deleteNotificationHistoryEntry => '刪除本機通知歷史紀錄';
+
+  @override
+  String get strictSmdpTlsTitle => '嚴格校驗 SM-DP+ TLS 憑證';
+
+  @override
+  String get strictSmdpTlsSubtitle =>
+      '信任系統 CA 與內建 GSMA 正式根憑證以防啟用碼嗅探；遇到憑證鏈不規範的冷門卡時請關閉';
+
+  @override
+  String get strictSmdpTlsBadge => '嚴格 TLS';
+
+  @override
+  String get strictSmdpTlsHandshakeHint =>
+      '目前已開啟「嚴格校驗 SM-DP+ TLS 憑證」，該電信商伺服器的 TLS 憑證鏈未通過系統 CA 或 GSMA 正式根憑證核驗。若確認電信商與目前網路環境可信，可關閉嚴格校驗後重試。';
+
+  @override
+  String get strictSmdpTlsDisableAndRetry => '關閉嚴格 TLS 校驗並返回重試';
+
+  @override
+  String get gatewayAllowLanHttpTitle => '允許區域網路明文直連 (LAN HTTP)';
+
+  @override
+  String get gatewayAllowLanHttpOnSubtitle =>
+      '已開放區域網路私有 IP 監聽；離開家庭可信 Wi-Fi 時建議關閉';
+
+  @override
+  String get gatewayAllowLanHttpOffSubtitle =>
+      '預設僅監聽本機迴路與 Tailscale 加密網，防止公共 Wi-Fi 嗅探';
+
+  @override
+  String gatewayLanBindUpdatedToast(String address) {
+    return '閘道監聽範圍已切換：$address';
+  }
 }

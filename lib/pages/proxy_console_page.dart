@@ -662,47 +662,80 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
 
     return _panel(
       tokens,
-      child: PilotLabeledField(
-        label: '活跃策略组切换',
-        child: DropdownButtonFormField<String>(
-          key: ValueKey(effectiveValue),
-          initialValue: effectiveValue,
-          isExpanded: true,
-          dropdownColor: tokens.surface,
-          hint: Text(
-            groupList.isEmpty ? '连接控制器后加载策略组' : '选择策略组',
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 13, color: tokens.textTertiary),
-          ),
-          disabledHint: Text(
-            '未加载策略组（请先连接控制器）',
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 13, color: tokens.textTertiary),
-          ),
-          items: groupList.map((g) {
-            return DropdownMenuItem<String>(
-              value: g.name,
-              child: Text(
-                '${g.name} (${g.all.length} 个节点)',
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 13.5, color: tokens.textPrimary),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              PilotIconBox(
+                icon: Icons.account_tree_rounded,
+                tone: tokens.violet,
+                size: 34,
+                iconSize: 17,
               ),
-            );
-          }).toList(),
-          onChanged: groupList.isEmpty ? null : _onGroupChanged,
-        ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  '活跃策略组切换',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(
+            key: ValueKey(effectiveValue),
+            initialValue: effectiveValue,
+            isExpanded: true,
+            dropdownColor: tokens.surface,
+            hint: Text(
+              groupList.isEmpty ? '连接控制器后加载策略组' : '选择策略组',
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13, color: tokens.textTertiary),
+            ),
+            disabledHint: Text(
+              '未加载策略组（请先连接控制器）',
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13, color: tokens.textTertiary),
+            ),
+            items: groupList.map((g) {
+              return DropdownMenuItem<String>(
+                value: g.name,
+                child: Text(
+                  '${g.name} (${g.all.length} 个节点)',
+                  overflow: TextOverflow.ellipsis,
+                  style: tokens.tabularStyle(
+                    fontSize: 13.5,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+              );
+            }).toList(),
+            onChanged: groupList.isEmpty ? null : _onGroupChanged,
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildCurrentNodeCard(PilotThemeTokens tokens) {
+    final hasNode = _currentNode != null && _currentNode!.isNotEmpty;
     return _panel(
       tokens,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: Row(
         children: [
-          Icon(Icons.hub_outlined, color: tokens.primary, size: 19),
-          const SizedBox(width: 8),
+          PilotIconBox(
+            icon: Icons.hub_rounded,
+            tone: hasNode ? tokens.success : tokens.cyan,
+            size: 34,
+            iconSize: 17,
+          ),
+          const SizedBox(width: 10),
           Expanded(
             child: Text.rich(
               TextSpan(
@@ -714,7 +747,7 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w700,
-                      color: tokens.primary,
+                      color: hasNode ? tokens.success : tokens.primary,
                     ),
                   ),
                 ],
@@ -775,13 +808,18 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
         children: [
           Row(
             children: [
-              Icon(Icons.list_alt_rounded, color: tokens.primary, size: 19),
-              const SizedBox(width: 8),
+              PilotIconBox(
+                icon: Icons.dns_rounded,
+                tone: tokens.cyan,
+                size: 34,
+                iconSize: 17,
+              ),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  '策略组【${_selectedGroup ?? '—'}】可切换节点 (${_nodes.length})',
-                  style: TextStyle(
-                    fontSize: 14.5,
+                  '策略组【${_selectedGroup ?? '—'}】节点 (${_nodes.length})',
+                  style: tokens.tabularStyle(
+                    fontSize: 14,
                     fontWeight: FontWeight.w700,
                     color: tokens.textPrimary,
                   ),
@@ -821,100 +859,134 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
               final isMeasuring = _measuringNodes.contains(node.name);
               final delayTone = _delayColor(delay, tokens);
 
-              return Container(
-                decoration: BoxDecoration(
-                  color: isCurrent
-                      ? tokens.surfaceActive
-                      : tokens.cockpitSurface,
+              return Material(
+                color: isCurrent ? tokens.surfaceActive : tokens.cockpitSurface,
+                shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(tokens.mediumRadius),
-                  border: Border.all(
+                  side: BorderSide(
                     color: isCurrent
                         ? tokens.borderActive
                         : tokens.borderSubtle,
-                    width: isCurrent ? 1.4 : 1.0,
+                    width: isCurrent ? 1.45 : 1.0,
                   ),
                 ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 9,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            node.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: isCurrent
-                                  ? FontWeight.w700
-                                  : FontWeight.w600,
-                              color: tokens.textPrimary,
-                            ),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                  onTap: isCurrent ? null : () => _switchNode(node.name),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
+                    child: Row(
+                      children: [
+                        if (isCurrent) ...[
+                          Icon(
+                            Icons.check_circle_rounded,
+                            size: 18,
+                            color: tokens.success,
                           ),
-                          const SizedBox(height: 4),
-                          Row(
+                          const SizedBox(width: 8),
+                        ],
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 1.5,
-                                ),
-                                decoration: tokens.neutralPillDecoration(
-                                  radius: 5,
-                                ),
-                                child: Text(
-                                  node.type,
-                                  style: tokens.tabularStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: tokens.textSecondary,
-                                  ),
+                              Text(
+                                node.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: isCurrent
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
+                                  color: isCurrent
+                                      ? tokens.primary
+                                      : tokens.textPrimary,
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                              Text(
-                                delay == null ? '—' : '$delay ms',
-                                style: tokens.tabularStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: delayTone,
-                                ),
+                              const SizedBox(height: 4),
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 1.5,
+                                    ),
+                                    decoration: tokens.neutralPillDecoration(
+                                      radius: 5,
+                                    ),
+                                    child: Text(
+                                      node.type,
+                                      style: tokens.tabularStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: tokens.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    delay == null ? '—' : '$delay ms',
+                                    style: tokens.tabularStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: delayTone,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: '测速',
-                      icon: isMeasuring
-                          ? SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: tokens.primary,
-                              ),
-                            )
-                          : Icon(
-                              Icons.speed_rounded,
-                              size: 19,
-                              color: tokens.textSecondary,
+                        ),
+                        IconButton(
+                          tooltip: '测速',
+                          icon: isMeasuring
+                              ? SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: tokens.primary,
+                                  ),
+                                )
+                              : Icon(
+                                  Icons.speed_rounded,
+                                  size: 19,
+                                  color: tokens.textSecondary,
+                                ),
+                          onPressed: isMeasuring
+                              ? null
+                              : () => _measureNodeDelay(node.name),
+                        ),
+                        if (isCurrent)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 5,
                             ),
-                      onPressed: isMeasuring
-                          ? null
-                          : () => _measureNodeDelay(node.name),
+                            decoration: tokens.semanticPillDecoration(
+                              tokens.success,
+                              radius: 8,
+                            ),
+                            child: Text(
+                              '● 使用中',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: tokens.success,
+                              ),
+                            ),
+                          )
+                        else
+                          TextButton(
+                            onPressed: () => _switchNode(node.name),
+                            child: const Text('切换'),
+                          ),
+                      ],
                     ),
-                    TextButton(
-                      onPressed: () => _switchNode(node.name),
-                      child: Text(isCurrent ? '使用中' : '切换'),
-                    ),
-                  ],
+                  ),
                 ),
               );
             },
@@ -932,8 +1004,13 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
         children: [
           Row(
             children: [
-              Icon(Icons.auto_mode_outlined, color: tokens.primary, size: 19),
-              const SizedBox(width: 8),
+              PilotIconBox(
+                icon: Icons.bolt_rounded,
+                tone: tokens.gold,
+                size: 34,
+                iconSize: 17,
+              ),
+              const SizedBox(width: 10),
               Text(
                 '自动化设置',
                 style: TextStyle(

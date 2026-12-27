@@ -271,7 +271,7 @@ jobs:
           fi
 
       - name: Set up Go 1.26.7 for embedded Android VoWiFi engine
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: '1.26.7'
           cache-dependency-path: |
@@ -355,6 +355,9 @@ jobs:
             test/services/vowifi_reader_support_test.dart \
             test/services/vowifi_local_notification_test.dart \
             test/services/storage_maintenance_service_test.dart \
+            test/services/sentry_scrubber_test.dart \
+            test/settings/app_settings_secure_vault_test.dart \
+            test/utils/otp_test.dart \
             test/omapi_safety_test.dart \
             test/theme/pilot_v3_ui_test.dart \
             test/vowifi/vowifi_console_and_log_test.dart; do
@@ -448,10 +451,6 @@ jobs:
       - name: Sync latest upstream ARA-M keystores with tracked local fallback
         env:
           GH_TOKEN: ${{ github.token }}
-          EXPECTED_9ESIM_JKS_SHA256: ${{ vars.EXPECTED_9ESIM_JKS_SHA256 }}
-          EXPECTED_9ESIM_CERT_SHA256: ${{ vars.EXPECTED_9ESIM_CERT_SHA256 }}
-          EXPECTED_SAKURASIM_JKS_SHA256: ${{ vars.EXPECTED_SAKURASIM_JKS_SHA256 }}
-          EXPECTED_SAKURASIM_CERT_SHA256: ${{ vars.EXPECTED_SAKURASIM_CERT_SHA256 }}
         run: |
           set -euo pipefail
           python3 scripts/sync_aram_keystores.py --ci-prepare
@@ -460,8 +459,6 @@ jobs:
         id: sign
         env:
           VERSION: ${{ needs.build-apk.outputs.version_name }}
-          EXPECTED_9ESIM_CERT_SHA256: ${{ vars.EXPECTED_9ESIM_CERT_SHA256 }}
-          EXPECTED_SAKURASIM_CERT_SHA256: ${{ vars.EXPECTED_SAKURASIM_CERT_SHA256 }}
         run: |
           set -euo pipefail
           UNSIGNED="unsigned_bundle/app-m-release.apk"
@@ -507,12 +504,10 @@ jobs:
               sys.exit(f"Expected {len(expected_entries)} APK signers, found {len(sha256_lines)}")
 
           for entry in expected_entries:
-              env_var = entry.get("env_cert_sha256") or ""
-              override = os.environ.get(env_var, "").strip().replace(":", "").lower() if env_var else ""
-              expected_sha256 = override or entry["cert_sha256"].lower()
+              expected_sha256 = entry["cert_sha256"].lower()
               if expected_sha256 not in sha256_lines:
                   sys.exit(f"Missing signer certificate SHA-256 for {entry['id']}: {expected_sha256}")
-              if not override and entry["cert_sha1"].lower() not in certs_lower:
+              if entry["cert_sha1"].lower() not in certs_lower:
                   sys.exit(f"Missing signer certificate SHA-1 for {entry['id']}: {entry['cert_sha1']}")
           PY
 

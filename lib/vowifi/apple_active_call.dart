@@ -255,6 +255,7 @@ class _AppleActiveCallState extends State<AppleActiveCall> {
                             textAlign: TextAlign.center,
                             style: const TextStyle(
                               fontFamily: 'CupertinoSystemDisplay',
+                              fontFeatures: [FontFeature.tabularFigures()],
                               color: Colors.white,
                               fontSize: 40,
                               fontWeight: FontWeight.w600,
@@ -268,6 +269,9 @@ class _AppleActiveCallState extends State<AppleActiveCall> {
                               _duration(),
                               style: TextStyle(
                                 fontFamily: 'CupertinoSystemDisplay',
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
                                 color: const Color(0xFF34D399).withValues(
                                   alpha: 0.92,
                                 ),
@@ -336,6 +340,9 @@ class _AppleActiveCallState extends State<AppleActiveCall> {
                                                       style: const TextStyle(
                                                         fontFamily:
                                                             'CupertinoSystemDisplay',
+                                                        fontFeatures: [
+                                                          FontFeature.tabularFigures(),
+                                                        ],
                                                         color: Colors.white,
                                                         fontSize: 30,
                                                         fontWeight:

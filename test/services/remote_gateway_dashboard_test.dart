@@ -29,6 +29,9 @@ void main() {
     late _Relay relay;
     late RemoteGatewayService service;
     late HttpClient client;
+    // Tickets the fake `shell`-only provider has issued; consuming removes one,
+    // mirroring GatewayBootstrapTicket.kt's single-use semantics.
+    final issuedAdbTickets = <String>{};
 
     setUp(() async {
       SharedPreferences.setMockInitialValues({});
@@ -36,24 +39,28 @@ void main() {
       await AppSettings().setProxyLinkageEnabled(false);
       profiles = _Profiles();
       relay = _Relay();
+      issuedAdbTickets.clear();
       service = RemoteGatewayService(
         smsRelay: relay,
         profiles: profiles,
         bindAddress: InternetAddress.loopbackIPv4,
+        listenPort: 0,
+        adbBootstrapTicketValidator: (ticket) async =>
+            issuedAdbTickets.remove(ticket),
       );
       client = HttpClient();
       await service.start();
-      await Future<void>.delayed(const Duration(milliseconds: 120));
     });
 
     tearDown(() async {
       client.close(force: true);
       await service.stop();
+      await profiles.dispose();
     });
 
     Future<HttpClientResponse> get(String path, {bool auth = true}) async {
       final request = await client.getUrl(
-        Uri.parse('http://127.0.0.1:${RemoteGatewayService.port}$path'),
+        Uri.parse('http://127.0.0.1:${service.boundPort}$path'),
       );
       if (auth) {
         request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_token');
@@ -67,7 +74,7 @@ void main() {
       bool auth = true,
     }) async {
       final request = await client.postUrl(
-        Uri.parse('http://127.0.0.1:${RemoteGatewayService.port}$path'),
+        Uri.parse('http://127.0.0.1:${service.boundPort}$path'),
       );
       if (auth) {
         request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_token');
@@ -114,6 +121,27 @@ void main() {
       final response = await get('/api/v1/dashboard', auth: false);
       expect(response.statusCode, HttpStatus.unauthorized);
       await response.drain<void>();
+    });
+
+    test('route table registers all 42 endpoints and enforces auth before 404', () async {
+      expect(service.registeredHttpRoutes.length, 42);
+      expect(service.registeredHttpRoutes, contains(('GET', '/')));
+      expect(service.registeredHttpRoutes, contains(('POST', '/api/v1/switch')));
+      expect(service.registeredHttpRoutes, contains(('DELETE', '/api/v1/location')));
+      expect(service.registeredHttpRoutes, contains(('GET', '/api/v1/logs')));
+
+      // Unauthenticated requests to nonexistent routes must still return 401 (no route enumeration).
+      final unauthUnknown = await get('/api/v1/nonexistent', auth: false);
+      expect(unauthUnknown.statusCode, HttpStatus.unauthorized);
+      await unauthUnknown.drain<void>();
+
+      // Authenticated requests to nonexistent routes or wrong methods return 404.
+      final authUnknown = await get('/api/v1/nonexistent');
+      expect(authUnknown.statusCode, HttpStatus.notFound);
+      await authUnknown.drain<void>();
+
+      final wrongMethod = await post('/api/v1/status');
+      expect(wrongMethod.status, HttpStatus.notFound);
     });
 
     test('dashboard endpoint returns status, profiles, messages and data guard', () async {
@@ -262,7 +290,7 @@ void main() {
 
     Future<({int status, Object? body})> delete(String path) async {
       final request = await client.deleteUrl(
-        Uri.parse('http://127.0.0.1:${RemoteGatewayService.port}$path'),
+        Uri.parse('http://127.0.0.1:${service.boundPort}$path'),
       );
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_token');
       final response = await request.close();
@@ -660,23 +688,30 @@ void main() {
     });
 
     test('webhook configure restricts unauthenticated ADB bootstrap to initial loopback setup and rejects CRLF tokens', () async {
+      var ticketCounter = 1;
+      String issueTicket() {
+        final ticket = (ticketCounter++).toRadixString(16).padLeft(48, 'c');
+        issuedAdbTickets.add(ticket);
+        return ticket;
+      }
+
       Future<({int status, Object? body})> postWebhookConfig(
         Map<String, Object?> payload, {
         String? bearer,
-        bool adbBootstrap = false,
+        String? adbBootstrap,
         String? origin,
       }) async {
         final req = await client.postUrl(
           Uri.parse(
-            'http://127.0.0.1:${RemoteGatewayService.port}/api/v1/webhook/configure',
+            'http://127.0.0.1:${service.boundPort}/api/v1/webhook/configure',
           ),
         );
         req.headers.contentType = ContentType.json;
         if (bearer != null) {
           req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $bearer');
         }
-        if (adbBootstrap) {
-          req.headers.set('X-Adb-Bootstrap', '1');
+        if (adbBootstrap != null) {
+          req.headers.set('X-Adb-Bootstrap', adbBootstrap);
         }
         if (origin != null) {
           req.headers.set('Origin', origin);
@@ -690,6 +725,23 @@ void main() {
         );
       }
 
+      // 0. Any app on the phone can reach loopback and send the legacy
+      //    constant header or a forged ticket; neither may configure anything.
+      const localAppPayload = {
+        'endpoint': 'http://127.0.0.1:9787/webhook',
+        'token': 'local_app_takeover_token_123456',
+        'enabled': true,
+      };
+      final legacyHeader =
+          await postWebhookConfig(localAppPayload, adbBootstrap: '1');
+      expect(legacyHeader.status, HttpStatus.unauthorized);
+      final forgedTicket = await postWebhookConfig(
+        localAppPayload,
+        adbBootstrap: 'a' * 48,
+      );
+      expect(forgedTicket.status, HttpStatus.unauthorized);
+      expect(relay.savedWebhookToken, isNull);
+
       // 1. Unauthenticated bootstrap must NOT allow configuring an external exfiltration host.
       final extAttempt = await postWebhookConfig(
         {
@@ -697,7 +749,7 @@ void main() {
           'token': 'attacker_bootstrap_token_123456',
           'enabled': true,
         },
-        adbBootstrap: true,
+        adbBootstrap: issueTicket(),
       );
       expect(extAttempt.status, HttpStatus.unauthorized);
       expect(relay.savedWebhookEndpoint, isNull);
@@ -709,7 +761,7 @@ void main() {
           'token': 'valid_loopback_token_123456',
           'enabled': true,
         },
-        adbBootstrap: true,
+        adbBootstrap: issueTicket(),
         origin: 'https://evil.example',
       );
       expect(csrfAttempt.status, HttpStatus.unauthorized);
@@ -726,30 +778,35 @@ void main() {
       expect(crlfAttempt.status, HttpStatus.conflict);
       expect((crlfAttempt.body! as Map)['error'], 'invalid_token');
 
-      // 4. First-time loopback ADB bootstrap with a clean token succeeds.
+      // 4. First-time loopback ADB bootstrap with a shell-issued ticket succeeds.
       const hubToken = 'hub_bootstrap_token_1234567890';
+      final firstTicket = issueTicket();
       final firstBootstrap = await postWebhookConfig(
         {
           'endpoint': 'http://127.0.0.1:9787/webhook',
           'token': hubToken,
           'enabled': true,
         },
-        adbBootstrap: true,
+        adbBootstrap: firstTicket,
       );
       expect(firstBootstrap.status, HttpStatus.ok);
       expect(relay.savedWebhookToken, hubToken);
+      expect(issuedAdbTickets, isNot(contains(firstTicket)));
 
-      // 5. Once paired, unauthenticated X-Adb-Bootstrap can no longer overwrite webhook config.
-      final overwriteAttempt = await postWebhookConfig(
-        {
-          'endpoint': 'http://127.0.0.1:19999/hijack',
-          'token': 'hijack_token_1234567890_evil',
-          'enabled': true,
-        },
-        adbBootstrap: true,
-      );
-      expect(overwriteAttempt.status, HttpStatus.unauthorized);
-      expect(relay.savedWebhookToken, hubToken);
+      // 5. Once paired, unauthenticated X-Adb-Bootstrap can no longer overwrite webhook config,
+      //    not even with a fresh valid ticket or by replaying the consumed one.
+      for (final ticket in [issueTicket(), firstTicket]) {
+        final overwriteAttempt = await postWebhookConfig(
+          {
+            'endpoint': 'http://127.0.0.1:19999/hijack',
+            'token': 'hijack_token_1234567890_evil',
+            'enabled': true,
+          },
+          adbBootstrap: ticket,
+        );
+        expect(overwriteAttempt.status, HttpStatus.unauthorized);
+        expect(relay.savedWebhookToken, hubToken);
+      }
 
       // 6. Authenticated hub re-configuration with Bearer hubToken still succeeds.
       final authedUpdate = await postWebhookConfig(
@@ -787,6 +844,35 @@ void main() {
         );
       }
     });
+
+    test('keepalive endpoint accepts 4-digit iccidSuffix selector and persists custom dwellSeconds', () async {
+      final req = await client.postUrl(
+        Uri.parse('http://127.0.0.1:${service.boundPort}/api/v1/keepalive'),
+      );
+      req.headers.contentType = ContentType.json;
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_token');
+      req.write(
+        jsonEncode({
+          'profile': '0002',
+          'intervalDays': 45,
+          'dwellSeconds': 300,
+        }),
+      );
+      final resp = await req.close();
+      final body =
+          jsonDecode(await resp.transform(utf8.decoder).join())
+              as Map<String, dynamic>;
+      expect(resp.statusCode, HttpStatus.ok);
+      expect(body['state'], 'keepalive_set');
+      expect(body['iccidSuffix'], '0002');
+      expect(body['intervalDays'], 45);
+      expect(body['dwellSeconds'], 300);
+
+      final rules = await service.listKeepAliveRules();
+      expect(rules, hasLength(1));
+      expect(rules.single['dwellSeconds'], 300);
+      expect(rules.single['intervalDays'], 45);
+    });
   });
 }
 
@@ -811,6 +897,8 @@ class _Profiles implements RemoteProfileControl {
   }
   final StreamController<NetworkStatusUpdate> _networks =
       StreamController<NetworkStatusUpdate>.broadcast();
+
+  Future<void> dispose() => _networks.close();
 
   @override
   String? get selectedReaderId => 'reader_0';

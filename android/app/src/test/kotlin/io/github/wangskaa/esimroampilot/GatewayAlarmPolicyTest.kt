@@ -148,6 +148,24 @@ class GatewayAlarmPolicyTest {
     }
 
     @Test
+    fun disablingGatewayKeepsServiceWhileSmsRelayStillNeedsIt() {
+        // Gateway switched off, SMS relay still on: stopping would only trigger
+        // the onDestroy revival 2.5 s later, so the service must stay up.
+        assertFalse(
+            GatewayBootReceiver.shouldStopServiceAfterDisable(
+                gatewayEnabled = false,
+                smsEnabled = true,
+            ),
+        )
+        assertTrue(
+            GatewayBootReceiver.shouldStopServiceAfterDisable(
+                gatewayEnabled = false,
+                smsEnabled = false,
+            ),
+        )
+    }
+
+    @Test
     fun scheduleWatchdogCancelsAndReturnsFalseWhenServiceNotConfiguredToRun() {
         var exactCalls = 0
         var inexactCalls = 0

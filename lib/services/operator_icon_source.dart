@@ -106,7 +106,7 @@ class OperatorIconSource {
       return null;
     } finally {
       client.close();
-      _pendingCatalogLoads.remove(mcc);
+      unawaited(_pendingCatalogLoads.remove(mcc));
     }
   }
 

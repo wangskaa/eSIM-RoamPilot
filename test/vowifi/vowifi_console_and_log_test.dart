@@ -322,7 +322,7 @@ void main() {
         // Simulate the default out-of-the-box Home EID/ICCID compact masking
         // state (`isSensitiveDataMasked == true`): VoWifiConsolePage must
         // STILL display dialpad input, SMS OTPs, and call numbers in plaintext!
-        AppSettings().setRedactEidMiddle(false);
+        await AppSettings().setRedactEidMiddle(false);
         AppSettings().setRevealSensitiveProfileData(false);
         expect(AppSettings().isSensitiveDataMasked, isTrue);
         final logStore = VoWifiLogStore.isolated();

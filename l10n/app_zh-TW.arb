@@ -1272,5 +1272,21 @@
   "deleteNotificationHistoryEntry": "刪除本機通知歷史紀錄",
   "@deleteNotificationHistoryEntry": {
     "description": "Deletes the local notification history payload, without removing the notification from the eUICC or sending it again."
+  },
+  "strictSmdpTlsTitle": "嚴格校驗 SM-DP+ TLS 憑證",
+  "strictSmdpTlsSubtitle": "信任系統 CA 與內建 GSMA 正式根憑證以防啟用碼嗅探；遇到憑證鏈不規範的冷門卡時請關閉",
+  "strictSmdpTlsBadge": "嚴格 TLS",
+  "strictSmdpTlsHandshakeHint": "目前已開啟「嚴格校驗 SM-DP+ TLS 憑證」，該電信商伺服器的 TLS 憑證鏈未通過系統 CA 或 GSMA 正式根憑證核驗。若確認電信商與目前網路環境可信，可關閉嚴格校驗後重試。",
+  "strictSmdpTlsDisableAndRetry": "關閉嚴格 TLS 校驗並返回重試",
+  "gatewayAllowLanHttpTitle": "允許區域網路明文直連 (LAN HTTP)",
+  "gatewayAllowLanHttpOnSubtitle": "已開放區域網路私有 IP 監聽；離開家庭可信 Wi-Fi 時建議關閉",
+  "gatewayAllowLanHttpOffSubtitle": "預設僅監聽本機迴路與 Tailscale 加密網，防止公共 Wi-Fi 嗅探",
+  "gatewayLanBindUpdatedToast": "閘道監聽範圍已切換：{address}",
+  "@gatewayLanBindUpdatedToast": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
   }
 }

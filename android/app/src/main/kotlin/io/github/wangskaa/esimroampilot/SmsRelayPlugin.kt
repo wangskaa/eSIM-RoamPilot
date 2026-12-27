@@ -471,11 +471,23 @@ class SmsRelayPlugin :
         try {
             SmsRelayStore.setGatewayEnabled(context, false)
             GatewayAlarm.cancel(context)
-            RemoteGatewayForegroundService.stop(context)
+            stopBackgroundServiceIfIdle(context)
             result.success(null)
         } catch (_: Exception) {
             result.error("stop_failed", "Gateway could not be stopped", null)
         }
+    }
+
+    /**
+     * Stop the shared foreground service only when SMS relay no longer needs it
+     * either; otherwise `onDestroy` would immediately schedule a revival.
+     */
+    private fun stopBackgroundServiceIfIdle(context: Context) {
+        val stop = GatewayBootReceiver.shouldStopServiceAfterDisable(
+            gatewayEnabled = SmsRelayStore.loadGateway(context).enabled,
+            smsEnabled = runCatching { SmsRelayStore.load(context).enabled }.getOrDefault(false),
+        )
+        if (stop) RemoteGatewayForegroundService.stop(context)
     }
 
     private fun scheduleGatewayRevert(call: MethodCall, result: MethodChannel.Result) {
@@ -516,7 +528,7 @@ class SmsRelayPlugin :
         try {
             GatewayAlarm.cancel(appContext!!)
             SmsRelayStore.clearGatewayToken(appContext!!)
-            RemoteGatewayForegroundService.stop(appContext!!)
+            stopBackgroundServiceIfIdle(appContext!!)
             result.success(null)
         } catch (_: Exception) {
             result.error("storage_error", "API token could not be removed", null)

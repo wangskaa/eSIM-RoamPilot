@@ -162,8 +162,8 @@ class _AppLogsPageState extends State<AppLogsPage> {
                                   TextSpan(
                                     text: '[${log.loggerName}] ',
                                     style: TextStyle(
-                                      color: tokens.primary,
-                                      fontWeight: FontWeight.w600,
+                                      color: tokens.accentForKey(log.loggerName),
+                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
                                   TextSpan(
@@ -226,6 +226,17 @@ class _AppLogsPageState extends State<AppLogsPage> {
                     minWidth: 48,
                     minHeight: 44,
                   ),
+                  style: _autoScroll
+                      ? IconButton.styleFrom(
+                          backgroundColor: tokens.surfaceActive,
+                          side: BorderSide(
+                            color: tokens.borderActive.withValues(alpha: 0.65),
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        )
+                      : null,
                   icon: Icon(
                     _autoScroll
                         ? Icons.vertical_align_bottom_rounded

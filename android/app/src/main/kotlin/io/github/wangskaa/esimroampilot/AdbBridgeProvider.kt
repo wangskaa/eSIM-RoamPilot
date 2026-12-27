@@ -46,6 +46,20 @@ class AdbBridgeProvider : ContentProvider() {
                 Bundle().apply { putBoolean(KEY_OK, ok) }
             }
 
+            METHOD_GATEWAY_BOOTSTRAP -> {
+                // Proves to the REST gateway that a webhook bootstrap came over
+                // ADB rather than from another app on the phone's loopback.
+                val uid = Binder.getCallingUid()
+                if (!GatewayBootstrapTicket.isTrustedCaller(uid)) {
+                    Log.w(TAG, "gateway bootstrap ticket refused for uid $uid")
+                    return Bundle().apply { putBoolean(KEY_OK, false) }
+                }
+                Bundle().apply {
+                    putBoolean(KEY_OK, true)
+                    putString(KEY_TICKET, GatewayBootstrapTicket.issue())
+                }
+            }
+
             else -> null
         }
     }
@@ -81,10 +95,12 @@ class AdbBridgeProvider : ContentProvider() {
 
         const val METHOD_ACQUIRE = "acquire"
         const val METHOD_REGISTER = "register"
+        const val METHOD_GATEWAY_BOOTSTRAP = "gatewayBootstrap"
 
         const val KEY_PROTOCOL = "protocol"
         const val KEY_NONCE = "nonce"
         const val KEY_BINDER = "binder"
         const val KEY_OK = "ok"
+        const val KEY_TICKET = "ticket"
     }
 }

@@ -11,6 +11,7 @@ import '../services/database_service.dart';
 import '../adapter/ble/ble_manager.dart';
 import '../services/nbridge_service.dart';
 import '../services/rsp_proxy_config.dart';
+import '../services/secure_vault_service.dart';
 import '../utils/platform_adapter.dart';
 import '../utils/imei_codec.dart';
 import '../version.dart';
@@ -68,6 +69,36 @@ class AppSettings extends ChangeNotifier {
   AppSettings._internal();
 
   SharedPreferences? _prefs;
+  SecureVaultService _secureVault = const SecureVaultService();
+  int _remoCardPasswordWriteSeq = 0;
+  int _proxySecretWriteSeq = 0;
+
+  @visibleForTesting
+  void debugSetSecureVault(SecureVaultService vault) {
+    _secureVault = vault;
+  }
+
+  Future<String?> _readProtectedSecret(String key) async {
+    final raw = _prefs?.getString(key);
+    if (raw == null) return null;
+    if (raw.isEmpty) return raw;
+    if (SecureVaultService.isEncrypted(raw)) {
+      final plain = await _secureVault.unprotect(raw);
+      if (SecureVaultService.isEncrypted(plain)) {
+        _log.warning(
+          'Failed to decrypt protected setting "$key"; treating as unset',
+        );
+        return null;
+      }
+      return plain;
+    }
+    final encrypted = await _secureVault.protect(raw);
+    if (SecureVaultService.isEncrypted(encrypted) &&
+        _prefs?.getString(key) == raw) {
+      await _prefs?.setString(key, encrypted);
+    }
+    return raw;
+  }
   final String _version = kAppVersion;
   final String _buildNumber = kAppBuildNumber;
   String _packageName = '';
@@ -339,6 +370,32 @@ class AppSettings extends ChangeNotifier {
     reverseUrlPrefix: _rspReverseProxyUrlPrefix,
   );
 
+  /// Opt-in strict TLS certificate verification for SM-DP+ ES9+ connections
+  /// (trusting System WebPKI CAs + bundled GSMA Live Root CIs). Off by default
+  /// so legacy/non-standard carrier SM-DP+ chains continue working out of the box.
+  bool _strictSmdpTlsVerification = false;
+  bool get strictSmdpTlsVerification => _strictSmdpTlsVerification;
+
+  Future<void> setStrictSmdpTlsVerification(bool value) async {
+    final changed = _strictSmdpTlsVerification != value;
+    _strictSmdpTlsVerification = value;
+    await _prefs?.setBool('strictSmdpTlsVerification', value);
+    if (changed) notifyListeners();
+  }
+
+  /// Opt-in LAN RFC1918 cleartext HTTP binding for the `:8787` remote gateway.
+  /// Off by default so connecting to public Wi-Fi (airports, hotels, cafes)
+  /// never exposes the cleartext HTTP listener outside loopback / Tailscale.
+  bool _gatewayAllowLanHttp = false;
+  bool get gatewayAllowLanHttp => _gatewayAllowLanHttp;
+
+  Future<void> setGatewayAllowLanHttp(bool value) async {
+    final changed = _gatewayAllowLanHttp != value;
+    _gatewayAllowLanHttp = value;
+    await _prefs?.setBool('gatewayAllowLanHttp', value);
+    if (changed) notifyListeners();
+  }
+
   bool get ensureSingleChannel => true;
 
   // Connection
@@ -529,13 +586,21 @@ class AppSettings extends ChangeNotifier {
   );
 
   Future<void> setRemoCardPassword(String? value) async {
+    final seq = ++_remoCardPasswordWriteSeq;
+    final changed = _remoCardPassword != value;
     _remoCardPassword = value;
+    final prefs = _prefs ??= await SharedPreferences.getInstance();
     if (value == null) {
-      await _prefs?.remove('remoCardPassword');
+      if (seq == _remoCardPasswordWriteSeq) {
+        await prefs.remove('remoCardPassword');
+      }
     } else {
-      await _prefs?.setString('remoCardPassword', value);
+      final stored = await _secureVault.protect(value);
+      if (seq == _remoCardPasswordWriteSeq) {
+        await prefs.setString('remoCardPassword', stored);
+      }
     }
-    notifyListeners();
+    if (changed) notifyListeners();
   }
   // Proxy Linkage Settings (Clash / FlClash / sing-box)
   bool _proxyLinkageEnabled = false;
@@ -557,37 +622,50 @@ class AppSettings extends ChangeNotifier {
   Map<String, String> get proxyCustomRules => Map.unmodifiable(_proxyCustomRules);
 
   Future<void> setProxyLinkageEnabled(bool value) async {
+    final changed = _proxyLinkageEnabled != value;
     _proxyLinkageEnabled = value;
     await _prefs?.setBool('proxyLinkageEnabled', value);
-    notifyListeners();
+    if (changed) notifyListeners();
   }
 
   Future<void> setProxyControllerUrl(String value) async {
+    final changed = _proxyControllerUrl != value;
     _proxyControllerUrl = value;
     await _prefs?.setString('proxyControllerUrl', value);
-    notifyListeners();
+    if (changed) notifyListeners();
   }
 
   Future<void> setProxySecret(String? value) async {
-    _proxySecret = value?.trim().isEmpty == true ? null : value?.trim();
-    if (_proxySecret == null) {
-      await _prefs?.remove('proxySecret');
+    final seq = ++_proxySecretWriteSeq;
+    final clean = value?.trim().isEmpty == true ? null : value?.trim();
+    final changed = _proxySecret != clean;
+    _proxySecret = clean;
+    final prefs = _prefs ??= await SharedPreferences.getInstance();
+    if (clean == null) {
+      if (seq == _proxySecretWriteSeq) {
+        await prefs.remove('proxySecret');
+      }
     } else {
-      await _prefs?.setString('proxySecret', _proxySecret!);
+      final stored = await _secureVault.protect(clean);
+      if (seq == _proxySecretWriteSeq) {
+        await prefs.setString('proxySecret', stored);
+      }
     }
-    notifyListeners();
+    if (changed) notifyListeners();
   }
 
   Future<void> setProxyTargetGroup(String value) async {
+    final changed = _proxyTargetGroup != value;
     _proxyTargetGroup = value;
     await _prefs?.setString('proxyTargetGroup', value);
-    notifyListeners();
+    if (changed) notifyListeners();
   }
 
   Future<void> setProxyAutoRestore(bool value) async {
+    final changed = _proxyAutoRestore != value;
     _proxyAutoRestore = value;
     await _prefs?.setBool('proxyAutoRestore', value);
-    notifyListeners();
+    if (changed) notifyListeners();
   }
 
   Future<void> setProxyCustomRules(Map<String, String> rules) async {
@@ -719,15 +797,17 @@ class AppSettings extends ChangeNotifier {
   bool get dataGuardRestoreOnRevert => _dataGuardRestoreOnRevert;
 
   Future<void> setDataGuardEnabled(bool value) async {
+    final changed = _dataGuardEnabled != value;
     _dataGuardEnabled = value;
     await _prefs?.setBool('dataGuardEnabled', value);
-    notifyListeners();
+    if (changed) notifyListeners();
   }
 
   Future<void> setDataGuardRestoreOnRevert(bool value) async {
+    final changed = _dataGuardRestoreOnRevert != value;
     _dataGuardRestoreOnRevert = value;
     await _prefs?.setBool('dataGuardRestoreOnRevert', value);
-    notifyListeners();
+    if (changed) notifyListeners();
   }
 
 
@@ -870,7 +950,11 @@ class AppSettings extends ChangeNotifier {
     _decodeAsn1 = _prefs?.getBool('decodeAsn1') ?? false;
     _enableApduLogging = _prefs?.getBool('enableApduLogging') ?? false;
     _lastSelectedReader = _prefs?.getString('lastSelectedReader');
-    _remoCardPassword = _prefs?.getString('remoCardPassword');
+    final remoSeqBefore = _remoCardPasswordWriteSeq;
+    final loadedRemoPass = await _readProtectedSecret('remoCardPassword');
+    if (_remoCardPasswordWriteSeq == remoSeqBefore) {
+      _remoCardPassword = loadedRemoPass;
+    }
     _forceDeviceDropdown = _prefs?.getBool('forceDeviceDropdown') ?? false;
     _enableNekokoStats = _prefs?.getBool('enableNekokoStats') ?? false;
     _estimateProfileSize = _prefs?.getBool('estimateProfileSize') ?? true;
@@ -951,6 +1035,9 @@ class AppSettings extends ChangeNotifier {
     _rspForwardProxyPort = _prefs?.getInt('rspForwardProxyPort');
     _rspReverseProxyUrlPrefix =
         _prefs?.getString('rspReverseProxyUrlPrefix') ?? '';
+    _strictSmdpTlsVerification =
+        _prefs?.getBool('strictSmdpTlsVerification') ?? false;
+    _gatewayAllowLanHttp = _prefs?.getBool('gatewayAllowLanHttp') ?? false;
     _locale = _prefs?.getString('locale');
     _estkMaxEids = (_prefs?.getStringList('estkMaxEids') ?? []).toSet();
     final savedAids = _prefs?.getStringList('aids');
@@ -997,7 +1084,11 @@ class AppSettings extends ChangeNotifier {
 
     _proxyLinkageEnabled = _prefs?.getBool('proxyLinkageEnabled') ?? false;
     _proxyControllerUrl = _prefs?.getString('proxyControllerUrl') ?? 'http://127.0.0.1:9090';
-    _proxySecret = _prefs?.getString('proxySecret');
+    final proxySeqBefore = _proxySecretWriteSeq;
+    final loadedProxySecret = await _readProtectedSecret('proxySecret');
+    if (_proxySecretWriteSeq == proxySeqBefore) {
+      _proxySecret = loadedProxySecret;
+    }
     _proxyTargetGroup = _prefs?.getString('proxyTargetGroup') ?? 'PROXY';
     _proxyAutoRestore = _prefs?.getBool('proxyAutoRestore') ?? true;
     _dataGuardEnabled = _prefs?.getBool('dataGuardEnabled') ?? true;
@@ -1112,8 +1203,9 @@ class AppSettings extends ChangeNotifier {
   ) async {
     final key =
         'preferredEstkAid_v1_${readerId.toLowerCase()}|${atr.toUpperCase()}';
+    final changed = _prefs?.getString(key) != aid;
     await _prefs?.setString(key, aid);
-    notifyListeners();
+    if (changed) notifyListeners();
   }
 
   Future<void> clearPreferredEstkAid(String readerId, String atr) async {

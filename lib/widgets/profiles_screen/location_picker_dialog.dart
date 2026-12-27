@@ -180,7 +180,7 @@ class _LocationPickerDialogState extends State<LocationPickerDialog> {
                 children: [
                   PilotIconBox(
                     icon: Icons.location_on_rounded,
-                    tone: tokens.primary,
+                    tone: tokens.secondary,
                     size: 38,
                     iconSize: 19,
                   ),
@@ -260,14 +260,16 @@ class _LocationPickerDialogState extends State<LocationPickerDialog> {
                     _manualError = null;
                   });
                 },
-                items: const [
+                items: [
                   PilotSegmentItem(
                     label: '常用定位模板',
-                    icon: Icons.bookmarks_outlined,
+                    icon: Icons.bookmarks_rounded,
+                    accentColor: tokens.secondary,
                   ),
                   PilotSegmentItem(
                     label: '手动输入经纬度',
-                    icon: Icons.edit_location_alt_outlined,
+                    icon: Icons.edit_location_alt_rounded,
+                    accentColor: tokens.cyan,
                   ),
                 ],
               ),
@@ -337,10 +339,10 @@ class _LocationPickerDialogState extends State<LocationPickerDialog> {
                 children: [
                   Icon(
                     selected
-                        ? Icons.radio_button_checked_rounded
+                        ? Icons.check_circle_rounded
                         : Icons.radio_button_off_rounded,
                     size: 18,
-                    color: selected ? tokens.primary : tokens.textTertiary,
+                    color: selected ? tokens.secondary : tokens.textTertiary,
                   ),
                   const SizedBox(width: 8),
                   leading,
@@ -356,7 +358,9 @@ class _LocationPickerDialogState extends State<LocationPickerDialog> {
                             fontWeight: selected
                                 ? FontWeight.w700
                                 : FontWeight.w600,
-                            color: tokens.textPrimary,
+                            color: selected
+                                ? tokens.secondary
+                                : tokens.textPrimary,
                           ),
                         ),
                         const SizedBox(height: 1.5),
@@ -462,29 +466,33 @@ class _LocationPickerDialogState extends State<LocationPickerDialog> {
   }
 
   Widget _buildManualForm(PilotThemeTokens tokens) {
-    final latField = TextField(
-      controller: _latController,
-      style: tokens.tabularStyle(fontSize: 13.5),
-      keyboardType: const TextInputType.numberWithOptions(
-        decimal: true,
-        signed: true,
-      ),
-      decoration: const InputDecoration(
-        labelText: '纬度 (Latitude)',
-        hintText: '22.3193 (-90~90)',
+    final latField = PilotLabeledField(
+      label: '纬度 (Latitude)',
+      child: TextField(
+        controller: _latController,
+        style: tokens.tabularStyle(fontSize: 13.5),
+        keyboardType: const TextInputType.numberWithOptions(
+          decimal: true,
+          signed: true,
+        ),
+        decoration: const InputDecoration(
+          hintText: '22.3193 (-90~90)',
+        ),
       ),
     );
 
-    final lngField = TextField(
-      controller: _lngController,
-      style: tokens.tabularStyle(fontSize: 13.5),
-      keyboardType: const TextInputType.numberWithOptions(
-        decimal: true,
-        signed: true,
-      ),
-      decoration: const InputDecoration(
-        labelText: '经度 (Longitude)',
-        hintText: '114.1694 (-180~180)',
+    final lngField = PilotLabeledField(
+      label: '经度 (Longitude)',
+      child: TextField(
+        controller: _lngController,
+        style: tokens.tabularStyle(fontSize: 13.5),
+        keyboardType: const TextInputType.numberWithOptions(
+          decimal: true,
+          signed: true,
+        ),
+        decoration: const InputDecoration(
+          hintText: '114.1694 (-180~180)',
+        ),
       ),
     );
 
@@ -514,11 +522,13 @@ class _LocationPickerDialogState extends State<LocationPickerDialog> {
                   ],
                 ),
               const SizedBox(height: 12),
-              TextField(
-                controller: _nameController,
-                decoration: const InputDecoration(
-                  labelText: '地点/备注名称',
-                  hintText: '例: 香港尖沙咀天星码头',
+              PilotLabeledField(
+                label: '地点/备注名称',
+                child: TextField(
+                  controller: _nameController,
+                  decoration: const InputDecoration(
+                    hintText: '例: 香港尖沙咀天星码头',
+                  ),
                 ),
               ),
               const SizedBox(height: 12),

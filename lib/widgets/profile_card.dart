@@ -143,7 +143,7 @@ class ProfileCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(radius),
             child: Stack(
               children: [
-                if (heroMode)
+                if (heroMode || profile.enabled)
                   Positioned(
                     left: 0,
                     top: 0,
@@ -514,6 +514,42 @@ class ProfileCard extends StatelessWidget {
                                           overflow: TextOverflow.ellipsis,
                                         ),
                                       ),
+                                      if (isCompact && profile.enabled) ...[
+                                        const SizedBox(width: 5),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 5.5,
+                                            vertical: 1.5,
+                                          ),
+                                          decoration:
+                                              tokens.semanticPillDecoration(
+                                                tokens.success,
+                                                radius: 5,
+                                              ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Container(
+                                                width: 5,
+                                                height: 5,
+                                                decoration: BoxDecoration(
+                                                  shape: BoxShape.circle,
+                                                  color: tokens.success,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 3.5),
+                                              Text(
+                                                'ACTIVE',
+                                                style: tokens.tabularStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: tokens.success,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
                                       if (profile.profileClass == 0) ...[
                                         const SizedBox(width: 5),
                                         _buildClassBadge(
@@ -684,12 +720,12 @@ class ProfileCard extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.calendar_today_outlined, size: 10.5, color: fg),
+            Icon(Icons.calendar_today_outlined, size: 11, color: fg),
             const SizedBox(width: 4),
             Text(
               tag.displayDate,
               style: tokens.tabularStyle(
-                fontSize: 10.5,
+                fontSize: 11,
                 fontWeight: FontWeight.w600,
                 color: fg,
               ),
@@ -698,7 +734,7 @@ class ProfileCard extends StatelessWidget {
             Text(
               _formatCountdown(context, countdown),
               style: tokens.tabularStyle(
-                fontSize: 10.5,
+                fontSize: 11,
                 fontWeight: FontWeight.w700,
                 color: fg,
               ),
@@ -709,7 +745,7 @@ class ProfileCard extends StatelessWidget {
                 child: Text(
                   tag.note!,
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 11,
                     color: tokens.textSecondary,
                   ),
                   overflow: TextOverflow.ellipsis,
@@ -720,15 +756,22 @@ class ProfileCard extends StatelessWidget {
         ),
       );
     } else if (tag is TextTag) {
+      final accent = tokens.accentForKey(tag.text);
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 2),
-        decoration: tokens.neutralPillDecoration(radius: 6),
+        decoration: BoxDecoration(
+          color: accent.withValues(alpha: tokens.isDark ? 0.14 : 0.08),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: accent.withValues(alpha: tokens.isDark ? 0.34 : 0.24),
+          ),
+        ),
         child: Text(
           tag.text,
           style: TextStyle(
-            fontSize: 10.5,
+            fontSize: 11,
             fontWeight: FontWeight.w600,
-            color: tokens.textSecondary,
+            color: accent,
           ),
           overflow: TextOverflow.ellipsis,
           maxLines: 1,
@@ -899,7 +942,12 @@ class ProfileIcon extends StatelessWidget {
       decoration: BoxDecoration(
         color: tokens.surfaceElevated,
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: tokens.borderSubtle, width: 1),
+        border: Border.all(
+          color: profile.enabled
+              ? tokens.borderActive.withValues(alpha: 0.55)
+              : tokens.borderSubtle,
+          width: profile.enabled ? 1.2 : 1.0,
+        ),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(radius - 1),
@@ -1067,6 +1115,11 @@ class ProfileIcon extends StatelessWidget {
           fit: BoxFit.contain,
           gaplessPlayback: true,
           cacheWidth: (size * 2).toInt(),
+          errorBuilder: (context, error, stackTrace) => Icon(
+            Icons.sim_card_outlined,
+            size: size * 0.56,
+            color: tokens.primary,
+          ),
         ),
       );
     }
@@ -1325,8 +1378,8 @@ class _ProfileLedgerBadges extends StatelessWidget {
           const SizedBox(width: 3.5),
           Text(
             label,
-            style: TextStyle(
-              fontSize: 10.5,
+            style: tokens.tabularStyle(
+              fontSize: 11,
               fontWeight: FontWeight.w600,
               color: tone,
             ),

@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nlpa2/plugins/plugin_manager.dart';
 import 'package:nlpa2/settings/app_settings.dart';
 import 'package:nlpa2/settings/build_capabilities.dart';
 import 'package:nlpa2/utils/platform_adapter.dart';

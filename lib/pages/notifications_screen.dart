@@ -503,7 +503,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     );
 
     if (confirm == true) {
-      _removeNotification(seqNumber);
+      await _removeNotification(seqNumber);
     }
   }
 

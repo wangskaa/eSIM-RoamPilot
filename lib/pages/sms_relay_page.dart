@@ -2,10 +2,14 @@ import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:logging/logging.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../utils/otp.dart';
+
 import '../l10n/app_localizations.dart';
+import '../services/diagnostics_service.dart';
 import '../services/sms_relay_service.dart';
 import '../services/remote_gateway_service.dart';
 import '../settings/app_settings.dart';
@@ -26,6 +30,7 @@ class SmsRelayPage extends StatefulWidget {
 
 class _SmsRelayPageState extends State<SmsRelayPage>
     with WidgetsBindingObserver {
+  static final Logger _log = Logger('SmsRelayPage');
   final SmsRelayService _service = const SmsRelayService();
   final TextEditingController _endpointController = TextEditingController();
   final TextEditingController _tokenController = TextEditingController();
@@ -494,7 +499,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
 
   void _generateRandomChannel() {
     final random = Random.secure();
-    final hex = List.generate(8, (_) => random.nextInt(16).toRadixString(16)).join();
+    final hex = List.generate(16, (_) => random.nextInt(16).toRadixString(16)).join();
     setState(() {
       _cfChannelController.text = 'ch_$hex';
     });
@@ -510,7 +515,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
             _savedCfChannelId!.isNotEmpty &&
             currentCh == _savedCfChannelId);
     final nextChannel = shouldRotateChannel
-        ? 'ch_${List.generate(8, (_) => random.nextInt(16).toRadixString(16)).join()}'
+        ? 'ch_${List.generate(16, (_) => random.nextInt(16).toRadixString(16)).join()}'
         : currentCh;
     setState(() {
       _tokenController.text = hex;
@@ -950,6 +955,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
     required bool expanded,
     required VoidCallback onToggle,
     required List<Widget> children,
+    Color? tone,
     String? subtitle,
     List<Widget> actions = const <Widget>[],
   }) {
@@ -970,7 +976,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
                   children: [
                     PilotIconBox(
                       icon: icon,
-                      tone: tokens.primary,
+                      tone: tone ?? tokens.primary,
                       size: 34,
                       iconSize: 17,
                     ),
@@ -1028,29 +1034,56 @@ class _SmsRelayPageState extends State<SmsRelayPage>
   }
 
   Widget _buildPermissionCard(AppLocalizations l10n) {
+    final tokens = PilotThemeTokens.of(context);
     return _buildCardContainer(
+      borderColor: tokens.warning.withValues(alpha: 0.45),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            l10n.smsRelayPermissionRequired,
-            style: Theme.of(context).textTheme.titleMedium,
+          Row(
+            children: [
+              PilotIconBox(
+                icon: Icons.sms_failed_outlined,
+                tone: tokens.warning,
+                size: 38,
+                iconSize: 19,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  l10n.smsRelayPermissionRequired,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
-          Text(l10n.smsRelayPermissionHelp),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
+          Text(
+            l10n.smsRelayPermissionHelp,
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.5,
+              color: tokens.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 14),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
               FilledButton.icon(
                 onPressed: _requestingPermission ? null : _requestPermission,
-                icon: const Icon(Icons.sms_outlined),
+                icon: const Icon(Icons.sms_outlined, size: 17),
                 label: Text(l10n.smsRelayGrantPermission),
               ),
-              TextButton(
+              OutlinedButton.icon(
                 onPressed: _openSettings,
-                child: Text(l10n.openSettings),
+                icon: const Icon(Icons.settings_outlined, size: 16),
+                label: Text(l10n.openSettings),
               ),
             ],
           ),
@@ -1060,8 +1093,29 @@ class _SmsRelayPageState extends State<SmsRelayPage>
   }
 
   Widget _buildUnavailableCard(AppLocalizations l10n) {
+    final tokens = PilotThemeTokens.of(context);
     return _buildCardContainer(
-      child: Text(l10n.smsRelayUnavailable),
+      child: Row(
+        children: [
+          PilotIconBox(
+            icon: Icons.phonelink_off_rounded,
+            tone: tokens.textSecondary,
+            size: 36,
+            iconSize: 18,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              l10n.smsRelayUnavailable,
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.45,
+                color: tokens.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1075,14 +1129,44 @@ class _SmsRelayPageState extends State<SmsRelayPage>
         _lastDeliveryAtMillis = configuration.lastDeliveryAtMillis;
         _lastDeliveryError = configuration.lastDeliveryError;
       });
-    } catch (_) {}
+    } catch (error) {
+      // Background refresh: log redacted summary only, the list simply keeps its last state.
+      _log.fine(
+        'SMS relay history refresh failed: ${DiagnosticsService.redact('$error')}',
+      );
+    }
+  }
+
+  /// User-initiated history actions used to fail silently; say so instead.
+  void _reportActionFailure(String action, Object error, StackTrace stackTrace) {
+    _log.warning(
+      'SMS relay $action failed (${error.runtimeType}): '
+      '${DiagnosticsService.redact('$error')}',
+    );
+    if (!mounted) return;
+    final tokens = PilotThemeTokens.of(context);
+    final snackErrColor =
+        tokens.isDark ? tokens.danger : const Color(0xFFF87171);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            Icon(Icons.error_outline_rounded, size: 18, color: snackErrColor),
+            const SizedBox(width: 8),
+            Expanded(child: Text('$action失败，请稍后重试')),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _deleteHistoryItem(String id) async {
     try {
       await _service.deleteHistoryItem(id);
       await _refreshHistory();
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      _reportActionFailure('删除记录', error, stackTrace);
+    }
   }
 
   Future<void> _retryFailedHistory({String? id}) async {
@@ -1098,7 +1182,9 @@ class _SmsRelayPageState extends State<SmsRelayPage>
           ),
         );
       }
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      _reportActionFailure('补发短信', error, stackTrace);
+    }
   }
 
   Future<void> _clearAllHistory() async {
@@ -1140,7 +1226,9 @@ class _SmsRelayPageState extends State<SmsRelayPage>
           const SnackBar(content: Text('已清空所有历史短信记录')),
         );
       }
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      _reportActionFailure('清空记录', error, stackTrace);
+    }
   }
 
   Future<void> _loadGatewayProfiles() async {
@@ -1327,7 +1415,8 @@ class _SmsRelayPageState extends State<SmsRelayPage>
     final tokens = PilotThemeTokens.of(context);
     return _buildCollapsibleCard(
       title: '切卡自动化',
-      icon: Icons.bolt_outlined,
+      icon: Icons.bolt_rounded,
+      tone: tokens.gold,
       expanded: _linkageExpanded,
       onToggle: () => setState(() => _linkageExpanded = !_linkageExpanded),
       subtitle: '开关即时生效，无需保存',
@@ -1373,7 +1462,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
             alignment: Alignment.centerLeft,
             child: OutlinedButton.icon(
               onPressed: _openProxyConsole,
-              icon: const Icon(Icons.wifi_tethering, size: 16),
+              icon: const Icon(Icons.router_rounded, size: 16),
               label: const Text('代理控制台（节点 / 策略组 / 联动开关）'),
             ),
           ),
@@ -1382,7 +1471,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
             alignment: Alignment.centerLeft,
             child: OutlinedButton.icon(
               onPressed: _openLocationConsole,
-              icon: const Icon(Icons.my_location, size: 16),
+              icon: const Icon(Icons.my_location_rounded, size: 16),
               label: const Text('虚拟定位控制台（坐标 / 通道 / 联动开关）'),
             ),
           ),
@@ -1471,7 +1560,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
                       ? (hasTelegramReady ? '常驻 · TG 就绪' : '常驻运行中')
                       : '未启动',
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 11,
                     color: statusColor,
                     fontWeight: FontWeight.w700,
                   ),
@@ -1574,7 +1663,8 @@ class _SmsRelayPageState extends State<SmsRelayPage>
     final tokens = PilotThemeTokens.of(context);
     return _buildCollapsibleCard(
       title: '历史短信转发记录 (${_history.length})',
-      icon: Icons.history_edu_outlined,
+      icon: Icons.history_edu_rounded,
+      tone: tokens.cyan,
       expanded: _historyExpanded,
       onToggle: () => setState(() => _historyExpanded = !_historyExpanded),
       subtitle: _deliveryLabel(l10n),
@@ -1582,7 +1672,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
         IconButton(
           onPressed: _refreshHistory,
           tooltip: '刷新记录',
-          icon: const Icon(Icons.refresh, size: 20),
+          icon: const Icon(Icons.refresh_rounded, size: 20),
         ),
         if (_history.isNotEmpty)
           IconButton(
@@ -1709,13 +1799,24 @@ class _SmsRelayPageState extends State<SmsRelayPage>
                         ),
                       ),
                     ),
-                    if (item.otp != null && item.otp!.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      SplitKeycapOtpCabin(
-                        otp: item.otp!,
-                        receivedAtMillis: item.receivedAtMillis,
-                      ),
-                    ],
+                    Builder(
+                      builder: (_) {
+                        final resolvedOtp =
+                            (item.otp != null && item.otp!.trim().isNotEmpty)
+                            ? item.otp!.trim()
+                            : extractOtpCode(item.body);
+                        if (resolvedOtp == null || resolvedOtp.isEmpty) {
+                          return const SizedBox.shrink();
+                        }
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: SplitKeycapOtpCabin(
+                            otp: resolvedOtp,
+                            receivedAtMillis: item.receivedAtMillis,
+                          ),
+                        );
+                      },
+                    ),
                     const SizedBox(height: 6),
                     Wrap(
                       alignment: WrapAlignment.end,
@@ -1729,7 +1830,10 @@ class _SmsRelayPageState extends State<SmsRelayPage>
                           ),
                         TextButton.icon(
                           onPressed: () {
-                            Clipboard.setData(ClipboardData(text: item.body));
+                            unawaited(
+                              Clipboard.setData(ClipboardData(text: item.body)),
+                            );
+                            unawaited(HapticFeedback.lightImpact());
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(content: Text('已复制短信内容')),
                             );
@@ -1766,7 +1870,8 @@ class _SmsRelayPageState extends State<SmsRelayPage>
     final apiUrl = gateway.apiUrl;
     return _buildCollapsibleCard(
       title: '远程下卡 / 切卡 / 删卡',
-      icon: Icons.cloud_sync_outlined,
+      icon: Icons.cloud_sync_rounded,
+      tone: PilotThemeTokens.of(context).violet,
       expanded: _remoteOpsExpanded,
       onToggle: () => setState(() => _remoteOpsExpanded = !_remoteOpsExpanded),
       subtitle: gateway.isRunning
@@ -1782,10 +1887,92 @@ class _SmsRelayPageState extends State<SmsRelayPage>
                   height: 18,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Icon(Icons.refresh, size: 20),
+              : const Icon(Icons.refresh_rounded, size: 20),
         ),
       ],
       children: [
+        ListenableBuilder(
+          listenable: AppSettings(),
+          builder: (context, _) {
+            final tokens = PilotThemeTokens.of(context);
+            final l10n = AppLocalizations.of(context)!;
+            final settings = AppSettings();
+            final allowLan = settings.gatewayAllowLanHttp;
+            return Container(
+              margin: const EdgeInsets.only(top: 6, bottom: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: tokens.cockpitSurface,
+                borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                border: Border.all(
+                  color: allowLan
+                      ? tokens.warning.withValues(alpha: 0.45)
+                      : tokens.borderSubtle,
+                ),
+              ),
+              child: Row(
+                children: [
+                  PilotIconBox(
+                    icon: allowLan ? Icons.lan_rounded : Icons.lan_outlined,
+                    tone: allowLan ? tokens.warning : tokens.textSecondary,
+                    size: 36,
+                    iconSize: 18,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l10n.gatewayAllowLanHttpTitle,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          allowLan
+                              ? l10n.gatewayAllowLanHttpOnSubtitle
+                              : l10n.gatewayAllowLanHttpOffSubtitle,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: allowLan
+                                ? tokens.warning
+                                : tokens.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  PilotSwitch(
+                    value: allowLan,
+                    semanticLabel: l10n.gatewayAllowLanHttpTitle,
+                    onChanged: (val) async {
+                      await settings.setGatewayAllowLanHttp(val);
+                      await RemoteGatewayService.instance
+                          .refreshNetworkBinding();
+                      if (!context.mounted) return;
+                      setState(() {});
+                      final boundLabel =
+                          RemoteGatewayService.instance.apiUrl ??
+                          (val ? 'LAN HTTP' : '127.0.0.1 / Tailscale');
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            l10n.gatewayLanBindUpdatedToast(boundLabel),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
         if (apiUrl != null || (_gatewayApiToken?.isNotEmpty ?? false)) ...[
           const SizedBox(height: 8),
           Wrap(
@@ -2097,12 +2284,13 @@ class _SmsRelayPageState extends State<SmsRelayPage>
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Icon(
-                  Icons.privacy_tip_outlined,
-                  color: tokens.primary,
-                  size: 19,
+                PilotIconBox(
+                  icon: Icons.privacy_tip_rounded,
+                  tone: tokens.rose,
+                  size: 32,
+                  iconSize: 16,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -2152,13 +2340,15 @@ class _SmsRelayPageState extends State<SmsRelayPage>
                         PilotSegmentItem(
                           label: 'Telegram',
                           icon: Icons.send_rounded,
+                          accentColor: tokens.info,
                           showLiveDot:
                               _telegramTokenConfigured &&
                               (_savedChatId?.isNotEmpty ?? false),
                         ),
                         PilotSegmentItem(
                           label: 'CF 隧道',
-                          icon: Icons.shield_outlined,
+                          icon: Icons.shield_rounded,
+                          accentColor: tokens.cyan,
                           showLiveDot:
                               _cfTokenConfigured &&
                               (_savedCfEndpoint?.isNotEmpty ?? false) &&
@@ -2167,6 +2357,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
                         PilotSegmentItem(
                           label: 'Webhook',
                           icon: Icons.webhook_rounded,
+                          accentColor: tokens.violet,
                           showLiveDot:
                               _webhookTokenConfigured &&
                               (_savedWebhookEndpoint?.isNotEmpty ?? false),

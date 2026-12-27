@@ -92,7 +92,9 @@ class RedactionSettingsPage extends StatelessWidget {
                 children: [
                   _buildDropdownTile<FlagRedactionMode>(
                     context,
-                    icon: Icons.theater_comedy_outlined,
+                    icon: Icons.theater_comedy_rounded,
+                    tone: PilotThemeTokens.of(context).violet,
+                    isActive: settings.flagRedactionMode != FlagRedactionMode.none,
                     title: isZh ? '虚拟演示档案' : 'Fake Profile',
                     value: settings.flagRedactionMode,
                     items: {
@@ -105,7 +107,9 @@ class RedactionSettingsPage extends StatelessWidget {
                   ),
                   _buildDropdownTile<NicknameRedactionMode>(
                     context,
-                    icon: Icons.badge_outlined,
+                    icon: Icons.badge_rounded,
+                    tone: PilotThemeTokens.of(context).cyan,
+                    isActive: settings.nicknameRedactionMode != NicknameRedactionMode.none,
                     title: isZh ? '卡片昵称与号码' : 'Nickname',
                     value: settings.nicknameRedactionMode,
                     items: {
@@ -122,6 +126,8 @@ class RedactionSettingsPage extends StatelessWidget {
                   _buildDropdownTile<OperatorRedactionMode>(
                     context,
                     icon: Icons.cell_tower_rounded,
+                    tone: PilotThemeTokens.of(context).success,
+                    isActive: settings.operatorRedactionMode != OperatorRedactionMode.none,
                     title: isZh ? '运营商名称' : 'Redact Carrier',
                     value: settings.operatorRedactionMode,
                     items: {
@@ -134,7 +140,9 @@ class RedactionSettingsPage extends StatelessWidget {
                   ),
                   _buildDropdownTile<TagsRedactionMode>(
                     context,
-                    icon: Icons.label_outline_rounded,
+                    icon: Icons.label_rounded,
+                    tone: PilotThemeTokens.of(context).gold,
+                    isActive: settings.tagsRedactionMode != TagsRedactionMode.none,
                     title: isZh ? '卡片标签' : 'Tags',
                     value: settings.tagsRedactionMode,
                     items: {
@@ -145,7 +153,9 @@ class RedactionSettingsPage extends StatelessWidget {
                   ),
                   _buildDropdownTile<IconRedactionMode>(
                     context,
-                    icon: Icons.shield_outlined,
+                    icon: Icons.shield_rounded,
+                    tone: PilotThemeTokens.of(context).rose,
+                    isActive: settings.iconRedactionMode != IconRedactionMode.none,
                     title: isZh ? '运营商图标' : 'Icon',
                     value: settings.iconRedactionMode,
                     items: {
@@ -334,8 +344,11 @@ class RedactionSettingsPage extends StatelessWidget {
             borderRadius: BorderRadius.circular(tokens.smallRadius),
             border: Border.all(
               color: selected
-                  ? tokens.primary.withValues(alpha: tokens.isDark ? 0.48 : 0.3)
+                  ? tokens.borderActive.withValues(
+                      alpha: tokens.isDark ? 0.78 : 0.56,
+                    )
                   : Colors.transparent,
+              width: selected ? 1.4 : 1.0,
             ),
           ),
           child: Row(
@@ -371,6 +384,8 @@ class RedactionSettingsPage extends StatelessWidget {
   Widget _buildDropdownTile<T>(
     BuildContext context, {
     required IconData icon,
+    Color? tone,
+    bool isActive = false,
     required String title,
     required T value,
     required Map<T, String> items,
@@ -384,7 +399,7 @@ class RedactionSettingsPage extends StatelessWidget {
         children: [
           PilotIconBox(
             icon: icon,
-            tone: tokens.secondary,
+            tone: tone ?? tokens.secondary,
             size: 36,
             iconSize: 18,
           ),
@@ -404,7 +419,11 @@ class RedactionSettingsPage extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   items[value] ?? '',
-                  style: TextStyle(fontSize: 12, color: tokens.textSecondary),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: isActive ? FontWeight.w700 : FontWeight.w400,
+                    color: isActive ? tokens.primary : tokens.textSecondary,
+                  ),
                 ),
               ],
             ),
@@ -413,6 +432,7 @@ class RedactionSettingsPage extends StatelessWidget {
           _buildAdaptiveDropdown(
             context: context,
             value: value,
+            isActive: isActive,
             items: items.entries
                 .map(
                   (entry) => DropdownMenuItem<T>(
@@ -435,6 +455,7 @@ class RedactionSettingsPage extends StatelessWidget {
   Widget _buildAdaptiveDropdown<T>({
     required BuildContext context,
     required T value,
+    bool isActive = false,
     required List<DropdownMenuItem<T>> items,
     required Function(T?) onChanged,
   }) {
@@ -465,9 +486,14 @@ class RedactionSettingsPage extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 42),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
-            color: tokens.cockpitSurface,
+            color: isActive ? tokens.surfaceActive : tokens.cockpitSurface,
             borderRadius: BorderRadius.circular(tokens.smallRadius),
-            border: Border.all(color: tokens.border),
+            border: Border.all(
+              color: isActive
+                  ? tokens.borderActive.withValues(alpha: 0.72)
+                  : tokens.border,
+              width: isActive ? 1.35 : 1.0,
+            ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -475,9 +501,9 @@ class RedactionSettingsPage extends StatelessWidget {
               Flexible(
                 child: DefaultTextStyle.merge(
                   style: TextStyle(
-                    color: tokens.textPrimary,
+                    color: isActive ? tokens.primary : tokens.textPrimary,
                     fontSize: 13,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
                   ),
                   child: currentItem.child,
                 ),
@@ -486,7 +512,7 @@ class RedactionSettingsPage extends StatelessWidget {
               Icon(
                 Icons.keyboard_arrow_down_rounded,
                 size: 18,
-                color: tokens.textSecondary,
+                color: isActive ? tokens.primary : tokens.textSecondary,
               ),
             ],
           ),

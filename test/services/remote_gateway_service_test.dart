@@ -557,7 +557,7 @@ void main() {
       expect(listText, contains('<blockquote>'));
       expect(listText, contains('<blockquote expandable>'));
       expect(listText, contains('AT&amp;T &lt;US&gt; &amp; Co'));
-      expect(listText, contains('█'));
+      expect(listText, contains('▰'));
 
       final listButtons = ((listPayload['reply_markup'] as Map)['inline_keyboard'] as List)
           .expand((r) => r as List)
@@ -673,36 +673,37 @@ void main() {
         return res;
       }
 
-      // 1. Verify Titanium Cockpit V5 3-layer high-contrast selection (`✅ [...]` / `✅ 【...】` + `primary`/`success`/`danger`) + Swiss fixed-column flags on /list
+      // 1. Verify Titanium Cockpit mobile-safe hybrid layout (4-col 2-char nav + 2-col card matrix + 3-col 4-char actions + 8-seg `▰`/`▱` bars) on /list
       final listTemp = await sendCmd('/list');
       expect('${listTemp['text']}', contains('💠 <b>SimPilot · 卡片矩阵</b>'));
-      expect('${listTemp['text']}', contains('⚡ <b>点卡模式：</b><code>✅</code> <b>【5分临时接码】</b>'));
+      expect('${listTemp['text']}', contains('⚡ <b>点卡模式：</b><code>✅ 5分临时接码</code>'));
       final tempRows = (listTemp['reply_markup'] as Map)['inline_keyboard'] as List;
       final tempDial = tempRows.first as List;
-      expect('${(tempDial[0] as Map)['text']}', equals('✅ 【⚡ 5分临时接码】'));
+      expect('${(tempDial[0] as Map)['text']}', equals('✅ ⚡ 5分临时接码'));
       expect((tempDial[0] as Map)['style'], equals('primary'));
       expect('${(tempDial[1] as Map)['text']}', equals('📌 持久切卡'));
       expect((tempDial[1] as Map).containsKey('style'), isFalse);
 
-      // Active card #1 gets dedicated full-width Emerald Green Hero Row (`🟢 【#1 ... · 驻网中 ▸ 管理】` + `style: 'success'`); standby card #2 is in 3-col flag matrix below
+      // Active card #1 gets dedicated full-width Emerald Green Hero Row (`🟢 #1 ... · 驻网中 ▸ 管理` + `style: 'success'`); standby cards sit in 2-col wide matrix below
       final tempHeroRow = (tempRows[1] as List).cast<Map>();
       expect(tempHeroRow.length, equals(1));
-      expect('${tempHeroRow[0]['text']}', startsWith('🟢 【#1 '));
-      expect('${tempHeroRow[0]['text']}', contains('驻网中 ▸ 管理】'));
+      expect('${tempHeroRow[0]['text']}', startsWith('🟢 #1 '));
+      expect('${tempHeroRow[0]['text']}', contains('驻网中 ▸ 管理'));
       expect(tempHeroRow[0]['style'], equals('success'));
       final tempStandbyRow = (tempRows[2] as List).cast<Map>();
+      expect(tempStandbyRow.length, lessThanOrEqualTo(2));
       expect(tempStandbyRow[0].containsKey('style'), isFalse);
       expect('${tempStandbyRow[0]['text']}', contains('#2 '));
 
-      // Bottom 4-domain nav bar highlights active domain (`✅ [卡片矩阵]` with `style: 'primary'`)
+      // Bottom 4-domain nav bar highlights active domain (`✅ 矩阵` with `style: 'primary'`) in concise 2-char mobile-safe pills
       final bottomNav = (tempRows.last as List).cast<Map>();
       expect(bottomNav.length, equals(4));
-      expect('${bottomNav[0]['text']}', equals('✅ [卡片矩阵]'));
+      expect('${bottomNav[0]['text']}', equals('✅ 矩阵'));
       expect(bottomNav[0]['style'], equals('primary'));
-      expect('${bottomNav[1]['text']}', equals('🛰️ 3D联动'));
+      expect('${bottomNav[1]['text']}', equals('🛰️ 联动'));
       expect((bottomNav[1]).containsKey('style'), isFalse);
-      expect('${bottomNav[2]['text']}', equals('💬 通信接码'));
-      expect('${bottomNav[3]['text']}', equals('🛡️ 金库保号'));
+      expect('${bottomNav[2]['text']}', equals('💬 接码'));
+      expect('${bottomNav[3]['text']}', equals('🛡️ 保号'));
 
       // Verify HTTP 400 fallback helper strips `style` cleanly while keeping buttons intact
       final strippedPayload = RemoteGatewayService.stripTelegramButtonStyles(listTemp);
@@ -713,14 +714,14 @@ void main() {
       expect(strippedBtns.any((b) => b.containsKey('style')), isFalse);
       expect(strippedBtns.any((b) => b['callback_data'] == 'list_mode:temp'), isTrue);
 
-      // Flip to persistent mode and verify solid blue `style: 'primary'` + `✅ 【📌 持久切卡】` moves to persistent button + standby grid flips
+      // Flip to persistent mode and verify solid blue `style: 'primary'` + `✅ 📌 持久切卡` moves to persistent button + standby grid flips
       final listPerm = await tapBtn('list_mode:perm');
-      expect('${listPerm['text']}', contains('📌 <b>点卡模式：</b><code>✅</code> <b>【持久切卡】</b>'));
+      expect('${listPerm['text']}', contains('📌 <b>点卡模式：</b><code>✅ 持久切卡</code>'));
       final permRows = (listPerm['reply_markup'] as Map)['inline_keyboard'] as List;
       final permDial = permRows.first as List;
       expect('${(permDial[0] as Map)['text']}', equals('⚡ 5分临时接码'));
       expect((permDial[0] as Map).containsKey('style'), isFalse);
-      expect('${(permDial[1] as Map)['text']}', equals('✅ 【📌 持久切卡】'));
+      expect('${(permDial[1] as Map)['text']}', equals('✅ 📌 持久切卡'));
       expect((permDial[1] as Map)['style'], equals('primary'));
       final permStandby = (permRows[2] as List).cast<Map>();
       expect('${permStandby[0]['text']}', contains('📌 #2 '));
@@ -759,14 +760,23 @@ void main() {
         await sendCmd('/download'),
       ];
 
+      int mobileButtonUnits(String label) {
+        var units = 0;
+        for (final cp in label.trim().runes) {
+          if (cp == 0xFE0F || cp == 0x200D) continue;
+          units += (cp > 0x2E7F || (cp >= 0x1100 && cp <= 0x11FF) || cp >= 0x2300) ? 2 : 1;
+        }
+        return units;
+      }
+
       final allCallbacks = <String>{};
       for (final p in panels) {
         final pText = '${p['text'] ?? ''}';
-        for (final bannedGlyph in const ['◈', '▲', '▪', '▰', '▱']) {
+        for (final bannedGlyph in const ['◈', '▲', '▪', '█']) {
           expect(
             pText.contains(bannedGlyph),
             isFalse,
-            reason: 'Found legacy monochrome glyph "$bannedGlyph" in panel:\n$pText',
+            reason: 'Found legacy monochrome/black-block glyph "$bannedGlyph" in panel:\n$pText',
           );
         }
         final markup = p['reply_markup'] as Map<String, Object?>?;
@@ -774,9 +784,26 @@ void main() {
         final rows = markup!['inline_keyboard'] as List;
         expect(rows, isNotEmpty);
         for (final row in rows) {
-          for (final rawBtn in (row as List)) {
+          final rowList = row as List;
+          for (final rawBtn in rowList) {
             final btn = rawBtn as Map;
-            expect('${btn['text'] ?? ''}'.trim(), isNotEmpty);
+            final btnText = '${btn['text'] ?? ''}'.trim();
+            expect(btnText, isNotEmpty);
+            final units = mobileButtonUnits(btnText);
+            if (rowList.length == 4) {
+              expect(
+                units,
+                lessThanOrEqualTo(7),
+                reason: '4-column button "$btnText" ($units units) will truncate on mobile Telegram',
+              );
+            } else if (rowList.length == 3) {
+              final hasBadge = btn.containsKey('web_app') || btn.containsKey('copy_text');
+              expect(
+                units,
+                lessThanOrEqualTo(hasBadge ? 10 : 12),
+                reason: '3-column button "$btnText" ($units units, badge=$hasBadge) will truncate on mobile Telegram',
+              );
+            }
             if (btn.containsKey('style')) {
               expect(
                 const {'primary', 'success', 'danger'}.contains(btn['style']),
@@ -842,13 +869,13 @@ void main() {
         await tapBtn(cb);
       }
 
-      // Verify /keepalive selected cycle native emerald green + checkmark bracket highlight (`✅ 【180天】` + `style: 'success'`)
+      // Verify /keepalive selected cycle native emerald green + checkmark highlight (`✅ 180天` + `style: 'success'`)
       await tapBtn('ka_set:2:180');
       final ka180 = await tapBtn('ka_panel:2');
       final kaRow0 = (((ka180['reply_markup'] as Map)['inline_keyboard'] as List).first as List).cast<Map>();
       expect('${kaRow0[0]['text']}', equals('⏱️ 90天'));
       expect(kaRow0[0].containsKey('style'), isFalse);
-      expect('${kaRow0[1]['text']}', equals('✅ 【180天】'));
+      expect('${kaRow0[1]['text']}', equals('✅ 180天'));
       expect(kaRow0[1]['style'], equals('success'));
       expect('${kaRow0[2]['text']}', equals('⏱️ 360天'));
       expect(kaRow0[2].containsKey('style'), isFalse);

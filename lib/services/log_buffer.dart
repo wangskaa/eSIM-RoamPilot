@@ -24,12 +24,16 @@ class LogBuffer {
 
   final int _maxLogs = 1000;
   final Queue<LogRecord> _logs = Queue<LogRecord>();
+  // Process-lifetime singleton broadcast stream; closed only via [dispose].
+  // ignore: close_sinks
   final StreamController<void> _clearedController =
       StreamController<void>.broadcast();
 
   List<LogRecord> get logs => _logs.toList();
   Stream<void> get onCleared => _clearedController.stream;
 
+  // Managed across rotation and [clear]; kept open for the active session run.
+  // ignore: close_sinks
   IOSink? _sink;
   String? _filePath;
   int _writtenFileBytes = 0;

@@ -17,7 +17,6 @@ import '../widgets/common/simple_dialog_container.dart';
 import '../widgets/common/loading_spinner.dart';
 import '../widgets/styled_header_scaffold.dart';
 import '../widgets/common/pilot_visuals.dart';
-import '../widgets/glass/glass_surface.dart';
 import '../theme/app_theme.dart';
 import '../logic/profile_download_session.dart';
 import '../logic/profile_download_retry.dart';
@@ -1177,10 +1176,12 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
           });
         }
 
-        _notifyInstallationReported(
-          authBefore: _authServerResponse,
-          authAfter: _authServer2Response,
-          bppSize: bppSize,
+        unawaited(
+          _notifyInstallationReported(
+            authBefore: _authServerResponse,
+            authAfter: _authServer2Response,
+            bppSize: bppSize,
+          ),
         );
       } catch (e) {
         if (isTransientProfileDownloadBluetoothError(e)) {
@@ -1446,6 +1447,45 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
                                 ),
                               ],
                             ),
+                          ),
+                          ListenableBuilder(
+                            listenable: AppSettings(),
+                            builder: (context, _) {
+                              if (!AppSettings().strictSmdpTlsVerification) {
+                                return const SizedBox.shrink();
+                              }
+                              return Padding(
+                                padding: const EdgeInsets.only(left: 8),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: tokens.neutralPillDecoration(
+                                    radius: 999,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.verified_user_rounded,
+                                        size: 13,
+                                        color: tokens.secondary,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        l10n.strictSmdpTlsBadge,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: tokens.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
                           ),
                         ],
                       ),
@@ -1878,15 +1918,12 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
     }
 
     final tokens = PilotThemeTokens.of(context);
-    final isGlass = AppSettings().enableGlassUi;
     final infoCard = Container(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
       decoration: BoxDecoration(
-        color: isGlass ? Colors.white.withValues(alpha: 0.04) : tokens.surface,
+        color: tokens.surface,
         borderRadius: BorderRadius.circular(tokens.cardRadius),
-        border: Border.all(
-          color: isGlass ? Colors.white.withValues(alpha: 0.15) : tokens.border,
-        ),
+        border: Border.all(color: tokens.border),
       ),
       child: Column(
         children: [
@@ -1895,6 +1932,7 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
             l10n.provider,
             provider,
             context,
+            tone: tokens.primary,
           ),
           _buildElegantInfoRow(
             Icons.sim_card_rounded,
@@ -1902,6 +1940,7 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
             iccidDisplay,
             context,
             mono: true,
+            tone: tokens.secondary,
           ),
           _buildElegantInfoRow(
             Icons.public_rounded,
@@ -1909,6 +1948,7 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
             "$mcc $mnc",
             context,
             mono: true,
+            tone: tokens.cyan,
           ),
           if (_authServerResponse
                   ?.euiccSigned1
@@ -2103,10 +2143,7 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
                 ],
               ),
               const SizedBox(height: 20),
-              if (isGlass)
-                GlassSurface(radius: tokens.cardRadius, child: infoCard)
-              else
-                infoCard,
+              infoCard,
 
               // Certificate Export Section (Developer Mode Only, Non-web)
               if (!kIsWeb &&
@@ -2247,6 +2284,7 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
     String value,
     BuildContext context, {
     bool mono = false,
+    Color? tone,
   }) {
     final tokens = PilotThemeTokens.of(context);
     return Padding(
@@ -2255,7 +2293,7 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
         children: [
           PilotIconBox(
             icon: icon,
-            tone: tokens.primary,
+            tone: tone ?? tokens.primary,
             size: 28,
             iconSize: 14,
           ),
@@ -2707,6 +2745,8 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
                       textAlign: TextAlign.center,
                     ),
                   ),
+                  if (_isStrictTlsCertificateFailure(_error))
+                    _buildStrictTlsFallbackCard(context, tokens, l10n),
                   SizedBox(height: isSmall ? 28 : 40),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -2792,6 +2832,13 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
                       height: 1.45,
                     ),
                   ),
+                  if (_isStrictTlsCertificateFailure(_error))
+                    _buildStrictTlsFallbackCard(
+                      context,
+                      tokens,
+                      l10n,
+                      compact: true,
+                    ),
                 ],
               ),
             ),
@@ -2801,6 +2848,96 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  bool _isStrictTlsCertificateFailure(String? errorText) {
+    if (errorText == null || !AppSettings().strictSmdpTlsVerification) {
+      return false;
+    }
+    return RegExp(
+      r'HandshakeException|CERTIFICATE_VERIFY_FAILED|TlsException|'
+      r'unable to get local issuer certificate|self[- ]signed certificate|'
+      r'certificate verify failed',
+      caseSensitive: false,
+    ).hasMatch(errorText);
+  }
+
+  Widget _buildStrictTlsFallbackCard(
+    BuildContext context,
+    PilotThemeTokens tokens,
+    AppLocalizations l10n, {
+    bool compact = false,
+  }) {
+    return Container(
+      width: double.infinity,
+      margin: EdgeInsets.only(top: compact ? 10 : 14),
+      padding: EdgeInsets.all(compact ? 12 : 14),
+      decoration: tokens.semanticPillDecoration(
+        tokens.warning,
+        radius: tokens.mediumRadius,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.verified_user_outlined,
+                size: 17,
+                color: tokens.warning,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  l10n.strictSmdpTlsHandshakeHint,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.45,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: () async {
+              await AppSettings().setStrictSmdpTlsVerification(false);
+              if (!mounted) return;
+              setState(() {
+                _error = null;
+                _metadata = null;
+                _session = null;
+                _progress = null;
+              });
+            },
+            icon: Icon(
+              Icons.shield_outlined,
+              size: 16,
+              color: tokens.warning,
+            ),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: tokens.textPrimary,
+              side: BorderSide(
+                color: tokens.warning.withValues(alpha: 0.45),
+              ),
+              minimumSize: const Size.fromHeight(44),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(tokens.smallRadius),
+              ),
+            ),
+            label: Text(
+              l10n.strictSmdpTlsDisableAndRetry,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

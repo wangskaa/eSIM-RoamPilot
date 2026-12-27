@@ -132,7 +132,11 @@ class ActionButton extends StatelessWidget {
                                   fontSize: 12.5,
                                   fontWeight: FontWeight.w700,
                                   color: onPressed == null
-                                      ? Colors.white70
+                                      ? (isPrimary
+                                            ? Colors.white.withValues(
+                                                alpha: 0.85,
+                                              )
+                                            : tokens.textDisabled)
                                       : fgColor,
                                 ),
                               ),

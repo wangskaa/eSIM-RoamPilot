@@ -309,14 +309,14 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
             children: [
               PilotIconBox(
                 icon: Icons.my_location_rounded,
-                tone: isMocking ? tokens.success : tokens.primary,
+                tone: isMocking ? tokens.success : tokens.secondary,
                 size: 34,
                 iconSize: 18,
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  '状态',
+                  '定位注入状态',
                   style: TextStyle(
                     fontSize: 15.5,
                     fontWeight: FontWeight.w700,
@@ -324,7 +324,25 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
                   ),
                 ),
               ),
-              if (_loadingStatus)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 3,
+                ),
+                decoration: isMocking
+                    ? tokens.semanticPillDecoration(tokens.success, radius: 999)
+                    : tokens.neutralPillDecoration(radius: 999),
+                child: Text(
+                  isMocking ? '● 正在注入' : '待命',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: isMocking ? tokens.success : tokens.textSecondary,
+                  ),
+                ),
+              ),
+              if (_loadingStatus) ...[
+                const SizedBox(width: 8),
                 SizedBox(
                   width: 16,
                   height: 16,
@@ -332,8 +350,8 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
                     strokeWidth: 2,
                     color: tokens.primary,
                   ),
-                )
-              else if (widget.embeddedInHub)
+                ),
+              ] else if (widget.embeddedInHub)
                 IconButton(
                   visualDensity: VisualDensity.compact,
                   icon: Icon(
@@ -437,13 +455,24 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '通道选择',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: tokens.textPrimary,
-            ),
+          Row(
+            children: [
+              PilotIconBox(
+                icon: Icons.tune_rounded,
+                tone: tokens.violet,
+                size: 34,
+                iconSize: 17,
+              ),
+              const SizedBox(width: 10),
+              Text(
+                '通道选择',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 10),
           PilotSegmentedBar(
@@ -453,14 +482,17 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
               setState(() => _mode = selected);
               _settings.setMockLocationMode(selected);
             },
-            items: const [
+            items: [
               PilotSegmentItem(
                 label: '系统模拟位置',
                 icon: Icons.phone_android_rounded,
+                showLiveDot: _status?.isMockApp ?? false,
               ),
               PilotSegmentItem(
                 label: 'Shizuku 注入',
                 icon: Icons.terminal_rounded,
+                accentColor: tokens.violet,
+                showLiveDot: _status?.isShizukuAvailable ?? false,
               ),
             ],
           ),
@@ -510,26 +542,39 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '地点选择',
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              color: tokens.textPrimary,
-            ),
+          Row(
+            children: [
+              PilotIconBox(
+                icon: Icons.explore_rounded,
+                tone: tokens.secondary,
+                size: 34,
+                iconSize: 17,
+              ),
+              const SizedBox(width: 10),
+              Text(
+                '地点选择',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 10),
           PilotSegmentedBar(
             selectedIndex: _isTemplateTab ? 0 : 1,
             onChanged: (idx) => setState(() => _isTemplateTab = idx == 0),
-            items: const [
+            items: [
               PilotSegmentItem(
                 label: '常用模板',
                 icon: Icons.public_rounded,
+                accentColor: tokens.secondary,
               ),
               PilotSegmentItem(
                 label: '手动输入',
-                icon: Icons.pin_drop_outlined,
+                icon: Icons.pin_drop_rounded,
+                accentColor: tokens.cyan,
               ),
             ],
           ),
@@ -562,12 +607,17 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
           height: 40,
           child: TextField(
             controller: _searchController,
+            textAlignVertical: TextAlignVertical.center,
             decoration: InputDecoration(
               hintText: '搜索地名、国家或经纬度…',
               prefixIcon: Icon(
                 Icons.search_rounded,
                 size: 18,
                 color: tokens.textSecondary,
+              ),
+              prefixIconConstraints: const BoxConstraints(
+                minWidth: 38,
+                minHeight: 40,
               ),
               suffixIcon: _searchKeyword.isNotEmpty
                   ? IconButton(
@@ -578,7 +628,7 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
                       },
                     )
                   : null,
-              contentPadding: EdgeInsets.zero,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 10),
             ),
             onChanged: (val) => setState(() => _searchKeyword = val),
           ),
@@ -772,22 +822,25 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
                 decoration: const InputDecoration(hintText: '自定义地点'),
               ),
             ),
-            const SizedBox(height: 6),
-            CheckboxListTile(
-              title: Text(
-                '保存为常用模板',
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: tokens.textPrimary,
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '保存为常用模板',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
                 ),
-              ),
-              value: _saveAsTemplate,
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              onChanged: (val) =>
-                  setState(() => _saveAsTemplate = val ?? false),
+                PilotSwitch(
+                  value: _saveAsTemplate,
+                  semanticLabel: '保存为常用模板',
+                  onChanged: (val) => setState(() => _saveAsTemplate = val),
+                ),
+              ],
             ),
           ],
         );
@@ -800,6 +853,13 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
       tokens,
       child: Row(
         children: [
+          PilotIconBox(
+            icon: Icons.bolt_rounded,
+            tone: tokens.gold,
+            size: 34,
+            iconSize: 17,
+          ),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

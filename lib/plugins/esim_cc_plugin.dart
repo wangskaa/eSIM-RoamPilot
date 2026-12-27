@@ -49,9 +49,9 @@ class EsimCcPlugin extends ProfilePlugin {
                 Text(
                   AppLocalizations.of(context)!.pluginEsimCcRewards,
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    color: tokens.warning,
+                    color: tokens.gold,
                   ),
                 ),
               ],
@@ -73,7 +73,7 @@ class EsimCcPlugin extends ProfilePlugin {
     return [
       PluginAction(
         label: AppLocalizations.of(context)!.pluginEsimCcPortal,
-        icon: Icons.language,
+        icon: Icons.language_rounded,
         onTap: () => _launchUrl('https://www.esim.cc/'),
       ),
     ];

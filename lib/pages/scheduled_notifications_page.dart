@@ -7,6 +7,7 @@ import '../theme/pilot_theme_tokens.dart';
 import '../utils/iccid_formatter.dart';
 import '../widgets/common/loading_spinner.dart';
 import '../widgets/common/pilot_visuals.dart';
+import '../widgets/common/premium_dialogs.dart';
 import '../widgets/styled_header_scaffold.dart';
 
 class ScheduledNotificationsPage extends StatefulWidget {
@@ -115,8 +116,12 @@ class _ScheduledNotificationsPageState
     AppLocalizations l10n,
     ScheduledNotification notif,
   ) {
-    final isExpired = notif.scheduledDate.isBefore(DateTime.now());
-    final tone = isExpired ? tokens.danger : tokens.primary;
+    final now = DateTime.now();
+    final isExpired = notif.scheduledDate.isBefore(now);
+    final daysLeft = notif.scheduledDate.difference(now).inDays;
+    final tone = isExpired
+        ? tokens.danger
+        : (daysLeft <= 7 ? tokens.gold : tokens.secondary);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -147,13 +152,21 @@ class _ScheduledNotificationsPageState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    notif.text,
-                    style: TextStyle(
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w700,
-                      color: tokens.textPrimary,
-                    ),
+                  Row(
+                    children: [
+                      IsoCountryBadge(iccid: notif.iccid, compact: true),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          notif.text,
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 4),
                   Row(
@@ -197,11 +210,22 @@ class _ScheduledNotificationsPageState
                 size: 20,
               ),
               onPressed: () async {
+                final confirmed = await PremiumDialogs.showConfirmDialog(
+                  context: context,
+                  title: l10n.delete,
+                  message: Localizations.localeOf(
+                            context,
+                          ).languageCode.startsWith('zh')
+                      ? '确定删除提醒「${notif.text}」吗？'
+                      : 'Delete reminder "${notif.text}"?',
+                  isDestructive: true,
+                );
+                if (confirmed != true) return;
                 await TagNotificationService().deleteNotification(
                   notif.text,
                   notif.scheduledDate,
                 );
-                _loadNotifications();
+                await _loadNotifications();
               },
             ),
           ],

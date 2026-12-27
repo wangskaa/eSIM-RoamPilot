@@ -56,6 +56,11 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
     required this.warning,
     required this.danger,
     required this.info,
+    Color? violet,
+    Color? cyan,
+    Color? gold,
+    Color? rose,
+    Color? slate,
     required this.textPrimary,
     required this.textSecondary,
     required this.textTertiary,
@@ -71,7 +76,11 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
     this.hasCornerReticles = false,
     this.hasSimBevel = false,
     this.hasPassportNotch = false,
-  });
+  }) : violet = violet ?? (isDark ? const Color(0xFFA78BFA) : const Color(0xFF7C3AED)),
+       cyan = cyan ?? (isDark ? const Color(0xFF22D3EE) : const Color(0xFF0284C7)),
+       gold = gold ?? (isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309)),
+       rose = rose ?? (isDark ? const Color(0xFFFB7185) : const Color(0xFFBE123C)),
+       slate = slate ?? (isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569));
 
   final RoamThemePreset preset;
   final bool isDark;
@@ -97,6 +106,11 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
   final Color warning;
   final Color danger;
   final Color info;
+  final Color violet;
+  final Color cyan;
+  final Color gold;
+  final Color rose;
+  final Color slate;
   final Color textPrimary;
   final Color textSecondary;
   final Color textTertiary;
@@ -139,7 +153,7 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
         surface: const Color(0xFF131824),
         surfaceSubtle: const Color(0xFF0F141F),
         surfaceElevated: const Color(0xFF1B2233),
-        surfaceActive: const Color(0xFF161F38),
+        surfaceActive: const Color(0xFF1A2544),
         heroGradientStart: const Color(0xFF192238),
         heroGradientMid: const Color(0xFF111625),
         heroGradientEnd: const Color(0xFF151E33),
@@ -156,6 +170,11 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
         warning: const Color(0xFFFBBF24),
         danger: const Color(0xFFF87171),
         info: const Color(0xFF38BDF8),
+        violet: const Color(0xFFA78BFA),
+        cyan: const Color(0xFF22D3EE),
+        gold: const Color(0xFFFBBF24),
+        rose: const Color(0xFFFB7185),
+        slate: const Color(0xFF94A3B8),
         textPrimary: const Color(0xFFF1F5F9),
         textSecondary: const Color(0xFF94A3B8),
         textTertiary: const Color(0xFF7E8CA3),
@@ -176,7 +195,7 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
       surface: const Color(0xFFFFFFFF),
       surfaceSubtle: const Color(0xFFF7F8FC),
       surfaceElevated: const Color(0xFFEFF2F8),
-      surfaceActive: const Color(0xFFEEF2FF),
+      surfaceActive: const Color(0xFFE6ECFF),
       heroGradientStart: const Color(0xFFF3F6FF),
       heroGradientMid: const Color(0xFFFFFFFF),
       heroGradientEnd: const Color(0xFFEAF0FC),
@@ -193,6 +212,11 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
       warning: const Color(0xFFB45309),
       danger: const Color(0xFFDC2626),
       info: const Color(0xFF0369A1),
+      violet: const Color(0xFF7C3AED),
+      cyan: const Color(0xFF0284C7),
+      gold: const Color(0xFFB45309),
+      rose: const Color(0xFFBE123C),
+      slate: const Color(0xFF475569),
       textPrimary: const Color(0xFF0F172A),
       textSecondary: const Color(0xFF475569),
       textTertiary: const Color(0xFF5B6B82),
@@ -233,6 +257,64 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
     );
   }
 
+  /// Crisp high-visibility selected container / option card decoration.
+  BoxDecoration selectedContainerDecoration({
+    Color? accent,
+    double radius = 12,
+  }) {
+    final tone = accent ?? primary;
+    return BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Color.alphaBlend(
+            tone.withValues(alpha: isDark ? 0.24 : 0.13),
+            surface,
+          ),
+          Color.alphaBlend(
+            tone.withValues(alpha: isDark ? 0.14 : 0.07),
+            surface,
+          ),
+        ],
+      ),
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(
+        color: tone.withValues(alpha: isDark ? 0.72 : 0.55),
+        width: 1.45,
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: tone.withValues(alpha: isDark ? 0.16 : 0.08),
+          blurRadius: 8,
+          offset: const Offset(0, 2),
+        ),
+      ],
+    );
+  }
+
+  /// Balanced jewel semantic accent palette for categorizing icons, tags & hubs.
+  List<Color> get domainPalette => <Color>[
+    primary,
+    secondary,
+    cyan,
+    violet,
+    gold,
+    rose,
+    success,
+  ];
+
+  Color accentForIndex(int index) =>
+      domainPalette[index.abs() % domainPalette.length];
+
+  Color accentForKey(String key) {
+    var hash = 0;
+    for (final unit in key.codeUnits) {
+      hash = (hash * 31 + unit) & 0x7fffffff;
+    }
+    return accentForIndex(hash);
+  }
+
   static double _relLum(Color c) {
     double ch(double v) =>
         v <= 0.03928 ? v / 12.92 : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
@@ -264,6 +346,16 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
     return candidate;
   }
 
+  static const List<String> _cjkFontFallback = <String>[
+    'GoogleSans',
+    'Roboto',
+    'MiSans',
+    'Noto Sans CJK SC',
+    'PingFang SC',
+    'Microsoft YaHei',
+    'sans-serif',
+  ];
+
   TextStyle tabularStyle({
     double? fontSize,
     FontWeight? fontWeight,
@@ -273,6 +365,7 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
     double? height,
   }) => TextStyle(
     fontFamily: 'IBMPlexMono',
+    fontFamilyFallback: _cjkFontFallback,
     fontFeatures: const [FontFeature.tabularFigures()],
     fontSize: fontSize,
     fontWeight: fontWeight ?? weight,
@@ -290,6 +383,7 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
     double? height,
   }) => TextStyle(
     fontFamily: 'IBMPlexMono',
+    fontFamilyFallback: _cjkFontFallback,
     fontFeatures: const [FontFeature.tabularFigures()],
     fontSize: fontSize,
     fontWeight: fontWeight ?? weight,
@@ -324,6 +418,11 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
     Color? warning,
     Color? danger,
     Color? info,
+    Color? violet,
+    Color? cyan,
+    Color? gold,
+    Color? rose,
+    Color? slate,
     Color? textPrimary,
     Color? textSecondary,
     Color? textTertiary,
@@ -365,6 +464,11 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
       warning: warning ?? this.warning,
       danger: danger ?? this.danger,
       info: info ?? this.info,
+      violet: violet ?? this.violet,
+      cyan: cyan ?? this.cyan,
+      gold: gold ?? this.gold,
+      rose: rose ?? this.rose,
+      slate: slate ?? this.slate,
       textPrimary: textPrimary ?? this.textPrimary,
       textSecondary: textSecondary ?? this.textSecondary,
       textTertiary: textTertiary ?? this.textTertiary,
@@ -412,6 +516,11 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
       warning: Color.lerp(warning, other.warning, t)!,
       danger: Color.lerp(danger, other.danger, t)!,
       info: Color.lerp(info, other.info, t)!,
+      violet: Color.lerp(violet, other.violet, t)!,
+      cyan: Color.lerp(cyan, other.cyan, t)!,
+      gold: Color.lerp(gold, other.gold, t)!,
+      rose: Color.lerp(rose, other.rose, t)!,
+      slate: Color.lerp(slate, other.slate, t)!,
       textPrimary: Color.lerp(textPrimary, other.textPrimary, t)!,
       textSecondary: Color.lerp(textSecondary, other.textSecondary, t)!,
       textTertiary: Color.lerp(textTertiary, other.textTertiary, t)!,

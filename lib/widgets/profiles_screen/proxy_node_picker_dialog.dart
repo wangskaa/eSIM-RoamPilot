@@ -136,10 +136,10 @@ class _ProxyNodePickerDialogState extends State<ProxyNodePickerDialog> {
               children: [
                 Icon(
                   selected
-                      ? Icons.radio_button_checked_rounded
+                      ? Icons.check_circle_rounded
                       : Icons.radio_button_off_rounded,
                   size: 18,
-                  color: selected ? tokens.primary : tokens.textTertiary,
+                  color: selected ? tokens.cyan : tokens.textTertiary,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -155,7 +155,7 @@ class _ProxyNodePickerDialogState extends State<ProxyNodePickerDialog> {
                           fontWeight: selected
                               ? FontWeight.w700
                               : FontWeight.w600,
-                          color: tokens.textPrimary,
+                          color: selected ? tokens.cyan : tokens.textPrimary,
                         ),
                       ),
                       if (subtitle != null) ...[
@@ -221,6 +221,12 @@ class _ProxyNodePickerDialogState extends State<ProxyNodePickerDialog> {
 
     return SimpleDialogContainer(
       title: '指定代理节点',
+      headerAction: PilotIconBox(
+        icon: Icons.router_rounded,
+        tone: tokens.cyan,
+        size: 32,
+        iconSize: 16,
+      ),
       maxWidth: 440,
       secondaryActionLabel: '取消',
       onSecondaryAction: () => Navigator.pop(context),

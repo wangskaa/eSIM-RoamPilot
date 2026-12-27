@@ -6190,6 +6190,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Delete local history entry'**
   String get deleteNotificationHistoryEntry;
+
+  /// No description provided for @strictSmdpTlsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Strict SM-DP+ TLS verification'**
+  String get strictSmdpTlsTitle;
+
+  /// No description provided for @strictSmdpTlsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Trust system CAs and built-in GSMA live Root CIs to prevent activation code sniffing; turn off for non-standard carrier certificates'**
+  String get strictSmdpTlsSubtitle;
+
+  /// No description provided for @strictSmdpTlsBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'STRICT TLS'**
+  String get strictSmdpTlsBadge;
+
+  /// No description provided for @strictSmdpTlsHandshakeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Strict SM-DP+ TLS verification rejected this server\'s certificate chain. If you trust this carrier and your network environment, turn off strict verification and try again.'**
+  String get strictSmdpTlsHandshakeHint;
+
+  /// No description provided for @strictSmdpTlsDisableAndRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn off strict TLS & return'**
+  String get strictSmdpTlsDisableAndRetry;
+
+  /// No description provided for @gatewayAllowLanHttpTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow plaintext LAN access (LAN HTTP)'**
+  String get gatewayAllowLanHttpTitle;
+
+  /// No description provided for @gatewayAllowLanHttpOnSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening on private LAN IP; turn off when leaving trusted home Wi-Fi'**
+  String get gatewayAllowLanHttpOnSubtitle;
+
+  /// No description provided for @gatewayAllowLanHttpOffSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Listening on loopback & encrypted Tailscale only to prevent public Wi-Fi sniffing'**
+  String get gatewayAllowLanHttpOffSubtitle;
+
+  /// No description provided for @gatewayLanBindUpdatedToast.
+  ///
+  /// In en, this message translates to:
+  /// **'Gateway listening scope updated: {address}'**
+  String gatewayLanBindUpdatedToast(String address);
 }
 
 class _AppLocalizationsDelegate

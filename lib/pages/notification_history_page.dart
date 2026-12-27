@@ -79,7 +79,7 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
       record.seqNumber,
       record.iccid,
     );
-    _loadData();
+    await _loadData();
   }
 
   Future<void> _resend(NotificationRecord record) async {
@@ -124,7 +124,7 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
           responseCode: result.statusCode == 0 ? null : result.statusCode,
           responseContent: successContent,
         );
-        _loadData();
+        await _loadData();
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -145,7 +145,7 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
           responseCode: result.statusCode == 0 ? null : result.statusCode,
           responseContent: failedContent,
         );
-        _loadData();
+        await _loadData();
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -334,7 +334,7 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
             _statusStr(context, status),
             style: TextStyle(
               color: tone,
-              fontSize: 10.5,
+              fontSize: 11,
               fontWeight: FontWeight.w800,
             ),
           ),

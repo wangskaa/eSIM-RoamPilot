@@ -19,6 +19,7 @@ import 'widgets/profile_installation_dialog.dart';
 import 'plugins/plugin_manager.dart';
 
 import 'services/remote_gateway_service.dart';
+import 'services/sentry_scrubber.dart';
 import 'dart:convert';
 import 'pages/reminder_details_page.dart';
 import 'pages/card_ledger_page.dart';
@@ -63,6 +64,7 @@ void main() async {
     await SentryFlutter.init((options) {
       options.dsn = _sentryDsn;
       options.tracesSampleRate = _sentryTracesSampleRate;
+      SentryScrubber.configure(options);
     }, appRunner: () => _runMain());
   } else {
     _runMain();
@@ -73,7 +75,7 @@ void _runMain() async {
   // Initialize synchronous services up-front so logs from later async work are captured.
   Logger.root.level = kDebugMode ? Level.ALL : Level.INFO;
   LogBuffer().init(); // Start buffering logs
-  LogBuffer().startFileLogging(); // Keep this run's full log on disk
+  unawaited(LogBuffer().startFileLogging()); // Keep this run's full log on disk
   Logger.root.onRecord.listen((record) {
     if (kDebugMode) {
       print(
@@ -92,7 +94,7 @@ void _runMain() async {
 
   // Cheap follow-ups — no need to block startup further.
   DeepLinkService().init();
-  MigrationHelper.performMigration();
+  unawaited(MigrationHelper.performMigration());
   unawaited(RemoteGatewayService.instance.resumeIfEnabled());
 
   runApp(const MyApp());
@@ -237,10 +239,12 @@ class _MyAppState extends State<MyApp> {
       if (!mounted) return;
       if (navigatorKey.currentState?.context == null) return;
 
-      showDialog(
-        context: navigatorKey.currentState!.context,
-        barrierDismissible: false, // User must choose
-        builder: (context) => ProfileInstallationDialog(lpaCode: code),
+      unawaited(
+        showDialog<void>(
+          context: navigatorKey.currentState!.context,
+          barrierDismissible: false, // User must choose
+          builder: (context) => ProfileInstallationDialog(lpaCode: code),
+        ),
       );
     }
   }

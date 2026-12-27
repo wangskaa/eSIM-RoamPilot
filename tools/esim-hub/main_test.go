@@ -78,3 +78,25 @@ func TestParseLPACode(t *testing.T) {
 		t.Fatalf("unexpected parsed LPA: %+v", p)
 	}
 }
+
+func TestExtractOTPParity(t *testing.T) {
+	cases := []struct {
+		body string
+		want string
+	}{
+		{"G-482910 is your Google verification code.", "G-482910"},
+		{"Your code is 4821. Order #123456", "4821"},
+		{"Your verification code for Telegram is 4821. Order #123456", "4821"},
+		{"Shipping postcode 10001, login code is 5829", "5829"},
+		{"[106901] Your verification code is 839204.", "839204"},
+		{"[10086] Your login code is 4829.", "4829"},
+		{"Shipping zipcode: 94107. Your OTP is: G-482910", "G-482910"},
+		{"您的信用卡消费 ¥1288 元，余额 5600.00 元", ""},
+		{"【2026新春活动】账单通知，祝您新年快乐！", ""},
+	}
+	for _, tc := range cases {
+		if got := extractOTP(tc.body); got != tc.want {
+			t.Fatalf("extractOTP(%q) = %q; want %q", tc.body, got, tc.want)
+		}
+	}
+}

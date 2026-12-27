@@ -56,32 +56,111 @@
     --fg-soft: #c7d2e2;
     --muted: #8ea0b8;
     --accent: #60a5fa;
+    --accent-solid: #2563eb;
     --accent-soft: #14243f;
     --accent-border: #1e3a5f;
     --success: #34d399;
     --success-soft: #10261d;
+    --success-border: rgba(52, 211, 153, 0.36);
     --warning: #fbbf24;
     --warning-soft: #2a2110;
     --danger: #f87171;
     --danger-soft: #2a1414;
+    --danger-border: rgba(248, 113, 113, 0.36);
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
     --shadow-lift: 0 2px 6px rgba(0, 0, 0, 0.35), 0 14px 32px -8px rgba(0, 0, 0, 0.55);
   }
+  body[data-preset="titanium"] {
+    --bg: #f3f4f8;
+    --surface: #ffffff;
+    --surface-2: #e7eaf2;
+    --border: #dfe3ec;
+    --border-strong: #cbd5e1;
+    --fg: #0f172a;
+    --fg-soft: #334155;
+    --muted: #5b6b82;
+    --accent: #4f46e5;
+    --accent-soft: #eef2ff;
+    --accent-border: #c7d2fe;
+    --success: #047857;
+    --success-soft: #ecfdf5;
+    --warning: #b45309;
+    --warning-soft: #fffbeb;
+    --danger: #dc2626;
+    --danger-soft: #fef2f2;
+    --keycap-bg: #ffffff;
+    --keycap-border: #cbd5e1;
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+  body.dark[data-preset="titanium"] {
+    --bg: #07090e;
+    --surface: #131824;
+    --surface-2: #0d111a;
+    --border: #232c3f;
+    --border-strong: #2e3a52;
+    --fg: #f1f5f9;
+    --fg-soft: #cbd5e1;
+    --muted: #94a3b8;
+    --accent: #818cf8;
+    --accent-solid: #6366f1;
+    --accent-soft: #161f38;
+    --accent-border: #4338ca;
+    --success: #34d399;
+    --success-soft: rgba(52, 211, 153, 0.13);
+    --success-border: rgba(52, 211, 153, 0.36);
+    --warning: #fbbf24;
+    --warning-soft: rgba(251, 191, 36, 0.13);
+    --danger: #f87171;
+    --danger-soft: rgba(248, 113, 113, 0.13);
+    --danger-border: rgba(248, 113, 113, 0.36);
+    --keycap-bg: #0c1019;
+    --keycap-border: #2a354b;
+    --radius: 16px;
+    --radius-sm: 10px;
+    --shadow: 0 8px 24px rgba(2, 6, 23, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    --shadow-lift: 0 14px 32px rgba(2, 6, 23, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+  .iso-badge {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 34px; height: 21px; padding: 0 6px; border-radius: 6px;
+    border: 1px solid var(--accent-border); background: var(--accent-soft);
+    color: var(--accent); font-family: "IBM Plex Mono", Consolas, monospace;
+    font-size: 11px; font-weight: 800; letter-spacing: 0.04em;
+  }
+  .keycap-row { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 6px; letter-spacing: 0; }
+  .keycap-prefix {
+    display: inline-flex; align-items: center; justify-content: center;
+    height: 40px; padding: 0 10px; border-radius: 9px;
+    background: var(--accent-soft); border: 1.5px solid var(--accent);
+    font-family: "IBM Plex Mono", Consolas, monospace; font-size: 16px;
+    font-weight: 800; color: var(--accent); letter-spacing: 0;
+  }
+  .keycap-cell {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 34px; height: 40px; border-radius: 9px;
+    background: var(--keycap-bg, var(--surface));
+    border: 1px solid var(--keycap-border, var(--border-strong));
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.22);
+    font-family: "IBM Plex Mono", Consolas, monospace; font-size: 18px;
+    font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; letter-spacing: 0;
+  }
+  .keycap-dot { font-weight: 900; color: var(--muted); padding: 0 2px; font-size: 16px; letter-spacing: 0; }
   body[data-preset="tactical"] {
     --radius: 10px; --radius-sm: 7px;
-    --accent: #059669; --accent-soft: #ecfdf5; --accent-border: #a7f3d0;
+    --accent: #047857; --accent-soft: #ecfdf5; --accent-border: #a7f3d0;
   }
   body.dark[data-preset="tactical"] {
     --bg: #030712; --surface: #0b1220; --surface-2: #111c2e; --border: #1e293b;
-    --accent: #10b981; --accent-soft: #091e1a; --accent-border: #047857;
+    --accent: #10b981; --accent-solid: #047857; --accent-soft: #091e1a; --accent-border: #047857;
   }
   body[data-preset="aurora"] {
     --radius: 20px; --radius-sm: 13px;
-    --accent: #0284c7; --accent-soft: #e0f2fe; --accent-border: #7dd3fc;
+    --accent: #0369a1; --accent-soft: #e0f2fe; --accent-border: #7dd3fc;
   }
   body.dark[data-preset="aurora"] {
     --bg: #060814; --surface: rgba(15, 23, 42, 0.78); --surface-2: rgba(30, 41, 59, 0.78);
-    --border: rgba(255, 255, 255, 0.16); --accent: #38bdf8; --accent-soft: rgba(56, 189, 248, 0.15);
+    --border: rgba(255, 255, 255, 0.16); --accent: #38bdf8; --accent-solid: #0284c7; --accent-soft: rgba(56, 189, 248, 0.15);
     --accent-border: rgba(56, 189, 248, 0.38);
   }
   body[data-preset="nomad"] {
@@ -92,7 +171,7 @@
   body.dark[data-preset="nomad"] {
     --bg: #0b101b; --surface: #151e30; --surface-2: #1c263b; --border: #28354e;
     --radius: 16px; --radius-sm: 10px;
-    --accent: #f59e0b; --accent-soft: #23304a; --accent-border: #b45309;
+    --accent: #f59e0b; --accent-solid: #b45309; --accent-soft: #23304a; --accent-border: #b45309;
   }
   .ico-svg {
     width: 15px; height: 15px; stroke: currentColor; stroke-width: 1.75;
@@ -308,12 +387,12 @@
     display: inline-flex; align-items: center; gap: 5px;
   }
   button:hover { border-color: var(--accent-border); color: var(--accent); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary { background: var(--accent-solid, var(--accent)); border-color: var(--accent-solid, var(--accent)); color: #fff; }
   button.primary:hover { filter: brightness(1.06); color: #fff; }
   button.ghost { background: transparent; }
-  button.danger { color: var(--danger); border-color: #fecaca; background: var(--danger-soft); }
+  button.danger { color: var(--danger); border-color: var(--danger-border, #fecaca); background: var(--danger-soft); }
   button.danger:hover { border-color: var(--danger); color: var(--danger); }
-  button.success { color: var(--success); border-color: #bbf7d0; background: var(--success-soft); }
+  button.success { color: var(--success); border-color: var(--success-border, #bbf7d0); background: var(--success-soft); }
   button.sm { padding: 5px 10px; font-size: 12px; border-radius: 7px; }
   button:disabled { opacity: .5; cursor: not-allowed; }
 
@@ -350,18 +429,19 @@
     padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px;
     background: var(--surface); margin-bottom: 8px; flex-wrap: wrap;
   }
-  .list-item.active { border-color: #bbf7d0; background: var(--success-soft); }
+  .list-item.active { border-color: var(--accent-border); background: var(--accent-soft); }
   .list-main { min-width: 0; }
   .list-title { font-weight: 650; font-size: 13.5px; }
   .list-sub { font-size: 12px; color: var(--muted); }
-  .mono { font-family: Consolas, "JetBrains Mono", monospace; }
+  .mono { font-family: "IBM Plex Mono", Consolas, "JetBrains Mono", monospace; }
 
   .otp-hero {
     display: flex; align-items: center; justify-content: space-between; gap: 18px;
     flex-wrap: wrap; padding: 16px 18px; border-radius: var(--radius);
-    border: 1px solid #bbf7d0; background: var(--success-soft); margin-bottom: 14px;
+    border: 1px solid var(--accent-border); background: var(--surface); margin-bottom: 14px;
+    box-shadow: var(--shadow);
   }
-  .otp-code { font-family: Consolas, monospace; font-size: 30px; font-weight: 800; letter-spacing: 4px; color: var(--success); }
+  .otp-code { font-family: "IBM Plex Mono", Consolas, monospace; font-size: 28px; font-weight: 800; letter-spacing: 3px; color: var(--accent); }
 
   .empty { color: var(--muted); font-size: 13px; padding: 6px 0; }
   pre.code {
@@ -416,8 +496,9 @@
   /* WWDC24 zoom transition: the presented view grows out of its source
      instead of sliding in, so the eye keeps the same object on screen. */
   .modal {
-    background: var(--surface); border-radius: 14px; padding: 20px;
-    width: 440px; max-width: 92vw; box-shadow: 0 20px 50px rgba(0,0,0,.22);
+    background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px;
+    width: 440px; max-width: 92vw; box-shadow: 0 20px 50px rgba(0,0,0,.32);
+    backdrop-filter: blur(16px);
     transform-origin: center;
     animation: modal-zoom var(--spring-expand-ms) var(--spring-expand) both;
   }
@@ -467,7 +548,8 @@
 
   <div class="sidebar-foot">
     <div style="padding:0 4px 8px">
-      <select id="themePreset" aria-label="V3 工业主题预设" style="width:100%;height:30px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--fg);font-size:12px;padding:0 8px">
+      <select id="themePreset" aria-label="座舱视觉主题预设" style="width:100%;height:32px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--fg);font-size:12px;padding:0 8px;font-weight:600">
+        <option value="titanium">00 · 钛金座舱 (默认)</option>
         <option value="bento">02 · 瑞士便当盒</option>
         <option value="tactical">01 · 战术矩阵</option>
         <option value="aurora">03 · 空间极光</option>
@@ -659,10 +741,10 @@
 
     <!-- 临时会话横幅 -->
     <div id="sessionBanner" style="display:none;margin-bottom:14px;">
-      <div class="card" style="border-color:#bfdbfe;background:var(--accent-soft);margin:0;">
+      <div class="card" style="border-color:var(--accent-border);background:var(--accent-soft);margin:0;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
           <div>
-            <div style="font-size:12px;color:var(--accent);font-weight:650;">临时接码会话进行中</div>
+            <div style="font-size:12px;color:var(--accent);font-weight:700;">● 临时接码会话进行中</div>
             <div style="font-size:15px;font-weight:700;margin-top:2px;" id="sessionBannerTitle">—</div>
             <div style="font-size:12.5px;color:var(--fg-soft);margin-top:2px;" id="sessionBannerSub">—</div>
           </div>
@@ -674,7 +756,7 @@
             <button class="primary" onclick="revertToDefault()">立即切回主卡</button>
           </div>
         </div>
-        <div style="height:6px;border-radius:99px;background:rgba(37,99,235,.15);margin-top:12px;overflow:hidden;">
+        <div style="height:5px;border-radius:99px;background:var(--border);margin-top:12px;overflow:hidden;">
           <div id="sessionBannerBar" style="height:100%;width:0%;background:var(--accent);transition:width .5s linear;"></div>
         </div>
       </div>
@@ -804,8 +886,11 @@
     </div>
     <div class="card">
       <div class="card-head">
-        <div class="card-title">ADB 调试桥</div>
+        <div class="card-title">ADB 调试桥（一次性 Shell 握手票据）</div>
         <button class="sm" onclick="checkAdbStatus()">检测设备</button>
+      </div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">
+        首次「ADB 一键打通」会自动通过 <code>adb shell</code> 签发系统 Shell UID 级一次性握手票据完成免密配对，隔离手机本机其它第三方应用的 <code>127.0.0.1</code> 回路访问。
       </div>
       <div class="panel" id="adbStatusBox">点击检测当前 ADB 设备</div>
       <div class="form-grid">
@@ -854,8 +939,11 @@
           <select id="webhookUrlSelect" class="mono"></select>
         </div>
         <div><label class="field">Webhook / 网关共享 Bearer Token</label><input id="cfgWebhookToken" class="mono" /></div>
-        <div><label class="field">手机网关地址</label><input id="cfgPhoneUrl" class="mono" placeholder="http://192.168.1.9:8787" /></div>
+        <div><label class="field">手机网关地址</label><input id="cfgPhoneUrl" class="mono" placeholder="http://100.x.y.z:8787 或 http://127.0.0.1:8787" /></div>
         <div><label class="field">手机网关 API Token（留空则复用上方）</label><input id="cfgPhoneApiToken" class="mono" /></div>
+        <div style="grid-column: span 2; font-size: 12px; color: var(--muted); line-height: 1.5;">
+          安全提示：SimPilot v1.1.1+ 默认仅监听本机回环（供 USB / 无线 ADB 隧道）与 Tailscale <code>100.x.y.z</code> 加密网；若需直接填写 <code>192.168.x.x</code> 等局域网私有 IP，请先在手机「短信接码与远控 → 远程下卡 / 切卡 / 删卡」中开启「允许局域网明文直连 (LAN HTTP)」。
+        </div>
       </div>
       <div class="actions" style="margin-top:0;gap:18px;">
         <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--fg-soft);">
@@ -979,7 +1067,7 @@ function applyTheme(dark) {
   try { localStorage.setItem('esim-hub-theme', dark ? 'dark' : 'light'); } catch (_) {}
 }
 function applyPreset(preset) {
-  const p = ['tactical', 'bento', 'aurora', 'nomad'].includes(preset) ? preset : 'bento';
+  const p = ['titanium', 'tactical', 'bento', 'aurora', 'nomad'].includes(preset) ? preset : 'titanium';
   document.body.dataset.preset = p;
   const sel = document.getElementById('themePreset');
   if (sel) sel.value = p;
@@ -989,9 +1077,13 @@ document.getElementById('themeLight').onclick = () => applyTheme(false);
 document.getElementById('themeDark').onclick = () => applyTheme(true);
 document.getElementById('themePreset').onchange = e => applyPreset(e.target.value);
 try {
-  applyTheme(localStorage.getItem('esim-hub-theme') === 'dark');
-  applyPreset(localStorage.getItem('roampilot_v3_preset') || 'bento');
-} catch (_) {}
+  const savedTheme = localStorage.getItem('esim-hub-theme');
+  applyTheme(savedTheme ? savedTheme === 'dark' : true);
+  applyPreset(localStorage.getItem('roampilot_v3_preset') || 'titanium');
+} catch (_) {
+  applyTheme(true);
+  applyPreset('titanium');
+}
 
 /* ---------- 状态拉取 ---------- */
 async function fetchState() {
@@ -1191,9 +1283,28 @@ function renderPhoneDashboard(d) {
     return;
   }
   container.innerHTML = '';
+  const HUB_ITU_PREFIX = [['89852','HK'],['89853','MO'],['89886','TW'],['89372','EE'],['89995','GE'],['89351','PT'],['89353','IE'],['89358','FI'],['89971','AE'],['89882','INTL'],['89883','INTL'],['8944','GB'],['8965','SG'],['8948','PL'],['8949','DE'],['8981','JP'],['8982','KR'],['8963','PH'],['8986','CN'],['8966','TH'],['8960','MY'],['8984','VN'],['8962','ID'],['8961','AU'],['8964','NZ'],['8933','FR'],['8931','NL'],['8934','ES'],['8939','IT'],['8941','CH'],['8943','AT'],['8901','US']];
+  function inferHubIso(alias, prefix) {
+    const p = String(prefix || '').trim();
+    for (const [k, code] of HUB_ITU_PREFIX) if (p.startsWith(k)) return code;
+    const h = String(alias || '');
+    if (/香港|港卡|club\s*sim|csl|\bhk\b/i.test(h)) return 'HK';
+    if (/新加坡|singtel|eskimo|\bsg\b/i.test(h)) return 'SG';
+    if (/英国|voxi|giffgaff|vodafone|\b(?:uk|gb)\b|\bee\s*(?:uk|gb|5g|4g|sim|esim)\b/i.test(h)) return 'GB';
+    if (/美国|美卡|t-mobile|verizon|\bus\b/i.test(h)) return 'US';
+    if (/爱沙尼亚|乌龟|elisa|estonia|\+372\b/i.test(h)) return 'EE';
+    if (/日本|docomo|softbank|\bjp\b/i.test(h)) return 'JP';
+    if (/台湾|中华|中華|\btw\b/i.test(h)) return 'TW';
+    if (/波兰|estk|\bpl\b/i.test(h)) return 'PL';
+    return 'INTL';
+  }
   profiles.forEach((p, idx) => {
     const slot = idx + 1;
     const alias = p.alias || ('Card #' + slot);
+    const iso = inferHubIso(alias, p.iccidPrefix);
+    const iccidLabel = (p.iccidPrefix || p.iccidSuffix)
+      ? ('ICCID ' + (p.iccidPrefix ? (escapeHtml(p.iccidPrefix) + '…') : '尾号 ') + escapeHtml(p.iccidSuffix || ''))
+      : ('通道序号 #' + slot);
     const row = document.createElement('div');
     row.className = 'list-item' + (p.enabled ? ' active' : '');
     row.style.alignItems = 'center';
@@ -1201,10 +1312,11 @@ function renderPhoneDashboard(d) {
       '<div class="list-main" style="flex:1;min-width:220px;">' +
         '<div class="list-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
           '<span class="badge ' + (p.enabled ? 'on' : 'off') + '" style="font-size:11px;">#' + slot + '</span>' +
+          '<span class="iso-badge">' + escapeHtml(iso) + '</span>' +
           '<span>' + escapeHtml(alias) + '</span>' +
-          (p.enabled ? '<span class="badge on">当前启用</span>' : '') +
+          (p.enabled ? '<span class="badge on">● 当前驻网</span>' : '') +
         '</div>' +
-        '<div class="list-sub mono">ICCID ' + escapeHtml(p.iccidPrefix || '') + '…' + escapeHtml(p.iccidSuffix || '') + '</div>' +
+        '<div class="list-sub mono">' + iccidLabel + '</div>' +
       '</div>' +
       '<div class="actions" style="margin:0;flex:0 0 auto;">' +
         (p.enabled
@@ -1299,6 +1411,7 @@ function showDurationPicker(slot, alias) {
 /* 把网关错误码翻译成可操作的中文提示 */
 function explainGatewayError(code, detail) {
   const map = {
+    unauthorized: '网关鉴权未通过：请点击「ADB 一键打通」同步令牌，或在系统设置核对 Bearer Token',
     waiting_for_baseband: '上一次切卡还在等待基带驻网，请等它完成后再操作',
     profile_switch_cooldown: '芯片正在复位，请等 15 秒后再切卡',
     switch_in_progress: '已有切卡操作正在执行，请稍候',
@@ -1308,9 +1421,19 @@ function explainGatewayError(code, detail) {
     reader_not_selected: '还没有选择读卡器，请先切换读卡器',
     gateway_stopped: '手机网关未运行，请在手机上打开 App',
     activation_code_required: '缺少激活码',
+    invalid_endpoint: 'Webhook 地址无效（非本机回路地址需使用 HTTPS）',
+    token_required: '缺少 Webhook / 网关鉴权令牌',
+    invalid_token: '鉴权令牌格式不合法（需为 16–128 位字母数字安全字符）',
+    invalid_controller_url: '代理控制器地址仅允许手机本机 127.0.0.1 / localhost',
+    invalid_dwell_seconds: '保号驻留时长参数无效',
+    subscription_not_found: '未检测到可锁定的活动 SIM 订阅',
+    vowifi_not_ready: 'VoWiFi 引擎尚未就绪或未完成 IMS 注册',
+    ledger_not_found: '该卡片尚未创建保号台账记录',
     request_timeout: '手机网关响应超时',
-    profile_alias_ambiguous_use_iccid: '卡名重复，请改用序号操作',
+    profile_alias_ambiguous_use_iccid: '卡名或尾号重复，请改用序号操作',
     cannot_delete_active_profile: '不能删除当前启用的卡，请先切到别的卡',
+    cannot_delete_default_profile: '不能删除默认主卡，请先将主卡改绑到其它卡',
+    delete_target_mismatch: '确认码与当前目标卡不匹配，已拒绝删除',
     invalid_delete_token: '确认码不正确',
     delete_token_expired: '确认码已失效，请重新发起删除'
   };
@@ -1351,7 +1474,7 @@ async function revertToDefault() {
   const res = await fetch('/api/phone/back', {method: 'POST', body: '{}'});
   const data = await res.json().catch(() => ({}));
   if (res.ok) showToast('已切回默认主卡' + (data.profile ? '：' + data.profile : ''));
-  else showToast('切回失败：' + (data.error || res.status) + (data.detail ? ' · ' + data.detail : ''));
+  else showToast('切回失败：' + explainGatewayError(data.error || ('HTTP ' + res.status), data.detail));
   await loadPhoneDashboard();
 }
 
@@ -1359,7 +1482,7 @@ async function setCurrentAsDefault() {
   const res = await fetch('/api/phone/default', {method: 'POST', body: '{}'});
   const data = await res.json().catch(() => ({}));
   if (res.ok) showToast('已设为默认主卡：' + (data.defaultProfile || ''));
-  else showToast('设置失败：' + (data.error || res.status));
+  else showToast('设置失败：' + explainGatewayError(data.error || ('HTTP ' + res.status), data.detail));
   await loadPhoneDashboard();
 }
 
@@ -1383,28 +1506,40 @@ async function renamePhoneProfile(slotNum, currentAlias) {
   });
   const d = await res.json().catch(() => ({}));
   if (res.ok) { showToast('已重命名为 ' + next.trim()); await loadPhoneDashboard(); }
-  else showToast('改名失败：' + (d.error || res.status));
+  else showToast('改名失败：' + explainGatewayError(d.error || ('HTTP ' + res.status), d.detail));
 }
 
 async function deletePhoneProfile(slotNum, alias) {
+  const sel = String(slotNum);
   const res = await fetch('/api/phone/delete/request', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({profile: String(slotNum)})
+    body: JSON.stringify({profile: sel})
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data.token) { showToast('发起删除失败：' + (data.error || res.status)); return; }
+  if (!res.ok || !data.token) {
+    showToast('发起删除失败：' + explainGatewayError(data.error || ('HTTP ' + res.status), data.detail));
+    return;
+  }
+  const boundId = String(data.profileId || data.id || sel);
   const typed = await showGlassPrompt('确认永久删除「' + alias + '」\n请输入确认码：' + data.token, '');
-  if (!typed || typed.trim() !== String(data.token)) return;
+  if (!typed || typed.trim() !== String(data.token)) {
+    fetch('/api/phone/delete/cancel', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: '{}'
+    }).catch(() => {});
+    return;
+  }
   showToast('正在从芯片抹除…');
   const cfm = await fetch('/api/phone/delete/confirm', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({token: typed.trim()})
+    body: JSON.stringify({token: typed.trim(), profile: boundId})
   });
   const cd = await cfm.json().catch(() => ({}));
   if (cfm.ok) { showToast('已删除 ' + alias); await loadPhoneDashboard(); }
-  else showToast('删除失败：' + (cd.error || cfm.status));
+  else showToast('删除失败：' + explainGatewayError(cd.error || ('HTTP ' + cfm.status), cd.detail));
 }
 
 async function openReaderModal() {
@@ -1477,6 +1612,24 @@ async function downloadSpeedtestCard() {
   await loadPhoneDashboard();
 }
 
+function renderHubOtpKeycaps(rawOtp) {
+  const clean = String(rawOtp || '').trim();
+  if (!clean) return '------';
+  const dash = clean.indexOf('-');
+  let prefixHtml = '';
+  let digitsStr = clean;
+  if (dash > 0 && dash < clean.length - 1) {
+    prefixHtml = '<span class="keycap-prefix">' + escapeHtml(clean.slice(0, dash + 1)) + '</span>';
+    digitsStr = clean.slice(dash + 1);
+  }
+  const chars = [...digitsStr];
+  const half = chars.length >= 4 ? Math.ceil(chars.length / 2) : chars.length;
+  return '<span class="keycap-row">' + prefixHtml + chars.map((ch, idx) =>
+    (idx === half && chars.length >= 4 ? '<span class="keycap-dot">•</span>' : '') +
+    '<span class="keycap-cell">' + escapeHtml(ch) + '</span>'
+  ).join('') + '</span>';
+}
+
 /* ---------- 短信 ---------- */
 function renderSmsList() {
   const events = (hubState && hubState.events) || [];
@@ -1486,8 +1639,9 @@ function renderSmsList() {
   const latest = sms.find(e => e.otp);
   if (latest) {
     const hero = document.getElementById('latestOtpText');
-    const changed = hero.textContent !== latest.otp;
-    hero.textContent = latest.otp;
+    const changed = hero.dataset.rawOtp !== latest.otp;
+    hero.dataset.rawOtp = latest.otp;
+    hero.innerHTML = renderHubOtpKeycaps(latest.otp);
     document.getElementById('latestOtpMeta').textContent =
       '来自 ' + nonEmpty(latest.sender, '未知') + ' · ' + nonEmpty(latest.carrierName, 'SIM') +
       ' · ' + new Date(latest.receivedAtEpochMillis).toLocaleTimeString();
@@ -1501,7 +1655,9 @@ function renderSmsList() {
   } else {
     // Without this the hero kept showing a code that had just been cleared,
     // and "copy" would put a stale OTP on the clipboard.
-    document.getElementById('latestOtpText').textContent = '------';
+    const hero = document.getElementById('latestOtpText');
+    hero.dataset.rawOtp = '';
+    hero.textContent = '------';
     document.getElementById('latestOtpMeta').textContent = '暂无验证码短信';
   }
 
@@ -1532,11 +1688,16 @@ function renderSmsList() {
           escapeHtml(isCall ? '收到呼入电话振铃' : (e.body || '')) + '</div>' +
         '<div class="list-sub" style="margin-top:4px;">' + new Date(e.receivedAtEpochMillis || Date.now()).toLocaleString() + '</div>' +
       '</div>' +
-      (e.otp ? '<button class="sm success" data-otp="' + escapeAttr(e.otp) + '">验证码 ' + escapeHtml(e.otp) + '</button>' : '');
+      (e.otp ? '<button class="sm success" data-otp="' + escapeAttr(stripHubOtpPrefix(e.otp)) + '">验证码 ' + escapeHtml(stripHubOtpPrefix(e.otp)) + '</button>' : '');
     const btn = item.querySelector('button[data-otp]');
     if (btn) btn.onclick = () => copyText(btn.dataset.otp);
     box.appendChild(item);
   });
+}
+
+function stripHubOtpPrefix(raw) {
+  const clean = String(raw || '').trim();
+  return /^[A-Za-z]-[0-9]{4,8}$/.test(clean) ? clean.slice(2) : clean;
 }
 
 async function simulateSms() {
@@ -1566,7 +1727,8 @@ async function copyText(text) {
 }
 
 function copyLatestOtp() {
-  const code = document.getElementById('latestOtpText').textContent.trim();
+  const hero = document.getElementById('latestOtpText');
+  const code = stripHubOtpPrefix(hero.dataset.rawOtp || hero.textContent || '');
   if (code && code !== '------') copyText(code);
 }
 
@@ -1605,8 +1767,9 @@ async function runSwitchAndWaitOtp() {
     const data = await res.json();
     if (data.ok && data.otp) {
       const revertNote = data.reverted === false ? '未自动切回主卡' : '并已切回主卡';
-      out.textContent = '收到验证码 ' + data.otp + '（已复制，' + revertNote + '）';
-      copyText(data.otp);
+      const digits = stripHubOtpPrefix(data.otp);
+      out.textContent = '收到验证码 ' + data.otp + '（已复制 ' + digits + '，' + revertNote + '）';
+      copyText(digits);
     } else {
       out.textContent = '等待结束：' + (data.error || data.detail || '未收到验证码');
     }
@@ -1917,7 +2080,7 @@ async function remoteDownloadLpa() {
     if (res.ok) {
       status.style.color = 'var(--success)';
       status.textContent = '下卡成功' +
-        (data.iccid ? '：新卡 ICCID ' + data.iccid : '') +
+        (data.iccid ? '：新卡 ICCID ' + data.iccid : (data.iccidSuffix ? '：新卡尾号 ' + data.iccidSuffix : '')) +
         (data.alias ? '（' + data.alias + '）' : '');
       showToast('下卡成功');
     } else {
@@ -1978,7 +2141,11 @@ async function oneClickADBBridge() {
   });
   const data = await res.json();
   if (data.ok) {
-    showToast('ADB 桥接成功（' + data.serial + '）');
+    if (data.autoConfigured) {
+      showToast('ADB 桥接与免密配对成功（' + data.serial + '）');
+    } else {
+      showToast('ADB 隧道已建立，但自动配对未完成：' + (data.configureError || ('HTTP ' + (data.configureStatus || 0))));
+    }
     await fetchState();
     await loadPhoneDashboard();
     await checkAdbStatus();

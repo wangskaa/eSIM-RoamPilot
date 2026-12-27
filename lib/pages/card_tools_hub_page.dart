@@ -57,6 +57,7 @@ class CardToolsHubPage extends StatefulWidget {
     this.onLaunchKeepAliveVoWifi,
     this.onManageSimPin,
     this.onInspectPlainSim,
+    @visibleForTesting this.loadSummaryCountsOverride,
   });
 
   static final ValueNotifier<CardToolsLiveContext?> liveContext =
@@ -71,6 +72,9 @@ class CardToolsHubPage extends StatefulWidget {
   onLaunchKeepAliveVoWifi;
   final VoidCallback? onManageSimPin;
   final VoidCallback? onInspectPlainSim;
+  final Future<({int dormantCount, int urgentKeepAliveCount, int bindingCount})>
+  Function()?
+  loadSummaryCountsOverride;
 
   @override
   State<CardToolsHubPage> createState() => _CardToolsHubPageState();
@@ -96,6 +100,17 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
 
   Future<void> _loadCounts() async {
     try {
+      final override = widget.loadSummaryCountsOverride;
+      if (override != null) {
+        final counts = await override();
+        if (!mounted) return;
+        setState(() {
+          _dormantCount = counts.dormantCount;
+          _urgentKeepAliveCount = counts.urgentKeepAliveCount;
+          _bindingCount = counts.bindingCount;
+        });
+        return;
+      }
       final results = await Future.wait([
         CardVaultService().listEntries(status: DormantEsimEntry.statusDormant),
         CardLedgerService().listLedgers(),
@@ -174,8 +189,8 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
       _hubCard(
         context,
         tokens: tokens,
-        icon: Icons.account_balance_wallet_outlined,
-        accent: tokens.primary,
+        icon: Icons.account_balance_wallet_rounded,
+        accent: tokens.gold,
         title: '保号账本与资费日历',
         subtitle: '记录每张海外卡余额、单次保号成本与顺延周期，联动 TG /keepalive 自动切卡',
         badge: _urgentKeepAliveCount > 0
@@ -193,8 +208,8 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
       _hubCard(
         context,
         tokens: tokens,
-        icon: Icons.inventory_2_outlined,
-        accent: tokens.info,
+        icon: Icons.inventory_2_rounded,
+        accent: tokens.primary,
         title: '未启用 LPA 卡片保险箱',
         subtitle: '硬件加密囤卡托管、剪贴板自动识别 LPA 激活码、芯片剩余空间对比与一键写卡',
         badge: _dormantCount > 0 ? '待激活 $_dormantCount 张' : null,
@@ -209,8 +224,8 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
       _hubCard(
         context,
         tokens: tokens,
-        icon: Icons.verified_user_outlined,
-        accent: tokens.warning,
+        icon: Icons.verified_user_rounded,
+        accent: tokens.rose,
         title: '服务绑定与防误删台账',
         subtitle: '登记银行 / PayPal / Telegram / OpenAI 绑定号码与换绑历史，删卡前自动拦截警示',
         badge: _bindingCount > 0 ? '已登记 $_bindingCount 项' : null,
@@ -225,7 +240,7 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
       _hubCard(
         context,
         tokens: tokens,
-        icon: Icons.explore_outlined,
+        icon: Icons.travel_explore_rounded,
         accent: tokens.secondary,
         title: '离线运营商与容量工具箱',
         subtitle: '离线查询海外主流运营商 PLMN、APN、VoWiFi ePDG 域名、保号规则及多芯片 NVRAM 容量对比',
@@ -255,8 +270,8 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
       _hubCard(
         context,
         tokens: tokens,
-        icon: Icons.tune_rounded,
-        accent: tokens.primary,
+        icon: Icons.palette_rounded,
+        accent: tokens.violet,
         title: '外观模式与排版设置',
         subtitle: '陶瓷白钛与黑曜暗钛明暗双模、高密度单行卡片视图、容量单位与显示偏好',
         badge: modeBadge,
@@ -266,7 +281,7 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
         context,
         tokens: tokens,
         icon: Icons.terminal_rounded,
-        accent: tokens.info,
+        accent: tokens.cyan,
         title: '硬件诊断与缓存维护',
         subtitle: '查看 OMAPI / Telephony 排查报告、清理本地日志缓存、管理读卡器与安全脱敏选项',
         onTap: () => _pushAndRefresh(const AppLogsPage()),
@@ -299,6 +314,27 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
                 context,
                 tokens,
                 effectiveFreeNvramBytes,
+                onTapDormant: () => _pushAndRefresh(
+                  DormantVaultPage(
+                    onInstallLpa: effectiveOnInstallLpa,
+                    currentEid: effectiveEid,
+                    freeNvramBytes: effectiveFreeNvramBytes,
+                  ),
+                ),
+                onTapKeepAlive: () => _pushAndRefresh(
+                  CardLedgerPage(
+                    connectedCards: effectiveConnectedCards,
+                    initialTab: 0,
+                    onLaunchKeepAliveVoWifi: effectiveOnLaunchKeepAliveVoWifi,
+                  ),
+                ),
+                onTapBindings: () => _pushAndRefresh(
+                  CardLedgerPage(
+                    connectedCards: effectiveConnectedCards,
+                    initialTab: 2,
+                    onLaunchKeepAliveVoWifi: effectiveOnLaunchKeepAliveVoWifi,
+                  ),
+                ),
               ),
               const SizedBox(height: 14),
               if (effectiveOnManageSimPin != null ||
@@ -345,17 +381,19 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
                 ...cards
               else
                 for (var i = 0; i < cards.length; i += 2)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(child: cards[i]),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: (i + 1 < cards.length)
-                            ? cards[i + 1]
-                            : const SizedBox.shrink(),
-                      ),
-                    ],
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(child: cards[i]),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: (i + 1 < cards.length)
+                              ? cards[i + 1]
+                              : const SizedBox.shrink(),
+                        ),
+                      ],
+                    ),
                   ),
             ],
           );
@@ -367,14 +405,20 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
   Widget _buildBentoOverviewStrip(
     BuildContext context,
     PilotThemeTokens tokens,
-    int? freeNvramBytes,
-  ) {
+    int? freeNvramBytes, {
+    required VoidCallback onTapDormant,
+    required VoidCallback onTapKeepAlive,
+    required VoidCallback onTapBindings,
+  }) {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: tokens.surface,
+        gradient: tokens.heroCardGradient,
         borderRadius: BorderRadius.circular(tokens.cardRadius),
-        border: Border.all(color: tokens.border),
+        border: Border.all(
+          color: tokens.borderActive.withValues(alpha: tokens.isDark ? 0.55 : 0.35),
+          width: 1.2,
+        ),
       ),
       child: Column(
         children: [
@@ -385,7 +429,8 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
                   tokens,
                   label: '待激活囤卡',
                   value: '$_dormantCount',
-                  accent: _dormantCount > 0 ? tokens.info : tokens.textPrimary,
+                  accent: _dormantCount > 0 ? tokens.primary : tokens.textPrimary,
+                  onTap: onTapDormant,
                 ),
               ),
               Container(width: 1, height: 34, color: tokens.border),
@@ -396,7 +441,8 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
                   value: '$_urgentKeepAliveCount',
                   accent: _urgentKeepAliveCount > 0
                       ? tokens.danger
-                      : tokens.success,
+                      : tokens.textPrimary,
+                  onTap: onTapKeepAlive,
                 ),
               ),
               Container(width: 1, height: 34, color: tokens.border),
@@ -405,9 +451,8 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
                   tokens,
                   label: '已绑重要服务',
                   value: '$_bindingCount',
-                  accent: _bindingCount > 0
-                      ? tokens.primary
-                      : tokens.textPrimary,
+                  accent: _bindingCount > 0 ? tokens.rose : tokens.textPrimary,
+                  onTap: onTapBindings,
                 ),
               ),
             ],
@@ -450,27 +495,38 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
     required String label,
     required String value,
     required Color accent,
+    required VoidCallback onTap,
   }) {
-    return Column(
-      children: [
-        Text(
-          value,
-          style: tokens.tabularStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w800,
-            color: accent,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(tokens.smallRadius),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+          child: Column(
+            children: [
+              Text(
+                value,
+                style: tokens.tabularStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  color: accent,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: tokens.textSecondary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 11.5,
-            color: tokens.textSecondary,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ],
+      ),
     );
   }
 
@@ -540,7 +596,7 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
                               child: Text(
                                 badge,
                                 style: tokens.tabularStyle(
-                                  fontSize: 10.5,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w700,
                                   color: badgeColor,
                                 ),

@@ -626,11 +626,22 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
                 ),
               ),
               IconButton(
+                style: _showAddressBar
+                    ? IconButton.styleFrom(
+                        backgroundColor: tokens.surfaceActive,
+                        side: BorderSide(
+                          color: tokens.borderActive.withValues(alpha: 0.65),
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      )
+                    : null,
                 icon: Icon(
                   _showAddressBar
                       ? Icons.expand_less_rounded
                       : Icons.link_rounded,
-                  color: tokens.textSecondary,
+                  color: _showAddressBar ? tokens.primary : tokens.textSecondary,
                   size: 20,
                 ),
                 onPressed: () {
@@ -757,7 +768,7 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
           ],
         ],
       ),
-      showBackButton: false,
+      showBackButton: Navigator.of(context).canPop(),
       compact: false,
       body: Stack(
         children: [

@@ -189,6 +189,13 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
   Widget _buildSessionCard(BuildContext context, VowifiSessionInfo session) {
     final tokens = PilotThemeTokens.of(context);
     final selected = session.id == _selectedSessionId;
+    final (Color stateTone, bool isSemantic) = switch (session.state) {
+      VowifiSmsConnectionState.registered => (tokens.success, true),
+      VowifiSmsConnectionState.connecting ||
+      VowifiSmsConnectionState.connected => (tokens.gold, true),
+      VowifiSmsConnectionState.error => (tokens.danger, true),
+      VowifiSmsConnectionState.disconnected => (tokens.textSecondary, false),
+    };
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
@@ -201,7 +208,7 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
             borderRadius: BorderRadius.circular(tokens.mediumRadius),
             border: Border.all(
               color: selected ? tokens.borderActive : tokens.borderSubtle,
-              width: selected ? 1.4 : 1.0,
+              width: selected ? 1.45 : 1.0,
             ),
           ),
           child: Row(
@@ -224,7 +231,7 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
-                        color: tokens.textPrimary,
+                        color: selected ? tokens.primary : tokens.textPrimary,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -266,17 +273,36 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
                   const SizedBox(height: 6),
                   Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
+                      horizontal: 7.5,
                       vertical: 2.5,
                     ),
-                    decoration: tokens.neutralPillDecoration(radius: 6),
-                    child: Text(
-                      _stateLabel(session.state),
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        color: tokens.textSecondary,
-                      ),
+                    decoration: isSemantic
+                        ? tokens.semanticPillDecoration(stateTone, radius: 6)
+                        : tokens.neutralPillDecoration(radius: 6),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (session.state ==
+                            VowifiSmsConnectionState.registered) ...[
+                          Container(
+                            width: 5.5,
+                            height: 5.5,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: stateTone,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                        Text(
+                          _stateLabel(session.state),
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: stateTone,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
