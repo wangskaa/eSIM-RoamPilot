@@ -4,6 +4,16 @@ All notable changes to **eSIM-RoamPilot** are documented in this file.
 
 ## [v1.1.2] - 2026-12-27
 
+### English
+
+1. **Titanium Cockpit Deep UI Polish & 5-Domain Semantic Palette**: Expanded 5 jewel-grade domain accent palettes (Electric Violet / Abyssal Teal / Warm Amber / Rose Crimson / Slate Blue) with high-contrast active highlights across navigation bars, segmented pills, chip selectors, and list tiles; audited and unified icon accents, tabular monospace numerals, and zero-truncation narrow-screen layouts across L1–L4 subpages, settings, plugin dialogs, and VoWiFi screens.
+2. **Zero-Truncation Mobile Telegram Hybrid Panels & Geometric Progress Bars**: Redesigned all 22 Telegram remote-control panels into an adaptive `4+2+3` zero-truncation mobile keyboard layout (2-column wide profile keys + dedicated emerald-green active primary card key), and upgraded NVRAM storage and battery indicators to high-legibility 8-segment geometric progress bars (`▰`/`▱`).
+3. **Cross-Platform OTP Extraction Calibration & Pure-Digit One-Tap Copy**: Unified the OTP extraction engine across the Flutter app, `:8787` Web console, direct native Telegram push, `esim-hub`, and the encrypted OTP dashboard; fixed multi-word English keyword matching while filtering out currency amounts, order IDs, and calendar years; preserved prefix badges such as `G-` for display while automatically stripping prefixes on one-tap copy to output pure digits only.
+4. **Zero-Trust Remote Gateway Auth, Keystore Credential Custody & Privacy Scrubbing**: Upgraded the `:8787` gateway to Shell-UID-verified 120-second single-use ADB bootstrap tickets locked to same-package pairing with `esim-hub`; migrated sensitive passwords to Android Keystore AES-GCM encryption while blocking ciphertext leakage on decryption failure; added full-field recursive Sentry scrubbing, optional strict SM-DP+ TLS certificate verification, and anti-squatting + header-based auth hardening for the Cloudflare OTP tunnel.
+5. **Android R8 Size Reduction, Background Battery Savings & Engineering Guardrails**: Enabled R8 code shrinking, resource shrinking, and compressed native library packaging (reducing APK size to ~`28.6 MB`); fixed unexpected gateway auto-restart after manual shutdown and switched the watchdog to a monotonic clock; locked offline 3-certificate ARA-M SHA-256 fingerprints and codified full-stack engineering specifications.
+
+### 简体中文
+
 1. **钛金座舱 UI 全量深层精修与五色领域体系**：扩充 5 组宝石级领域语义色（电光紫 / 深海青 / 暖金 / 玫红 / 石板蓝），强化导航栏、分段胶囊、芯片选择器与列表项的高对比度选中高亮态；全量走查并统一一至四级深层子页面、设置项、插件弹窗与 VoWiFi 界面的图标色彩、等宽数字排版与窄屏零截断布局。
 2. **Telegram 手机端零截断混合面板与进度条升级**：重构全 22 个 Telegram 远控面板为手机端 `4+2+3` 自适应零截断键盘（双列宽卡片键 + 独立翡翠绿驻网主卡键），并将闪存与电量统一升级为高辨识度 8 段几何进度条（`▰`/`▱`）。
 3. **全端验证码（OTP）提取校准与一键纯数字复制**：统一 App、`:8787` 远控台、Telegram 原生直推、`esim-hub` 与加密接码看板的验证码提取引擎，修复英文关键词隔词匹配并过滤金额、订单号与年份干扰；保留 `G-` 等前缀徽章展示的同时，一键复制自动剥离前缀仅输出纯数字。
@@ -12,6 +22,16 @@ All notable changes to **eSIM-RoamPilot** are documented in this file.
 
 ## [v1.1.0] - 2026-12-26
 
+### English
+
+1. **"Titanium Cockpit" Full UI Overhaul & End-to-End Polish**: Rebuilt Ceramic White Titanium and Obsidian Dark Titanium dual themes, floating adaptive bottom bar (automatically switching to a left titanium navigation rail on wide screens), and four core hubs (Card Matrix / 3D Orchestration / Telecom & OTP / Vault & Diagnostics); unified the active primary card with the inline Wi-Fi Calling pod, upgraded the non-overlapping dual-layer temporary OTP countdown pod, added adaptive chip EID tail display, and refined typography across all L2–L4 subpages and dialogs.
+2. **All 22 Telegram Remote Panels Upgraded & Cross-Endpoint Visual Unification**: Overhauled the Telegram master console, all subpanels, command receipts, and native call/SMS push bubbles with 3-tier active highlights, monospace column-aligned schedules, zero-clipping collapsible summaries, proxy country flags, and service category icons; synchronized the Titanium Cockpit visual theme across the Android Keep-Alive home widget, `:8787` local Web console, and dual Cloudflare edge OTP portals.
+3. **Deep Standby & Background Resident Power Optimization**: Subscribes to baseband radio state strictly on-demand during card-switch registration windows and unbinds immediately once registered, eliminating idle radio listener drain; added exponential backoff for offline polling, automatically froze countdown and signal-graph repaint tickers on inactive tabs or background states, and significantly reduced wake-lock and watchdog alarm wakeups.
+4. **VoWiFi Screen-Off Power Saving & Call Pipeline Hardening**: Automatically switches to a low-power keep-alive cadence with extended heartbeat intervals and suppressed redundant re-registration wakeups while the screen is off; hardened IKEv2 protocol windows and audio media runtime lifecycles for 24/7 low-drain standby alongside reliable overseas OTP reception and voice calls.
+5. **Multi-Viewport Large-Font Adaptation & Full On-Device Verification**: Completed Simplified & Traditional Chinese localizations, passed `360dp–1200dp` multi-viewport and `1.25x–1.35x` system large-font / reduced-motion overflow stress tests with 1,130+ Flutter and Android native unit tests green, and verified every screen via full on-device walkthroughs.
+
+### 简体中文
+
 1. **「钛金座舱 (Titanium Cockpit)」全界面焕新与无死角精修**：重构陶瓷白钛与黑曜暗钛明暗双模皮肤、悬浮灵动底栏（宽屏自动切换左侧钛金导航轨）及四大核心中枢（卡片矩阵 / 3D 联动 / 通信接码 / 金库诊断）；主卡与内嵌 Wi-Fi 通话舱一体化融合，升级双层无遮挡临时接码倒计时舱、自适应芯片 EID 尾号显示与全量二至四级子页面、弹窗排版精修。
 2. **Telegram 远控全 22 面板升级与多端视觉统一**：全面重塑 Telegram 远控主控台及全部子面板、指令回执与原生来电/短信推送气泡，采用三层高亮选中态、等宽时刻表列对齐、零裁切折叠摘要、代理节点国旗与服务分类图标；同步换肤 Android 桌面保号小组件、`:8787` 本地控制台与 Cloudflare 双项目边缘接码门户。
 3. **待机功耗与后台常驻深度省电优化**：后台网关仅在切卡搜网窗口按需订阅基带状态并在驻网就绪后自动解绑，消除空闲无线电监听耗电；断网离线轮询引入指数退避防空转，非活跃标签页与退后台自动冻结倒计时及信号曲线重绘 Ticker，并大幅收敛唤醒锁与守护闹钟唤醒频次。
@@ -19,6 +39,16 @@ All notable changes to **eSIM-RoamPilot** are documented in this file.
 5. **多视口大字号适配与全链路真机验收**：补齐简繁双语本地化资源，通过 `360dp–1200dp` 多视口与 `1.25x–1.35x` 系统大字号/减弱动画防溢出压测，全仓 1,130+ 项 Flutter 测试与 Android 原生单元测试全绿通过，并完成真机逐页走查验证。
 
 ## [v1.0.0] - 2026-12-25
+
+### English
+
+1. **Standalone Baseline & V3 Industrial Visual System**: Adopted an independent package ID with 3-certificate ARA-M joint signing for side-by-side coexistence on the same phone, featuring 4 built-in V3 industrial theme presets, a 5-tab navigation hub, OTP keycap pods, and an Android home-screen Keep-Alive widget.
+2. **Full-Channel Android VoWiFi Voice & SMS**: Enabled overseas carrier Wi-Fi Calling, SMS, and USSD over built-in OMAPI SIM slots, USB CCID readers, and BLE Bluetooth readers, releasing logical SIM channels immediately after AKA authentication with strict per-`ICCID` isolated configuration.
+3. **Card Asset Suite & Full-Channel LPA Foundation**: Added standard non-eUICC physical SIM probing, Android Keystore hardware-encrypted silent PIN unlock, Pending LPA Card Vault, dynamically rolling Keep-Alive Ledger, and anti-delete Account Binding Registry, alongside hardened OMAPI baseband-reset debounce recovery.
+4. **Telegram V3 Remote Control, Background Keep-Alive & Zero-Quota OTP Relay**: Upgraded Telegram HTML control panels with one-tap copy and automatic colored-button fallback, added background watchdog self-healing and unrestricted battery setup guidance, and delivered dual-project Cloudflare edge acceleration & E2EE OTP dashboard support with zero `kv.list` quota polling.
+5. **Automated Release Pipeline & Android 16 On-Device Verification**: Established automated multi-cert build signing, structured release notes, and standalone update-feed publishing; verified in-place upgrades, card reading, VoWiFi, background keep-alive, and Telegram remote control on physical Android 16 hardware.
+
+### 简体中文
 
 1. **全新独立基线与 V3 视觉体系**：启用独立包名与三证书联合签名支持同机共存，内置 4 套 V3 工业主题预设、5 级导航中枢、验证码键帽舱与桌面保号小组件。
 2. **全通道 Android VoWiFi 通话与短信**：打通本机 OMAPI、USB CCID 与蓝牙读卡器拉起海外运营商 Wi-Fi 通话、收发短信与 USSD，鉴权即释放通道且按单卡 ICCID 独立隔离配置。
