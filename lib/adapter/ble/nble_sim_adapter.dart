@@ -1546,7 +1546,7 @@ class NBLESimAdapter extends BaseAdapter implements BleAdapter {
       context: context,
       barrierDismissible: false,
       barrierLabel: l10n.cancel,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
+      barrierColor: PilotThemeTokens.of(context).scrim,
       transitionDuration: Duration(
         milliseconds:
             (MediaQuery.maybeOf(context)?.disableAnimations ?? false) ? 0 : 180,
@@ -1581,6 +1581,7 @@ class NBLESimAdapter extends BaseAdapter implements BleAdapter {
                       decoration: InputDecoration(
                         hintText: l10n.devicePasswordHint,
                         suffixIcon: IconButton(
+                          tooltip: l10n.password,
                           icon: Icon(
                             obscureText
                                 ? Icons.visibility_outlined
@@ -1910,7 +1911,7 @@ class _ManageDialogState extends State<_ManageDialog> {
       context: context,
       barrierDismissible: true,
       barrierLabel: l10n.cancel,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
+      barrierColor: PilotThemeTokens.of(context).scrim,
       transitionDuration: Duration(
         milliseconds:
             (MediaQuery.maybeOf(context)?.disableAnimations ?? false) ? 0 : 180,
@@ -2057,6 +2058,7 @@ class _ManageDialogState extends State<_ManageDialog> {
                   hintText: l10n.devicePasswordHint,
                   prefixIcon: const Icon(Icons.password_rounded),
                   suffixIcon: IconButton(
+                    tooltip: l10n.password,
                     icon: Icon(
                       _obscurePass
                           ? Icons.visibility_outlined
@@ -2091,7 +2093,7 @@ class _ManageDialogState extends State<_ManageDialog> {
       context: context,
       barrierDismissible: false,
       barrierLabel: isZh ? '正在写入' : 'Updating',
-      barrierColor: Colors.black.withValues(alpha: 0.62),
+      barrierColor: PilotThemeTokens.of(context).scrim,
       transitionDuration: Duration(
         milliseconds:
             (MediaQuery.maybeOf(context)?.disableAnimations ?? false) ? 0 : 180,
@@ -2150,7 +2152,7 @@ class _ManageDialogState extends State<_ManageDialog> {
           context: context,
           barrierDismissible: true,
           barrierLabel: l10n.ok,
-          barrierColor: Colors.black.withValues(alpha: 0.62),
+          barrierColor: PilotThemeTokens.of(context).scrim,
           transitionDuration: Duration(
         milliseconds:
             (MediaQuery.maybeOf(context)?.disableAnimations ?? false) ? 0 : 180,
@@ -2183,7 +2185,7 @@ class _ManageDialogState extends State<_ManageDialog> {
           context: context,
           barrierDismissible: true,
           barrierLabel: l10n.ok,
-          barrierColor: Colors.black.withValues(alpha: 0.62),
+          barrierColor: PilotThemeTokens.of(context).scrim,
           transitionDuration: Duration(
         milliseconds:
             (MediaQuery.maybeOf(context)?.disableAnimations ?? false) ? 0 : 180,

@@ -6244,6 +6244,78 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Gateway listening scope updated: {address}'**
   String gatewayLanBindUpdatedToast(String address);
+
+  /// No description provided for @profileActiveBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Active'**
+  String get profileActiveBadge;
+
+  /// No description provided for @profileTempActiveBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Temp Active'**
+  String get profileTempActiveBadge;
+
+  /// No description provided for @advancedSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Advanced Settings'**
+  String get advancedSettings;
+
+  /// No description provided for @advancedSettingsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Database backup, ISD-R AID, IMEI/TAC, and developer diagnostics'**
+  String get advancedSettingsSubtitle;
+
+  /// No description provided for @displaySettingsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Theme mode, card density, and display preferences'**
+  String get displaySettingsSubtitle;
+
+  /// No description provided for @displayHeroDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow system, light, or dark appearance with clear readability indoors and in sunlight.'**
+  String get displayHeroDescription;
+
+  /// No description provided for @clear.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get clear;
+
+  /// No description provided for @copy.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy'**
+  String get copy;
+
+  /// No description provided for @reset.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get reset;
+
+  /// No description provided for @themeFollowSystem.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow System'**
+  String get themeFollowSystem;
+
+  /// No description provided for @themeCeramicLight.
+  ///
+  /// In en, this message translates to:
+  /// **'Ceramic Light'**
+  String get themeCeramicLight;
+
+  /// No description provided for @themeObsidianDark.
+  ///
+  /// In en, this message translates to:
+  /// **'Obsidian Dark'**
+  String get themeObsidianDark;
 }
 
 class _AppLocalizationsDelegate

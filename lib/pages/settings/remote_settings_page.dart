@@ -752,6 +752,7 @@ class _RemoteSettingsPageState extends State<RemoteSettingsPage> {
               ),
             ),
             IconButton(
+              tooltip: l10n.copy,
               constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               icon: Icon(
                 Icons.copy_rounded,
@@ -769,6 +770,7 @@ class _RemoteSettingsPageState extends State<RemoteSettingsPage> {
               },
             ),
             IconButton(
+              tooltip: l10n.delete,
               constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               icon: Icon(
                 Icons.delete_outline_rounded,

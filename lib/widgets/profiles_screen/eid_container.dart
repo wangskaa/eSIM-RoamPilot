@@ -77,7 +77,7 @@ class EidContainer extends StatelessWidget {
     if (eid == null && status == null) return const SizedBox.shrink();
 
     final tokens = PilotThemeTokens.of(context);
-    final isTinyScreen = MediaQuery.of(context).size.width < 360;
+    final isTinyScreen = MediaQuery.sizeOf(context).width < 360;
     final freeBytes = extCardResource?.freeNonVolatileMemory ?? 0;
 
     return Material(

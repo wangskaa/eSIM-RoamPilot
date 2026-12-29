@@ -9,6 +9,7 @@ import '../services/es9plus_service.dart';
 import '../widgets/signing_confirmation_dialog.dart';
 import '../main.dart';
 import '../settings/app_settings.dart';
+import '../theme/pilot_theme_tokens.dart';
 import '../utils/foreground_card_session.dart';
 import '../utils/imei_codec.dart';
 import 'package:logging/logging.dart';
@@ -72,8 +73,8 @@ class SigningLogic {
       context: currentContext,
       barrierDismissible: false,
       barrierLabel: 'Authorize Signing',
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      transitionDuration: const Duration(milliseconds: 180),
+      barrierColor: PilotThemeTokens.of(currentContext).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(currentContext),
       pageBuilder: (context, anim1, anim2) => SigningConfirmationDialog(
         smdpAddress: smdpAddress,
         matchingId: matchingId,

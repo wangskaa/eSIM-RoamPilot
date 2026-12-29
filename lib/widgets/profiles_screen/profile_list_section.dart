@@ -381,9 +381,7 @@ class _ProfileListSectionState extends State<ProfileListSection> {
                         crossAxisSpacing: crossAxisSpacing,
                         itemBuilder: (context, index) {
                           final p = vaultProfiles[index];
-                          return RepaintBoundary(
-                            child: _buildCard(p, compactMode: compactMode),
-                          );
+                          return _buildCard(p, compactMode: compactMode);
                         },
                         childCount: vaultProfiles.length,
                       )
@@ -438,9 +436,7 @@ class _ProfileListSectionState extends State<ProfileListSection> {
             sliver: SliverList(
               delegate: SliverChildBuilderDelegate((context, index) {
                 final p = vaultProfiles[index];
-                return RepaintBoundary(
-                  child: _buildCard(p, compactMode: compactMode),
-                );
+                return _buildCard(p, compactMode: compactMode);
               }, childCount: vaultProfiles.length),
             ),
           ),

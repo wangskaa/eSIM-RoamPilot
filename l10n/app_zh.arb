@@ -1319,5 +1319,17 @@
         "type": "String"
       }
     }
-  }
+  },
+  "profileActiveBadge": "驻网中",
+  "profileTempActiveBadge": "临时驻网",
+  "advancedSettings": "高级设置",
+  "advancedSettingsSubtitle": "数据库备份、ISD-R AID、IMEI/TAC 与开发者诊断",
+  "displaySettingsSubtitle": "明暗外观、卡片密度与数值显示偏好",
+  "displayHeroDescription": "支持跟随系统、浅色与深色外观，室内暗光与户外阳光下均清晰易读。",
+  "clear": "清除",
+  "copy": "复制",
+  "reset": "重置",
+  "themeFollowSystem": "跟随系统",
+  "themeCeramicLight": "陶瓷白钛",
+  "themeObsidianDark": "黑曜暗钛"
 }

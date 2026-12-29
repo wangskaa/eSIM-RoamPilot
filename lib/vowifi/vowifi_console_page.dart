@@ -11,6 +11,7 @@ import '../adapter/composite_adapter.dart';
 import '../adapter/euicc_adapter.dart';
 import '../adapter/omapi/omapi_adapter.dart';
 import '../data/carrier_directory.dart';
+import '../l10n/app_localizations.dart';
 import '../services/card_ledger_service.dart';
 import '../services/profile_metadata_service.dart';
 import '../services/proxy_linkage_service.dart';
@@ -24,6 +25,7 @@ import '../widgets/common/pilot_visuals.dart';
 import '../widgets/common/simple_dialog_container.dart';
 import '../widgets/profiles_screen/ble_scan_dialog.dart';
 import '../widgets/sim_pin_dialog.dart';
+import '../widgets/styled_header_scaffold.dart';
 import 'call_history_page.dart';
 import 'call_store.dart';
 import 'conversations.dart';
@@ -87,6 +89,9 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
   final VoWifiSettingsStore _settingsStore = VoWifiSettingsStore();
   final AppSettings _appSettings = AppSettings();
 
+  static final RegExp _digitMaskPattern = RegExp(r'\d');
+  static final RegExp _iccidScopePattern = RegExp(r'^\d{18,20}[fF]?$');
+
   final TextEditingController _epdgCtrl = TextEditingController();
   final TextEditingController _epdgPortCtrl = TextEditingController();
   final TextEditingController _proxyCtrl = TextEditingController();
@@ -97,7 +102,6 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
   final TextEditingController _smsPeerCtrl = TextEditingController();
   final TextEditingController _smsBodyCtrl = TextEditingController();
   final TextEditingController _smsSearchCtrl = TextEditingController();
-  final ScrollController _logScrollCtrl = ScrollController();
 
   List<Reader> _readers = const [];
   Reader? _selectedReader;
@@ -121,7 +125,7 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
   }
 
   String _maskPhone(String value) =>
-      _privacyMasked ? value.replaceAll(RegExp(r'\d'), '•') : value;
+      _privacyMasked ? value.replaceAll(_digitMaskPattern, '•') : value;
 
   String _maskPrivateText(String value, String hiddenLabel) =>
       _privacyMasked ? hiddenLabel : value;
@@ -187,9 +191,6 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
     }
     setState(() => _dialNumber = text.substring(0, text.length - 1));
   }
-
-  // Log viewer filters
-  String _logFilter = 'all'; // all | stage | error
 
   // Offline & live stores
   List<Map<String, Object?>> _allMessages = const [];
@@ -275,7 +276,7 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
   String get _configScopeLabel {
     final scope = _configScope;
     if (scope == VoWifiSettingsStore.defaultScope) return '全局默认配置';
-    if (RegExp(r'^\d{18,20}[fF]?$').hasMatch(scope)) {
+    if (_iccidScopePattern.hasMatch(scope)) {
       final alias = VoWifiSessionOwner.instance.aliasForIccid(scope) ??
           _sqlAliasesByCanonicalIccid[VoWifiSessionOwner.canonicalIccid(scope)] ??
           _effectiveCardAlias;
@@ -313,7 +314,6 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
 
     VoWifiSessionOwner.instance.addListener(_onServiceChanged);
     widget.serviceOverride?.addListener(_onServiceChanged);
-    _logStore.addListener(_onLogsChanged);
     _appSettings.addListener(_onPrivacyChanged);
     _msgSub = VoWifiMessageStore.changes.listen((_) => unawaited(_loadMessages()));
     _callSub = VoWifiCallStore.changes.listen((_) => unawaited(_loadCalls()));
@@ -394,7 +394,6 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
     _callSub?.cancel();
     VoWifiSessionOwner.instance.removeListener(_onServiceChanged);
     widget.serviceOverride?.removeListener(_onServiceChanged);
-    _logStore.removeListener(_onLogsChanged);
     _appSettings.removeListener(_onPrivacyChanged);
     _tabController.removeListener(_onTabChanged);
     _tabController.dispose();
@@ -408,7 +407,6 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
     _smsPeerCtrl.dispose();
     _smsBodyCtrl.dispose();
     _smsSearchCtrl.dispose();
-    _logScrollCtrl.dispose();
     super.dispose();
   }
 
@@ -438,11 +436,11 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
   }
 
   double _tabBottomPadding(BuildContext context) {
-    final media = MediaQuery.of(context);
-    final dockPad = widget.embeddedInMainTab && media.size.width < 840
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final dockPad = widget.embeddedInMainTab && screenWidth < 840
         ? 96.0
         : 24.0;
-    return dockPad + media.padding.bottom;
+    return dockPad + MediaQuery.paddingOf(context).bottom;
   }
 
   Widget _buildPanel(
@@ -465,19 +463,6 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
       ),
       child: Material(type: MaterialType.transparency, child: child),
     );
-  }
-
-  void _onLogsChanged() {
-    if (!mounted) return;
-    setState(() {});
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_logScrollCtrl.hasClients) return;
-      _logScrollCtrl.animateTo(
-        _logScrollCtrl.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 160),
-        curve: Curves.easeOut,
-      );
-    });
   }
 
   Future<void> _refreshReaders({bool force = false}) async {
@@ -914,8 +899,8 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
       context: context,
       barrierDismissible: true,
       barrierLabel: '关闭',
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      transitionDuration: const Duration(milliseconds: 180),
+      barrierColor: PilotThemeTokens.of(context).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context),
       pageBuilder: (ctx, anim1, anim2) => StatefulBuilder(
         builder: (context, setModal) {
           final tokens = PilotThemeTokens.of(context);
@@ -1226,7 +1211,7 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
           final tokens = PilotThemeTokens.of(ctx);
           return SafeArea(
             child: SizedBox(
-              height: MediaQuery.of(ctx).size.height * 0.65,
+              height: MediaQuery.sizeOf(ctx).height * 0.65,
               child: Column(
                 children: [
                   Padding(
@@ -1491,118 +1476,104 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
         .where((m) => m['direction'] == 'incoming' && m['is_read'] == 0)
         .length;
 
-    final scaffold = Scaffold(
-      backgroundColor: tokens.background,
-      appBar: AppBar(
-        primary: !widget.embeddedInMainTab,
-        toolbarHeight: widget.embeddedInMainTab ? 46 : kToolbarHeight,
-        backgroundColor: tokens.surface,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        automaticallyImplyLeading: !widget.embeddedInMainTab,
-        titleSpacing: widget.embeddedInMainTab ? 16 : 0,
-        title: Row(
-          children: [
-            Flexible(
-              child: Text(
-                'Wi-Fi 通话',
-                overflow: TextOverflow.ellipsis,
-                style: AppTheme.defaultFont(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.3,
-                  color: tokens.textPrimary,
-                ),
+    final effectiveContext = widget.embeddedInMainTab
+        ? context
+        : context;
+    final scaffold = StyledHeaderScaffold(
+      showBackButton: !widget.embeddedInMainTab && Navigator.canPop(effectiveContext),
+      compact: widget.embeddedInMainTab,
+      titleWidget: Row(
+        children: [
+          Flexible(
+            child: Text(
+              'Wi-Fi 通话',
+              overflow: TextOverflow.ellipsis,
+              style: AppTheme.defaultFont(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
+                color: tokens.textPrimary,
               ),
             ),
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: tokens.semanticPillDecoration(statusColor),
-              child: Text(
-                _statusBadgeLabel(),
-                style: tokens.tabularStyle(
-                  fontSize: 11,
-                  color: statusColor,
-                  fontWeight: FontWeight.w700,
-                ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: tokens.semanticPillDecoration(statusColor),
+            child: Text(
+              _statusBadgeLabel(),
+              style: tokens.tabularStyle(
+                fontSize: 11,
+                color: statusColor,
+                fontWeight: FontWeight.w700,
               ),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        IconButton(
+          key: const ValueKey('vowifi-console-privacy-toggle'),
+          tooltip: _privacyMasked ? '显示号码与短信明文' : '开启截图打码',
+          color: _privacyMasked ? tokens.primary : tokens.textSecondary,
+          onPressed: () =>
+              setState(() => _privacyMasked = !_privacyMasked),
+          icon: Icon(
+            _privacyMasked
+                ? Icons.visibility_off_outlined
+                : Icons.visibility_outlined,
+            size: 20,
+          ),
+        ),
+        IconButton(
+          tooltip: '刷新读卡器',
+          color: tokens.textSecondary,
+          onPressed: _loadingReaders ? null : () => _refreshReaders(force: true),
+          icon: _loadingReaders
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.refresh_rounded, size: 20),
+        ),
+        if (!PlatformX.isLinux && AppSettings().enableBleConnector)
+          IconButton(
+            tooltip: '扫描蓝牙读卡器',
+            color: tokens.textSecondary,
+            onPressed: _scanBluetooth,
+            icon: const Icon(Icons.bluetooth_searching_rounded, size: 20),
+          ),
+      ],
+      bottom: Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: PilotSegmentedBar(
+          compact: true,
+          selectedIndex: _tabController.index,
+          onChanged: _tabController.animateTo,
+          items: [
+            const PilotSegmentItem(
+              key: ValueKey('vowifi-console-tab-connect'),
+              label: '连接日志',
+              icon: Icons.graphic_eq_rounded,
+            ),
+            PilotSegmentItem(
+              key: const ValueKey('vowifi-console-tab-messages'),
+              label: '信息',
+              icon: Icons.chat_bubble_outline_rounded,
+              badgeText: unreadMsgCount > 0 ? '$unreadMsgCount' : null,
+            ),
+            const PilotSegmentItem(
+              key: ValueKey('vowifi-console-tab-dialer'),
+              label: '拨号键盘',
+              icon: Icons.dialpad_rounded,
+            ),
+            const PilotSegmentItem(
+              key: ValueKey('vowifi-console-tab-config'),
+              label: '配置',
+              icon: Icons.tune_rounded,
             ),
           ],
-        ),
-        actions: [
-          IconButton(
-            key: const ValueKey('vowifi-console-privacy-toggle'),
-            tooltip: _privacyMasked ? '显示号码与短信明文' : '开启截图打码',
-            color: _privacyMasked ? tokens.primary : tokens.textSecondary,
-            onPressed: () =>
-                setState(() => _privacyMasked = !_privacyMasked),
-            icon: Icon(
-              _privacyMasked
-                  ? Icons.visibility_off_outlined
-                  : Icons.visibility_outlined,
-              size: 20,
-            ),
-          ),
-          IconButton(
-            tooltip: '刷新读卡器',
-            color: tokens.textSecondary,
-            onPressed: _loadingReaders ? null : () => _refreshReaders(force: true),
-            icon: _loadingReaders
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.refresh_rounded, size: 20),
-          ),
-          if (!PlatformX.isLinux && AppSettings().enableBleConnector)
-            IconButton(
-              tooltip: '扫描蓝牙读卡器',
-              color: tokens.textSecondary,
-              onPressed: _scanBluetooth,
-              icon: const Icon(Icons.bluetooth_searching_rounded, size: 20),
-            ),
-        ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(52),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-            decoration: BoxDecoration(
-              color: tokens.surface,
-              border: Border(
-                bottom: BorderSide(color: tokens.borderSubtle, width: 1),
-              ),
-            ),
-            child: PilotSegmentedBar(
-              compact: true,
-              selectedIndex: _tabController.index,
-              onChanged: _tabController.animateTo,
-              items: [
-                const PilotSegmentItem(
-                  key: ValueKey('vowifi-console-tab-connect'),
-                  label: '连接日志',
-                  icon: Icons.graphic_eq_rounded,
-                ),
-                PilotSegmentItem(
-                  key: const ValueKey('vowifi-console-tab-messages'),
-                  label: '信息',
-                  icon: Icons.chat_bubble_outline_rounded,
-                  badgeText: unreadMsgCount > 0 ? '$unreadMsgCount' : null,
-                ),
-                const PilotSegmentItem(
-                  key: ValueKey('vowifi-console-tab-dialer'),
-                  label: '拨号键盘',
-                  icon: Icons.dialpad_rounded,
-                ),
-                const PilotSegmentItem(
-                  key: ValueKey('vowifi-console-tab-config'),
-                  label: '配置',
-                  icon: Icons.tune_rounded,
-                ),
-              ],
-            ),
-          ),
         ),
       ),
       body: TabBarView(
@@ -1645,16 +1616,6 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
         : _proxyCtrl.text.trim();
     final ikeStage = service?.status['ike_stage']?.toString() ?? '';
 
-    final filteredLogs = _logStore.entries.where((e) {
-      if (_logFilter == 'error') {
-        return e.level == VoWifiLogLevel.error || e.level == VoWifiLogLevel.warn;
-      }
-      if (_logFilter == 'stage') {
-        return e.level != VoWifiLogLevel.info;
-      }
-      return true;
-    }).toList(growable: false);
-
     final tokens = PilotThemeTokens.of(context);
     return ListView(
       padding: EdgeInsets.fromLTRB(14, 12, 14, _tabBottomPadding(context)),
@@ -1674,7 +1635,8 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                   Expanded(
                     child: Text(
                       '选择 SIM 读卡器 / 卡槽',
-                      style: theme.textTheme.titleSmall?.copyWith(
+                      style: TextStyle(
+                        fontSize: 14.5,
                         fontWeight: FontWeight.w700,
                         color: tokens.textPrimary,
                       ),
@@ -1696,7 +1658,8 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                   children: [
                     Text(
                       '暂未发现可用读卡器。可插入 USB CCID 读卡器、扫描蓝牙读卡器，或在 Android 设备上刷新本机 SIM 卡槽。',
-                      style: theme.textTheme.bodySmall?.copyWith(
+                      style: TextStyle(
+                        fontSize: 12.5,
                         color: tokens.textSecondary,
                       ),
                     ),
@@ -1753,7 +1716,9 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                   const SizedBox(height: 8),
                   Text(
                     '本机卡槽模式通过 Android OMAPI 逻辑通道访问 USIM / ISIM；要求卡内 ARA-M 白名单放行本应用签名（如 eSTK / 9eSIM / Xesim 等可写 eSIM）。如被普通运营商实体卡拒绝，请改用 USB / 蓝牙读卡器。',
-                    style: theme.textTheme.bodySmall?.copyWith(
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.45,
                       color: tokens.textSecondary,
                     ),
                   ),
@@ -1786,7 +1751,8 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                           service != null && (service.active || service.busy)
                               ? VoWifiLogStore.describePhase(service.phase)
                               : '准备就绪 · 点击下方一键拉起 Wi-Fi 通话',
-                          style: theme.textTheme.titleSmall?.copyWith(
+                          style: TextStyle(
+                            fontSize: 14.5,
                             fontWeight: FontWeight.w700,
                             color: tokens.textPrimary,
                           ),
@@ -1794,7 +1760,8 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                         if (ikeStage.isNotEmpty && active && !service!.registered)
                           Text(
                             VoWifiLogStore.describeIkeStage(ikeStage),
-                            style: theme.textTheme.bodySmall?.copyWith(
+                            style: TextStyle(
+                              fontSize: 12,
                               color: tokens.primary,
                             ),
                           ),
@@ -1856,7 +1823,9 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                             children: [
                               Text(
                                 '本机号码 (MSISDN)',
-                                style: theme.textTheme.labelSmall?.copyWith(
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
                                   color: tokens.textSecondary,
                                 ),
                               ),
@@ -1914,19 +1883,20 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                     key: const ValueKey('vowifi-console-launch-btn'),
                     style: FilledButton.styleFrom(
                       minimumSize: const Size(0, 48),
-                      backgroundColor: active ? tokens.danger : null,
-                      foregroundColor: active ? Colors.white : null,
+                      backgroundColor:
+                          active ? tokens.danger : tokens.primarySolid,
+                      foregroundColor: tokens.switchThumbOn,
                     ),
                     onPressed: (busy && !active)
                         ? null
                         : (active ? _stopVoWifi : _startVoWifi),
                     icon: busy
-                        ? const SizedBox(
+                        ? SizedBox(
                             width: 18,
                             height: 18,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: Colors.white,
+                              color: tokens.switchThumbOn,
                             ),
                           )
                         : Icon(
@@ -2045,135 +2015,11 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
         ),
 
         // 3. Live Connection Logs Terminal Card
-        _buildPanel(
-          tokens,
-          key: const ValueKey('vowifi-console-logs-card'),
-          margin: EdgeInsets.zero,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  PilotIconBox(
-                    icon: Icons.terminal_rounded,
-                    tone: tokens.cyan,
-                    size: 32,
-                    iconSize: 16,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      '实时连接日志 (${_logStore.entries.length})',
-                      style: tokens.tabularStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: tokens.textPrimary,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: '全屏查看日志',
-                    onPressed: _openFullScreenLogs,
-                    icon: const Icon(Icons.open_in_full_rounded, size: 18),
-                  ),
-                  IconButton(
-                    tooltip: '复制全部日志',
-                    onPressed: _logStore.entries.isEmpty
-                        ? null
-                        : () => _copyText(
-                              _logStore.exportText(),
-                              '已复制 ${_logStore.entries.length} 条连接日志',
-                            ),
-                    icon: const Icon(Icons.copy_all_rounded, size: 18),
-                  ),
-                  IconButton(
-                    tooltip: '清空日志',
-                    onPressed: _logStore.entries.isEmpty ? null : _logStore.clear,
-                    icon: const Icon(Icons.delete_sweep_outlined, size: 18),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 6,
-                children: [
-                  for (final item in const [
-                    ('all', '全部'),
-                    ('stage', '关键阶段'),
-                    ('error', '警告/错误'),
-                  ])
-                    ChoiceChip(
-                      label: Text(item.$2),
-                      selected: _logFilter == item.$1,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) => setState(() => _logFilter = item.$1),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Container(
-                height: 250,
-                width: double.infinity,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: tokens.cockpitSurface,
-                  borderRadius: BorderRadius.circular(tokens.mediumRadius),
-                  border: Border.all(color: tokens.border),
-                ),
-                child: filteredLogs.isEmpty
-                    ? Center(
-                        child: Text(
-                          '点击上方「拉起 Wi-Fi 通话」后，这里将实时输出\nSIM / OMAPI / APDU / IKEv2 / EAP-AKA / IPsec / IMS SIP 全链路日志。',
-                          textAlign: TextAlign.center,
-                          style: tokens.monoStyle(
-                            fontSize: 12,
-                            color: tokens.textSecondary,
-                          ),
-                        ),
-                      )
-                    : ListView.builder(
-                        controller: _logScrollCtrl,
-                        itemCount: filteredLogs.length,
-                        itemBuilder: (_, idx) {
-                          final entry = filteredLogs[idx];
-                          final color = switch (entry.level) {
-                            VoWifiLogLevel.error => tokens.danger,
-                            VoWifiLogLevel.warn => tokens.warning,
-                            VoWifiLogLevel.success => tokens.success,
-                            VoWifiLogLevel.stage => tokens.primary,
-                            VoWifiLogLevel.info => tokens.textPrimary,
-                          };
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 4),
-                            child: SelectableText.rich(
-                              TextSpan(
-                                style: tokens.monoStyle(fontSize: 11.5),
-                                children: [
-                                  TextSpan(
-                                    text: '${entry.formattedTime} ',
-                                    style: TextStyle(
-                                      color: tokens.textTertiary,
-                                    ),
-                                  ),
-                                  TextSpan(
-                                    text: '[${entry.tag}] ',
-                                    style: TextStyle(
-                                      color: color,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  TextSpan(
-                                    text: entry.message,
-                                    style: TextStyle(color: color),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-              ),
-            ],
+        RepaintBoundary(
+          child: _VoWifiLiveLogPanel(
+            logStore: _logStore,
+            onOpenFullScreen: _openFullScreenLogs,
+            onCopyText: _copyText,
           ),
         ),
       ],
@@ -2206,10 +2052,11 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                   fit: BoxFit.scaleDown,
                   child: Text(
                     stages[i],
-                    style: theme.textTheme.labelSmall?.copyWith(
+                    style: tokens.tabularStyle(
+                      fontSize: 11.5,
                       fontWeight: (i + 1) <= currentStep
                           ? FontWeight.w700
-                          : FontWeight.w500,
+                          : FontWeight.w600,
                       color: (i + 1) < currentStep ||
                               (currentStep == 4 && !hasError)
                           ? tokens.success
@@ -2297,7 +2144,7 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
                     backgroundColor: tokens.success,
-                    foregroundColor: Colors.white,
+                    foregroundColor: tokens.switchThumbOn,
                   ),
                   onPressed: () => _runCallCommand('answer'),
                   icon: const Icon(Icons.call_rounded),
@@ -2306,7 +2153,7 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
                     backgroundColor: tokens.danger,
-                    foregroundColor: Colors.white,
+                    foregroundColor: tokens.switchThumbOn,
                   ),
                   onPressed: () => _runCallCommand('reject'),
                   icon: const Icon(Icons.call_end_rounded),
@@ -2335,7 +2182,7 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
                     backgroundColor: tokens.danger,
-                    foregroundColor: Colors.white,
+                    foregroundColor: tokens.switchThumbOn,
                   ),
                   onPressed: () => _runCallCommand('hangup'),
                   icon: const Icon(Icons.call_end_rounded),
@@ -2399,7 +2246,8 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                     Expanded(
                       child: Text(
                         '发送 VoWiFi 短信',
-                        style: theme.textTheme.titleSmall?.copyWith(
+                        style: TextStyle(
+                          fontSize: 14.5,
                           fontWeight: FontWeight.w700,
                           color: tokens.textPrimary,
                         ),
@@ -2457,7 +2305,7 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                       tooltip: '发送短信',
                       style: IconButton.styleFrom(
                         backgroundColor: tokens.primarySolid,
-                        foregroundColor: Colors.white,
+                        foregroundColor: tokens.switchThumbOn,
                         minimumSize: const Size(48, 46),
                       ),
                       onPressed: canSend &&
@@ -2466,12 +2314,12 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                           ? _sendSms
                           : null,
                       icon: _sendingSms
-                          ? const SizedBox(
+                          ? SizedBox(
                               width: 18,
                               height: 18,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: Colors.white,
+                                color: tokens.switchThumbOn,
                               ),
                             )
                           : const Icon(Icons.send_rounded),
@@ -2499,6 +2347,7 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                       ),
                       suffixIcon: _smsSearchCtrl.text.isNotEmpty
                           ? IconButton(
+                              tooltip: AppLocalizations.of(context)?.clear ?? 'Clear',
                               onPressed: () {
                                 _smsSearchCtrl.clear();
                                 setState(() {});
@@ -2572,40 +2421,18 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
           const SizedBox(height: 10),
 
           if (_messagesLoading)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 32),
-              child: Center(child: CircularProgressIndicator()),
+            const Column(
+              children: [
+                PilotSkeletonCard(lines: 2),
+                PilotSkeletonCard(lines: 2),
+              ],
             )
           else if (conversations.isEmpty)
-            _buildPanel(
-              tokens,
-              margin: EdgeInsets.zero,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
-              child: Column(
-                children: [
-                  Icon(
-                    Icons.sms_outlined,
-                    size: 40,
-                    color: tokens.textTertiary,
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    '暂无 VoWiFi 短信记录',
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      color: tokens.textPrimary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '拉起 Wi-Fi 通话后，收到的海外验证码与发送记录都会自动保存在本机并支持离线查阅。',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: tokens.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
+            PilotEmptyState(
+              icon: Icons.sms_outlined,
+              tone: tokens.primary,
+              title: '暂无 VoWiFi 短信记录',
+              subtitle: '拉起 Wi-Fi 通话后，收到的海外验证码与发送记录都会自动保存在本机并支持离线查阅。',
             )
           else
             _buildPanel(
@@ -2706,7 +2533,7 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
         final tokens = PilotThemeTokens.of(ctx);
         return SafeArea(
           child: SizedBox(
-            height: MediaQuery.of(ctx).size.height * 0.72,
+            height: MediaQuery.sizeOf(ctx).height * 0.72,
             child: Column(
               children: [
                 ListTile(
@@ -2791,7 +2618,7 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                                   Text(
                                     '$stateZh · ${(msg['at']?.toString() ?? '').replaceFirst('T', ' ').split('.').first}',
                                     style: tokens.tabularStyle(
-                                      fontSize: 10.5,
+                                      fontSize: 11,
                                       color: tokens.textTertiary,
                                     ),
                                   ),
@@ -2874,7 +2701,8 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                     callReady
                         ? 'VoWiFi 语音通话已就绪，可直接拨号或发送 USSD'
                         : '未连接 Wi-Fi 通话：可先输入号码，点击「去连接」拉起后拨打',
-                    style: theme.textTheme.bodySmall?.copyWith(
+                    style: TextStyle(
+                      fontSize: 12.5,
                       color: tokens.textPrimary,
                     ),
                   ),
@@ -2891,8 +2719,11 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
         // Number display bar
         _buildPanel(
           tokens,
-          margin: const EdgeInsets.only(bottom: 14),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          margin: EdgeInsets.only(bottom: widget.embeddedInMainTab ? 10 : 14),
+          padding: EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: widget.embeddedInMainTab ? 6 : 10,
+          ),
           child: Row(
             children: [
               IconButton(
@@ -2927,7 +2758,9 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                     filled: false,
                     isDense: true,
                     hintText: inCall ? '点击按键发送 DTMF' : '输入号码或 USSD',
-                    hintStyle: theme.textTheme.titleMedium?.copyWith(
+                    hintStyle: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
                       color: tokens.textTertiary,
                     ),
                   ),
@@ -2965,15 +2798,18 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                   [('*', ''), ('0', '+'), ('#', '')],
                 ])
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
+                    padding: EdgeInsets.only(
+                      bottom: widget.embeddedInMainTab ? 8 : 12,
+                    ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                       children: [
-                        for (final key in row) _buildDialKey(theme, key.$1, key.$2, inCall),
+                        for (final key in row)
+                          _buildDialKey(theme, key.$1, key.$2, inCall),
                       ],
                     ),
                   ),
-                const SizedBox(height: 6),
+                SizedBox(height: widget.embeddedInMainTab ? 2 : 6),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
@@ -3002,7 +2838,14 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                           icon: const Icon(Icons.history_rounded),
                         ),
                         const SizedBox(height: 4),
-                        Text('通话记录', style: theme.textTheme.labelSmall),
+                        Text(
+                          '通话记录',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: tokens.textSecondary,
+                          ),
+                        ),
                       ],
                     ),
                     // Green Dial button
@@ -3016,8 +2859,11 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                                 callReady && _dialNumber.trim().isNotEmpty
                                 ? tokens.success
                                 : tokens.success.withValues(alpha: 0.4),
-                            foregroundColor: Colors.white,
-                            minimumSize: const Size(68, 68),
+                            foregroundColor: tokens.switchThumbOn,
+                            minimumSize: Size(
+                              widget.embeddedInMainTab ? 62 : 68,
+                              widget.embeddedInMainTab ? 62 : 68,
+                            ),
                           ),
                           onPressed: () {
                             final num = _dialNumber.trim();
@@ -3056,7 +2902,14 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                           icon: const Icon(Icons.call_rounded, size: 30),
                         ),
                         const SizedBox(height: 4),
-                        Text('拨打', style: theme.textTheme.labelSmall),
+                        Text(
+                          '拨打',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: tokens.textSecondary,
+                          ),
+                        ),
                       ],
                     ),
                     // USSD button
@@ -3075,7 +2928,14 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                           icon: const Icon(Icons.tag_rounded),
                         ),
                         const SizedBox(height: 4),
-                        Text('USSD', style: theme.textTheme.labelSmall),
+                        Text(
+                          'USSD',
+                          style: tokens.tabularStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.textSecondary,
+                          ),
+                        ),
                       ],
                     ),
                   ],
@@ -3100,7 +2960,8 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                   Expanded(
                     child: Text(
                       '最近通话 (${_allCalls.length})',
-                      style: theme.textTheme.titleSmall?.copyWith(
+                      style: tokens.tabularStyle(
+                        fontSize: 14.5,
                         fontWeight: FontWeight.w700,
                         color: tokens.textPrimary,
                       ),
@@ -3126,16 +2987,17 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                 ],
               ),
               if (_callsLoading)
-                const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: Center(child: CircularProgressIndicator()),
+                const PilotSkeletonCard(
+                  lines: 2,
+                  margin: EdgeInsets.only(top: 8),
                 )
               else if (_allCalls.isEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   child: Text(
                     '暂无 VoWiFi 通话记录，呼入或拨出后将自动记录。',
-                    style: theme.textTheme.bodySmall?.copyWith(
+                    style: TextStyle(
+                      fontSize: 12.5,
                       color: tokens.textSecondary,
                     ),
                   ),
@@ -3217,8 +3079,8 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
               }
             : null,
         child: SizedBox(
-          width: 72,
-          height: 72,
+          width: widget.embeddedInMainTab ? 62 : 72,
+          height: widget.embeddedInMainTab ? 62 : 72,
           child: FittedBox(
             fit: BoxFit.scaleDown,
             child: Padding(
@@ -3237,8 +3099,9 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                   if (letters.isNotEmpty)
                     Text(
                       letters,
-                      style: theme.textTheme.labelSmall?.copyWith(
+                      style: TextStyle(
                         fontSize: 11,
+                        fontWeight: FontWeight.w700,
                         letterSpacing: 1.1,
                         color: tokens.textSecondary,
                       ),
@@ -3316,7 +3179,8 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                   Expanded(
                     child: Text(
                       '当前生效配置查看',
-                      style: theme.textTheme.titleSmall?.copyWith(
+                      style: TextStyle(
+                        fontSize: 14.5,
                         fontWeight: FontWeight.w700,
                         color: tokens.textPrimary,
                       ),
@@ -3355,7 +3219,8 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
               children: [
                 Text(
                   'Android 语音与来电通知权限检查',
-                  style: theme.textTheme.titleSmall?.copyWith(
+                  style: TextStyle(
+                    fontSize: 14.5,
                     fontWeight: FontWeight.w700,
                     color: tokens.textPrimary,
                   ),
@@ -3363,7 +3228,8 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                 const SizedBox(height: 6),
                 Text(
                   'VoWiFi 语音通话需要麦克风权限，后台收短信与锁屏来电响铃需要通知权限。',
-                  style: theme.textTheme.bodySmall?.copyWith(
+                  style: TextStyle(
+                    fontSize: 12.5,
                     color: tokens.textSecondary,
                   ),
                 ),
@@ -3419,7 +3285,8 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
             children: [
               Text(
                 '常用海外运营商一键预设',
-                style: theme.textTheme.titleSmall?.copyWith(
+                style: TextStyle(
+                  fontSize: 14.5,
                   fontWeight: FontWeight.w700,
                   color: tokens.textPrimary,
                 ),
@@ -3427,7 +3294,9 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
               const SizedBox(height: 4),
               Text(
                 '点选可快速切换对应网络模式。内置已包含 1,300+ 运营商官方模板（含 Three UK 证书校验、多节点回退与重定向），推荐保持 ePDG 留空自动匹配。',
-                style: theme.textTheme.bodySmall?.copyWith(
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.45,
                   color: tokens.textSecondary,
                 ),
               ),
@@ -3498,7 +3367,8 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
             children: [
               Text(
                 '修改连接参数',
-                style: theme.textTheme.titleSmall?.copyWith(
+                style: TextStyle(
+                  fontSize: 14.5,
                   fontWeight: FontWeight.w700,
                   color: tokens.textPrimary,
                 ),
@@ -3518,6 +3388,7 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                           hintText: '留空自动按 MCC/MNC 推导',
                           suffixIcon: _epdgCtrl.text.isNotEmpty
                               ? IconButton(
+                                  tooltip: AppLocalizations.of(context)?.clear ?? 'Clear',
                                   onPressed: () =>
                                       setState(() => _epdgCtrl.clear()),
                                   icon: const Icon(Icons.clear, size: 18),
@@ -3545,6 +3416,7 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                           hintText: '500',
                           suffixIcon: _epdgPortCtrl.text.isNotEmpty
                               ? IconButton(
+                                  tooltip: AppLocalizations.of(context)?.clear ?? 'Clear',
                                   onPressed: () =>
                                       setState(() => _epdgPortCtrl.clear()),
                                   icon: const Icon(Icons.clear, size: 16),
@@ -3611,6 +3483,7 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                     hintText: 'socks5://127.0.0.1:7890',
                     suffixIcon: _proxyCtrl.text.isNotEmpty
                         ? IconButton(
+                            tooltip: AppLocalizations.of(context)?.clear ?? 'Clear',
                             onPressed: () => setState(() => _proxyCtrl.clear()),
                             icon: const Icon(Icons.clear, size: 18),
                           )
@@ -3662,6 +3535,7 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                         hintText: '如 +447785016005',
                         suffixIcon: _smscCtrl.text.isNotEmpty
                             ? IconButton(
+                                tooltip: AppLocalizations.of(context)?.clear ?? 'Clear',
                                 onPressed: () =>
                                     setState(() => _smscCtrl.clear()),
                                 icon: const Icon(Icons.clear, size: 16),
@@ -3692,17 +3566,9 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                 },
               ),
               const SizedBox(height: 10),
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                childrenPadding: const EdgeInsets.only(top: 6, bottom: 4),
-                title: Text(
-                  '高级策略覆盖（YAML，可选）',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: tokens.textSecondary,
-                  ),
-                ),
+              PilotCollapsibleSection(
+                flat: true,
+                title: '高级策略覆盖（YAML，可选）',
                 children: [
                   PilotLabeledField(
                     label: 'carrier_overrides YAML（留空自动采用稳定保活策略）',
@@ -3717,6 +3583,7 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                             'carrier_overrides:\n  "234/15":\n    nat_keepalive_seconds: 20\n    ims_transport: tcp',
                         suffixIcon: _yamlOverridesCtrl.text.isNotEmpty
                             ? IconButton(
+                                tooltip: AppLocalizations.of(context)?.clear ?? 'Clear',
                                 onPressed: () => setState(
                                   () => _yamlOverridesCtrl.clear(),
                                 ),
@@ -3754,12 +3621,12 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
                             ? null
                             : () => _saveSettings(showToast: true),
                         icon: _savingSettings
-                            ? const SizedBox(
+                            ? SizedBox(
                                 width: 16,
                                 height: 16,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  color: Colors.white,
+                                  color: tokens.switchThumbOn,
                                 ),
                               )
                             : const Icon(Icons.save_rounded, size: 18),
@@ -3840,78 +3707,342 @@ class _VoWifiConsolePageState extends State<VoWifiConsolePage>
   }
 }
 
-class _FullScreenVoWifiLogsPage extends StatelessWidget {
+class _VoWifiLiveLogPanel extends StatefulWidget {
+  const _VoWifiLiveLogPanel({
+    required this.logStore,
+    required this.onOpenFullScreen,
+    required this.onCopyText,
+  });
+
+  final VoWifiLogStore logStore;
+  final VoidCallback onOpenFullScreen;
+  final Future<void> Function(String text, String toastMessage) onCopyText;
+
+  @override
+  State<_VoWifiLiveLogPanel> createState() => _VoWifiLiveLogPanelState();
+}
+
+class _VoWifiLiveLogPanelState extends State<_VoWifiLiveLogPanel> {
+  static const Duration _coalesceInterval = Duration(milliseconds: 140);
+
+  final ScrollController _scrollCtrl = ScrollController();
+  Timer? _flushTimer;
+  String _logFilter = 'all';
+
+  @override
+  void initState() {
+    super.initState();
+    widget.logStore.addListener(_onLogStoreChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToEnd());
+  }
+
+  @override
+  void didUpdateWidget(covariant _VoWifiLiveLogPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.logStore != widget.logStore) {
+      oldWidget.logStore.removeListener(_onLogStoreChanged);
+      widget.logStore.addListener(_onLogStoreChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    _flushTimer?.cancel();
+    widget.logStore.removeListener(_onLogStoreChanged);
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onLogStoreChanged() {
+    if (!mounted) return;
+    if (widget.logStore.entries.isEmpty) {
+      _flushTimer?.cancel();
+      _flushTimer = null;
+      setState(() {});
+      return;
+    }
+    _flushTimer ??= Timer(_coalesceInterval, _flush);
+  }
+
+  void _flush() {
+    _flushTimer = null;
+    if (!mounted) return;
+    final shouldFollow =
+        !_scrollCtrl.hasClients ||
+        (_scrollCtrl.position.pixels >=
+            _scrollCtrl.position.maxScrollExtent - 24.0);
+    setState(() {});
+    if (shouldFollow) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToEnd());
+    }
+  }
+
+  void _jumpToEnd() {
+    if (!mounted || !_scrollCtrl.hasClients) return;
+    _scrollCtrl.jumpTo(_scrollCtrl.position.maxScrollExtent);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = PilotThemeTokens.of(context);
+    final allEntries = widget.logStore.entries;
+    final filteredLogs = _logFilter == 'all'
+        ? allEntries
+        : allEntries
+              .where((e) {
+                if (_logFilter == 'error') {
+                  return e.level == VoWifiLogLevel.error ||
+                      e.level == VoWifiLogLevel.warn;
+                }
+                return e.level != VoWifiLogLevel.info;
+              })
+              .toList(growable: false);
+
+    return Container(
+      key: const ValueKey('vowifi-console-logs-card'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(color: tokens.border),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                PilotIconBox(
+                  icon: Icons.terminal_rounded,
+                  tone: tokens.cyan,
+                  size: 32,
+                  iconSize: 16,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    '实时连接日志 (${allEntries.length})',
+                    style: tokens.tabularStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: '全屏查看日志',
+                  onPressed: widget.onOpenFullScreen,
+                  icon: const Icon(Icons.open_in_full_rounded, size: 18),
+                ),
+                IconButton(
+                  tooltip: '复制全部日志',
+                  onPressed: allEntries.isEmpty
+                      ? null
+                      : () => widget.onCopyText(
+                          widget.logStore.exportText(),
+                          '已复制 ${allEntries.length} 条连接日志',
+                        ),
+                  icon: const Icon(Icons.copy_all_rounded, size: 18),
+                ),
+                IconButton(
+                  tooltip: '清空日志',
+                  onPressed: allEntries.isEmpty ? null : widget.logStore.clear,
+                  icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final item in const [
+                  ('all', '全部'),
+                  ('stage', '关键阶段'),
+                  ('error', '警告/错误'),
+                ])
+                  ChoiceChip(
+                    label: Text(item.$2),
+                    selected: _logFilter == item.$1,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) {
+                      setState(() => _logFilter = item.$1);
+                      WidgetsBinding.instance.addPostFrameCallback(
+                        (_) => _jumpToEnd(),
+                      );
+                    },
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Container(
+              height: 250,
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: tokens.cockpitSurface,
+                borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                border: Border.all(color: tokens.border),
+              ),
+              child: filteredLogs.isEmpty
+                  ? Center(
+                      child: Text(
+                        '点击上方「拉起 Wi-Fi 通话」后，这里将实时输出\nSIM / OMAPI / APDU / IKEv2 / EAP-AKA / IPsec / IMS SIP 全链路日志。',
+                        textAlign: TextAlign.center,
+                        style: tokens.monoStyle(
+                          fontSize: 12,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                    )
+                  : SelectionArea(
+                      child: ListView.builder(
+                        controller: _scrollCtrl,
+                        itemCount: filteredLogs.length,
+                        itemBuilder: (_, idx) {
+                          final entry = filteredLogs[idx];
+                          final color = switch (entry.level) {
+                            VoWifiLogLevel.error => tokens.danger,
+                            VoWifiLogLevel.warn => tokens.warning,
+                            VoWifiLogLevel.success => tokens.success,
+                            VoWifiLogLevel.stage => tokens.primary,
+                            VoWifiLogLevel.info => tokens.textPrimary,
+                          };
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Text.rich(
+                              TextSpan(
+                                style: tokens.monoStyle(fontSize: 11.5),
+                                children: [
+                                  TextSpan(
+                                    text: '${entry.formattedTime} ',
+                                    style: TextStyle(
+                                      color: tokens.textTertiary,
+                                    ),
+                                  ),
+                                  TextSpan(
+                                    text: '[${entry.tag}] ',
+                                    style: TextStyle(
+                                      color: color,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  TextSpan(
+                                    text: entry.message,
+                                    style: TextStyle(color: color),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FullScreenVoWifiLogsPage extends StatefulWidget {
   const _FullScreenVoWifiLogsPage({required this.logStore});
 
   final VoWifiLogStore logStore;
 
   @override
+  State<_FullScreenVoWifiLogsPage> createState() =>
+      _FullScreenVoWifiLogsPageState();
+}
+
+class _FullScreenVoWifiLogsPageState extends State<_FullScreenVoWifiLogsPage> {
+  Timer? _flushTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.logStore.addListener(_onChanged);
+  }
+
+  @override
+  void dispose() {
+    _flushTimer?.cancel();
+    widget.logStore.removeListener(_onChanged);
+    super.dispose();
+  }
+
+  void _onChanged() {
+    if (!mounted) return;
+    if (widget.logStore.entries.isEmpty) {
+      _flushTimer?.cancel();
+      _flushTimer = null;
+      setState(() {});
+      return;
+    }
+    _flushTimer ??= Timer(const Duration(milliseconds: 140), () {
+      _flushTimer = null;
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final tokens = PilotThemeTokens.of(context);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('VoWiFi 连接日志'),
-        actions: [
-          IconButton(
-            tooltip: '复制全部',
-            onPressed: () async {
-              final text = logStore.exportText();
-              if (text.isEmpty) return;
-              await Clipboard.setData(ClipboardData(text: text));
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('已复制全部连接日志')),
-                );
-              }
-            },
-            icon: const Icon(Icons.copy_all_rounded),
-          ),
-          IconButton(
-            tooltip: '清空',
-            onPressed: logStore.clear,
-            icon: const Icon(Icons.delete_sweep_outlined),
-          ),
-        ],
-      ),
-      backgroundColor: tokens.background,
-      body: ListenableBuilder(
-        listenable: logStore,
-        builder: (context, _) {
-          final entries = logStore.entries;
-          if (entries.isEmpty) {
-            return Center(
+    final entries = widget.logStore.entries;
+    return StyledHeaderScaffold(
+      title: 'VoWiFi 连接日志',
+      actions: [
+        IconButton(
+          tooltip: '复制全部',
+          onPressed: () async {
+            final text = widget.logStore.exportText();
+            if (text.isEmpty) return;
+            await Clipboard.setData(ClipboardData(text: text));
+            if (context.mounted) {
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(const SnackBar(content: Text('已复制全部连接日志')));
+            }
+          },
+          icon: Icon(Icons.copy_all_rounded, color: tokens.textSecondary),
+        ),
+        IconButton(
+          tooltip: '清空',
+          onPressed: widget.logStore.clear,
+          icon: Icon(Icons.delete_sweep_outlined, color: tokens.textSecondary),
+        ),
+      ],
+      body: entries.isEmpty
+          ? Center(
               child: Text(
                 '暂无连接日志',
                 style: TextStyle(color: tokens.textSecondary),
               ),
-            );
-          }
-          return ListView.builder(
-            padding: const EdgeInsets.all(14),
-            itemCount: entries.length,
-            itemBuilder: (_, idx) {
-              final entry = entries[idx];
-              final color = switch (entry.level) {
-                VoWifiLogLevel.error => tokens.danger,
-                VoWifiLogLevel.warn => tokens.warning,
-                VoWifiLogLevel.success => tokens.success,
-                VoWifiLogLevel.stage => tokens.primary,
-                VoWifiLogLevel.info => tokens.textPrimary,
-              };
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 5),
-                child: SelectableText(
-                  entry.formattedLine,
-                  style: tokens.monoStyle(
-                    fontSize: 12,
-                    color: color,
-                  ),
-                ),
-              );
-            },
-          );
-        },
-      ),
+            )
+          : SelectionArea(
+              child: ListView.builder(
+                padding: const EdgeInsets.all(14),
+                itemCount: entries.length,
+                itemBuilder: (_, idx) {
+                  final entry = entries[idx];
+                  final color = switch (entry.level) {
+                    VoWifiLogLevel.error => tokens.danger,
+                    VoWifiLogLevel.warn => tokens.warning,
+                    VoWifiLogLevel.success => tokens.success,
+                    VoWifiLogLevel.stage => tokens.primary,
+                    VoWifiLogLevel.info => tokens.textPrimary,
+                  };
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 5),
+                    child: Text(
+                      entry.formattedLine,
+                      style: tokens.monoStyle(fontSize: 12, color: color),
+                    ),
+                  );
+                },
+              ),
+            ),
     );
   }
 }

@@ -45,76 +45,28 @@ class HomeVoWifiCard extends StatefulWidget {
   State<HomeVoWifiCard> createState() => _HomeVoWifiCardState();
 }
 
-class _HomeVoWifiCardState extends State<HomeVoWifiCard>
-    with WidgetsBindingObserver {
+class _HomeVoWifiCardState extends State<HomeVoWifiCard> {
+  static final RegExp _leadingNonPhonePattern = RegExp(r'^[^\d+]+\s*');
+  static final RegExp _digitPattern = RegExp(r'\d');
+
   final VoWifiSettingsStore _settingsStore = VoWifiSettingsStore();
-  Timer? _durationTicker;
   bool _toggling = false;
   String? _localError;
-  bool _tabActive = true;
-  bool _isForeground = _isLifecycleForeground(
-    WidgetsBinding.instance.lifecycleState,
-  );
-
-  static bool _isLifecycleForeground(AppLifecycleState? state) =>
-      state == null ||
-      state == AppLifecycleState.resumed ||
-      state == AppLifecycleState.inactive;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     VoWifiSessionOwner.instance.addListener(_onOwnerChanged);
-    _syncTicker();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final nextTabActive = TickerMode.valuesOf(context).enabled;
-    if (_tabActive == nextTabActive) return;
-    _tabActive = nextTabActive;
-    _syncTicker();
-    if (_tabActive &&
-        _isForeground &&
-        _activeServiceForThisReader?.registered == true) {
-      setState(() {});
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant HomeVoWifiCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _syncTicker();
   }
 
   @override
   void dispose() {
-    _durationTicker?.cancel();
-    _durationTicker = null;
-    WidgetsBinding.instance.removeObserver(this);
     VoWifiSessionOwner.instance.removeListener(_onOwnerChanged);
     super.dispose();
   }
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    final nextForeground = _isLifecycleForeground(state);
-    if (_isForeground == nextForeground) return;
-    _isForeground = nextForeground;
-    _syncTicker();
-    if (_isForeground &&
-        _tabActive &&
-        mounted &&
-        _activeServiceForThisReader?.registered == true) {
-      setState(() {});
-    }
-  }
-
   void _onOwnerChanged() {
     if (!mounted) return;
-    _syncTicker();
     setState(() {});
   }
 
@@ -130,21 +82,6 @@ class _HomeVoWifiCardState extends State<HomeVoWifiCard>
     if (svc == null) return null;
     if (svc.reader.id != widget.reader.id) return null;
     return svc;
-  }
-
-  void _syncTicker() {
-    final shouldTick =
-        _isForeground &&
-        _tabActive &&
-        _activeServiceForThisReader?.registered == true;
-    if (shouldTick && _durationTicker == null) {
-      _durationTicker = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (mounted) setState(() {});
-      });
-    } else if (!shouldTick && _durationTicker != null) {
-      _durationTicker?.cancel();
-      _durationTicker = null;
-    }
   }
 
   EuiccProfile? get _resolvedProfile {
@@ -270,21 +207,6 @@ class _HomeVoWifiCardState extends State<HomeVoWifiCard>
       return (1, 1);
     }
     return (0, 0);
-  }
-
-  String _formatElapsed(DateTime? since) {
-    if (since == null) return '00:00';
-    final diff = DateTime.now().difference(since);
-    final totalSec = diff.inSeconds < 0 ? 0 : diff.inSeconds;
-    final hours = totalSec ~/ 3600;
-    final mins = (totalSec % 3600) ~/ 60;
-    final secs = totalSec % 60;
-    final mm = mins.toString().padLeft(2, '0');
-    final ss = secs.toString().padLeft(2, '0');
-    if (hours > 0) {
-      return '${hours.toString().padLeft(2, '0')}:$mm:$ss';
-    }
-    return '$mm:$ss';
   }
 
   Widget _buildOverflowMenu(PilotThemeTokens tokens, EuiccProfile? profile) {
@@ -548,14 +470,14 @@ class _HomeVoWifiCardState extends State<HomeVoWifiCard>
     final rawPhoneCandidate =
         activeSvc?.ownPhoneNumber ?? activeSvc?.ownNumberDisplay;
     final rawPhone = rawPhoneCandidate
-        ?.replaceFirst(RegExp(r'^[^\d+]+\s*'), '')
+        ?.replaceFirst(_leadingNonPhonePattern, '')
         .trim();
     final hidePhone =
         AppSettings().nicknameRedactionMode ==
         NicknameRedactionMode.redactPhoneNumbers;
     final displayPhone = (rawPhone == null || rawPhone.isEmpty)
         ? null
-        : (hidePhone ? rawPhone.replaceAll(RegExp(r'\d'), '•') : rawPhone);
+        : (hidePhone ? rawPhone.replaceAll(_digitPattern, '•') : rawPhone);
 
     final toggleSwitch = PilotSwitch(
       value: isOn,
@@ -772,12 +694,14 @@ class _HomeVoWifiCardState extends State<HomeVoWifiCard>
                               color: tokens.textSecondary,
                             ),
                             const SizedBox(width: 3),
-                            Text(
-                              _formatElapsed(activeSvc?.registeredSince),
-                              style: tokens.tabularStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: tokens.textSecondary,
+                            RepaintBoundary(
+                              child: _VoWifiElapsedText(
+                                since: activeSvc?.registeredSince,
+                                style: tokens.tabularStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: tokens.textSecondary,
+                                ),
                               ),
                             ),
                           ],
@@ -911,12 +835,14 @@ class _HomeVoWifiCardState extends State<HomeVoWifiCard>
                           ),
                           if (registered) ...[
                             const SizedBox(width: 6),
-                            Text(
-                              _formatElapsed(activeSvc?.registeredSince),
-                              style: tokens.tabularStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: tokens.textSecondary,
+                            RepaintBoundary(
+                              child: _VoWifiElapsedText(
+                                since: activeSvc?.registeredSince,
+                                style: tokens.tabularStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: tokens.textSecondary,
+                                ),
                               ),
                             ),
                           ],
@@ -1021,5 +947,106 @@ class _HomeVoWifiCardState extends State<HomeVoWifiCard>
         ),
       ),
     );
+  }
+}
+
+class _VoWifiElapsedText extends StatefulWidget {
+  const _VoWifiElapsedText({required this.since, required this.style});
+
+  final DateTime? since;
+  final TextStyle style;
+
+  @override
+  State<_VoWifiElapsedText> createState() => _VoWifiElapsedTextState();
+}
+
+class _VoWifiElapsedTextState extends State<_VoWifiElapsedText>
+    with WidgetsBindingObserver {
+  Timer? _ticker;
+  bool _tabActive = true;
+  bool _isForeground = _isLifecycleForeground(
+    WidgetsBinding.instance.lifecycleState,
+  );
+
+  static bool _isLifecycleForeground(AppLifecycleState? state) =>
+      state == null ||
+      state == AppLifecycleState.resumed ||
+      state == AppLifecycleState.inactive;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _syncTicker();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextTabActive = TickerMode.valuesOf(context).enabled;
+    if (_tabActive == nextTabActive) return;
+    _tabActive = nextTabActive;
+    _syncTicker();
+    if (_tabActive && _isForeground && widget.since != null) {
+      setState(() {});
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _VoWifiElapsedText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.since != widget.since) {
+      _syncTicker();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final nextForeground = _isLifecycleForeground(state);
+    if (_isForeground == nextForeground) return;
+    _isForeground = nextForeground;
+    _syncTicker();
+    if (_isForeground && _tabActive && mounted && widget.since != null) {
+      setState(() {});
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  void _syncTicker() {
+    final shouldTick = _isForeground && _tabActive && widget.since != null;
+    if (shouldTick && _ticker == null) {
+      _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    } else if (!shouldTick && _ticker != null) {
+      _ticker?.cancel();
+      _ticker = null;
+    }
+  }
+
+  static String _format(DateTime? since) {
+    if (since == null) return '00:00';
+    final diff = DateTime.now().difference(since);
+    final totalSec = diff.inSeconds < 0 ? 0 : diff.inSeconds;
+    final hours = totalSec ~/ 3600;
+    final mins = (totalSec % 3600) ~/ 60;
+    final secs = totalSec % 60;
+    final mm = mins.toString().padLeft(2, '0');
+    final ss = secs.toString().padLeft(2, '0');
+    if (hours > 0) {
+      return '${hours.toString().padLeft(2, '0')}:$mm:$ss';
+    }
+    return '$mm:$ss';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(_format(widget.since), style: widget.style);
   }
 }

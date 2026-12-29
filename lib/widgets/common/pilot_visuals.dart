@@ -130,6 +130,8 @@ class IsoCountryBadge extends StatelessWidget {
   final String? carrierHint;
   final bool compact;
 
+  static final RegExp _nonDigitPattern = RegExp(r'[^0-9]');
+
   static String resolveIso({
     String? isoCode,
     String? mcc,
@@ -143,7 +145,7 @@ class IsoCountryBadge extends StatelessWidget {
     final fromMcc = MccMapper.mccToCountryCode(mcc, mnc: mnc, iccid: iccid);
     if (fromMcc.length == 2 && fromMcc != 'UN') return fromMcc;
 
-    final digits = (iccid ?? '').replaceAll(RegExp(r'[^0-9]'), '');
+    final digits = (iccid ?? '').replaceAll(_nonDigitPattern, '');
     if (digits.startsWith('89852')) return 'HK';
     if (digits.startsWith('89853')) return 'MO';
     if (digits.startsWith('89886')) return 'TW';
@@ -386,10 +388,11 @@ class PilotSwitch extends StatelessWidget {
 
     final trackColor = value
         ? effectiveActive.withValues(alpha: (isLocked || !interactive) ? 0.72 : 1.0)
-        : tokens.cockpitSurface;
+        : tokens.switchTrackOff;
     final borderColor = value
         ? effectiveActive.withValues(alpha: 0.85)
-        : tokens.border;
+        : tokens.switchBorderOff;
+    final thumbColor = value ? tokens.switchThumbOn : tokens.switchThumbOff;
 
     return Semantics(
       button: true,
@@ -416,7 +419,7 @@ class PilotSwitch extends StatelessWidget {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(999),
                 color: trackColor,
-                border: Border.all(color: borderColor, width: 1.2),
+                border: Border.all(color: borderColor, width: 1.25),
               ),
               child: isLoading
                   ? Center(
@@ -425,7 +428,7 @@ class PilotSwitch extends StatelessWidget {
                         height: 14,
                         child: CircularProgressIndicator(
                           strokeWidth: 2.0,
-                          color: value ? Colors.white : tokens.primary,
+                          color: value ? tokens.switchThumbOn : tokens.primary,
                         ),
                       ),
                     )
@@ -440,10 +443,18 @@ class PilotSwitch extends StatelessWidget {
                         height: 19,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: Colors.white,
+                          color: thumbColor,
+                          border: value
+                              ? null
+                              : Border.all(
+                                  color: tokens.switchBorderOff.withValues(
+                                    alpha: 0.42,
+                                  ),
+                                  width: 0.8,
+                                ),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.20),
+                              color: tokens.switchThumbShadow,
                               blurRadius: 3,
                               offset: const Offset(0, 1.5),
                             ),
@@ -469,9 +480,7 @@ class PilotSwitch extends StatelessWidget {
                                         height: 4.5,
                                         decoration: BoxDecoration(
                                           shape: BoxShape.circle,
-                                          color: tokens.textTertiary.withValues(
-                                            alpha: 0.55,
-                                          ),
+                                          color: tokens.switchBorderOff,
                                         ),
                                       )),
                         ),
@@ -1384,6 +1393,366 @@ class PilotIconBox extends StatelessWidget {
         icon,
         size: iconSize,
         color: effective,
+      ),
+    );
+  }
+}
+
+/// Unified Titanium Cockpit empty/placeholder state panel.
+class PilotEmptyState extends StatelessWidget {
+  const PilotEmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    this.tone,
+    this.actions = const <Widget>[],
+    this.compact = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final Color? tone;
+  final List<Widget> actions;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = PilotThemeTokens.of(context);
+    final card = Container(
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 16 : 24,
+        vertical: compact ? 18 : 26,
+      ),
+      decoration: BoxDecoration(
+        color: compact ? tokens.cockpitSurface : tokens.surface,
+        borderRadius: BorderRadius.circular(
+          compact ? tokens.mediumRadius : tokens.cardRadius,
+        ),
+        border: Border.all(
+          color: compact ? tokens.borderSubtle : tokens.border,
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          PilotIconBox(
+            icon: icon,
+            tone: tone ?? tokens.textTertiary,
+            size: compact ? 40 : 48,
+            iconSize: compact ? 19 : 22,
+          ),
+          SizedBox(height: compact ? 10 : 14),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: compact ? 14 : 15.5,
+              fontWeight: FontWeight.w700,
+              color: tokens.textPrimary,
+            ),
+          ),
+          if (subtitle != null && subtitle!.trim().isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              subtitle!,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: compact ? 12.5 : 13,
+                height: 1.48,
+                color: tokens.textSecondary,
+              ),
+            ),
+          ],
+          if (actions.isNotEmpty) ...[
+            SizedBox(height: compact ? 12 : 16),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              alignment: WrapAlignment.center,
+              children: actions,
+            ),
+          ],
+        ],
+      ),
+    );
+
+    if (compact) return card;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: card,
+      ),
+    );
+  }
+}
+
+/// Zero-timer Titanium Cockpit skeleton placeholder card for initial loading.
+/// Deliberately avoids continuous AnimationControllers to keep idle GPU load at
+/// zero and preserve deterministic widget-test settling.
+class PilotSkeletonCard extends StatelessWidget {
+  const PilotSkeletonCard({
+    super.key,
+    this.lines = 2,
+    this.showLeading = true,
+    this.showTrailingPill = true,
+    this.margin = const EdgeInsets.only(bottom: 10),
+  });
+
+  final int lines;
+  final bool showLeading;
+  final bool showTrailingPill;
+  final EdgeInsetsGeometry margin;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = PilotThemeTokens.of(context);
+    final barPrimary = tokens.surfaceElevated;
+    final barSecondary = tokens.cockpitSurface;
+
+    return ExcludeSemantics(
+      child: RepaintBoundary(
+        child: Container(
+          margin: margin,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(tokens.cardRadius),
+            border: Border.all(color: tokens.borderSubtle),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  if (showLeading) ...[
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: barPrimary,
+                        borderRadius: BorderRadius.circular(tokens.smallRadius),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        FractionallySizedBox(
+                          widthFactor: 0.54,
+                          child: Container(
+                            height: 12,
+                            decoration: BoxDecoration(
+                              color: barPrimary,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 7),
+                        FractionallySizedBox(
+                          widthFactor: 0.36,
+                          child: Container(
+                            height: 10,
+                            decoration: BoxDecoration(
+                              color: barSecondary,
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (showTrailingPill) ...[
+                    const SizedBox(width: 10),
+                    Container(
+                      width: 54,
+                      height: 22,
+                      decoration: BoxDecoration(
+                        color: barSecondary,
+                        borderRadius: BorderRadius.circular(7),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              if (lines > 1) ...[
+                const SizedBox(height: 12),
+                for (var i = 1; i < lines; i++) ...[
+                  if (i > 1) const SizedBox(height: 7),
+                  FractionallySizedBox(
+                    widthFactor: i == lines - 1 ? 0.72 : 0.92,
+                    child: Container(
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: barSecondary,
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Reusable Titanium Cockpit collapsible panel replacing raw Material ExpansionTile.
+class PilotCollapsibleSection extends StatefulWidget {
+  const PilotCollapsibleSection({
+    super.key,
+    required this.title,
+    required this.children,
+    this.subtitle,
+    this.icon,
+    this.tone,
+    this.initiallyExpanded = false,
+    this.expanded,
+    this.onExpansionChanged,
+    this.flat = false,
+    this.trailingActions = const <Widget>[],
+    this.margin = const EdgeInsets.only(bottom: 12),
+    this.contentPadding = const EdgeInsets.fromLTRB(14, 12, 14, 14),
+  });
+
+  final String title;
+  final String? subtitle;
+  final IconData? icon;
+  final Color? tone;
+  final bool initiallyExpanded;
+  final bool? expanded;
+  final ValueChanged<bool>? onExpansionChanged;
+  final bool flat;
+  final List<Widget> trailingActions;
+  final List<Widget> children;
+  final EdgeInsetsGeometry margin;
+  final EdgeInsetsGeometry contentPadding;
+
+  @override
+  State<PilotCollapsibleSection> createState() =>
+      _PilotCollapsibleSectionState();
+}
+
+class _PilotCollapsibleSectionState extends State<PilotCollapsibleSection> {
+  late bool _internalExpanded = widget.initiallyExpanded;
+
+  bool get _isExpanded => widget.expanded ?? _internalExpanded;
+
+  void _toggle() {
+    final next = !_isExpanded;
+    if (widget.expanded == null) {
+      setState(() => _internalExpanded = next);
+    }
+    widget.onExpansionChanged?.call(next);
+    unawaited(HapticFeedback.selectionClick());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = PilotThemeTokens.of(context);
+    final isExpanded = _isExpanded;
+    final radius = widget.flat ? tokens.mediumRadius : tokens.cardRadius;
+    return Container(
+      margin: widget.flat ? EdgeInsets.zero : widget.margin,
+      decoration: widget.flat
+          ? BoxDecoration(
+              color: tokens.cockpitSurface,
+              borderRadius: BorderRadius.circular(radius),
+              border: Border.all(color: tokens.borderSubtle),
+            )
+          : BoxDecoration(
+              color: tokens.surface,
+              borderRadius: BorderRadius.circular(radius),
+              border: Border.all(color: tokens.border),
+            ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: isExpanded
+                  ? BorderRadius.vertical(top: Radius.circular(radius))
+                  : BorderRadius.circular(radius),
+              onTap: _toggle,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    widget.flat ? 12 : 14,
+                    10,
+                    12,
+                    10,
+                  ),
+                  child: Row(
+                    children: [
+                      if (widget.icon != null) ...[
+                        PilotIconBox(
+                          icon: widget.icon!,
+                          tone: widget.tone ?? tokens.primary,
+                          size: 34,
+                          iconSize: 17,
+                        ),
+                        const SizedBox(width: 10),
+                      ],
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.title,
+                              style: TextStyle(
+                                fontSize: widget.flat ? 13.5 : 14,
+                                fontWeight: FontWeight.w700,
+                                color: tokens.textPrimary,
+                              ),
+                            ),
+                            if (widget.subtitle != null &&
+                                widget.subtitle!.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                widget.subtitle!,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: tokens.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      ...widget.trailingActions,
+                      Icon(
+                        isExpanded
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                        color: tokens.textSecondary,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (isExpanded) ...[
+            Divider(height: 1, color: tokens.borderSubtle),
+            Padding(
+              padding: widget.flat
+                  ? const EdgeInsets.fromLTRB(12, 12, 12, 12)
+                  : widget.contentPadding,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: widget.children,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

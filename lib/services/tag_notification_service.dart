@@ -340,7 +340,7 @@ class TagNotificationService {
       context: context,
       barrierDismissible: true,
       barrierLabel: isZh ? "关闭" : "Dismiss",
-      barrierColor: Colors.black.withValues(alpha: 0.62),
+      barrierColor: PilotThemeTokens.of(context).scrim,
       transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
       pageBuilder: (dialogCtx, anim1, anim2) {
         final tokens = PilotThemeTokens.of(dialogCtx);

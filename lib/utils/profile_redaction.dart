@@ -6,6 +6,9 @@ import 'mcc_mapper.dart';
 
 class ProfileRedaction {
   static const String _mask = '*';
+  static final RegExp _phoneRedactionPattern =
+      RegExp(r'(\+?\d[\d\s().-]{5,}\d)');
+  static final RegExp _longMaskCollapsePattern = RegExp(r'\*{9,}');
   static const List<String> _shuffledCountryCodes = <String>[
     'US',
     'JP',
@@ -100,7 +103,7 @@ class ProfileRedaction {
     if (settings.nicknameRedactionMode ==
         NicknameRedactionMode.redactPhoneNumbers) {
       return base.replaceAllMapped(
-        RegExp(r'(\+?\d[\d\s().-]{5,}\d)'),
+        _phoneRedactionPattern,
         (match) => _mask * match.group(0)!.length,
       );
     }
@@ -309,7 +312,7 @@ class ProfileRedaction {
     for (var i = 0; i < source.length; i++) {
       buffer.write(keep[i] ? source[i] : _mask);
     }
-    return buffer.toString().replaceAll(RegExp(r'\*{9,}'), '********');
+    return buffer.toString().replaceAll(_longMaskCollapsePattern, '********');
   }
 
   static String _shuffledCountryCode(String seed) {

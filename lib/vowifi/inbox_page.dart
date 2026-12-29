@@ -12,6 +12,7 @@ import 'privacy_redaction.dart';
 import '../settings/app_settings.dart';
 import '../theme/pilot_theme_tokens.dart';
 import '../widgets/common/pilot_visuals.dart';
+import '../widgets/styled_header_scaffold.dart';
 
 /// Reads committed messages without acquiring a reader or starting another IMS
 /// session. It remains usable after disconnecting a reader or restarting iOS.
@@ -146,7 +147,6 @@ class _VoWifiInboxPageState extends State<VoWifiInboxPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final messages = _messages
         .where(
           (message) =>
@@ -169,39 +169,36 @@ class _VoWifiInboxPageState extends State<VoWifiInboxPage> {
         .toList();
     final tokens = PilotThemeTokens.of(context);
     if (_conversation != null) return _conversationView();
-    return Scaffold(
-      backgroundColor: tokens.background,
-      appBar: AppBar(
-        backgroundColor: tokens.surface,
-        surfaceTintColor: Colors.transparent,
-        actions: [
-          PopupMenuButton<String>(
-            tooltip: voWifiL10n(context).voWifiFilterMessages,
-            icon: const Icon(Icons.tune_rounded, size: 22),
-            initialValue: _direction,
-            onSelected: (value) {
-              if (value == _direction) return;
-              _selection.clear();
-              setState(() => _direction = value);
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                value: 'all',
-                child: Text(voWifiL10n(context).voWifiAll),
-              ),
-              PopupMenuItem(
-                value: 'incoming',
-                child: Text(voWifiL10n(context).voWifiInbox),
-              ),
-              PopupMenuItem(
-                value: 'outgoing',
-                child: Text(voWifiL10n(context).voWifiSent),
-              ),
-            ],
-          ),
-          _buildPrivacyButton(context),
-        ],
-      ),
+    return StyledHeaderScaffold(
+      showBackButton: Navigator.canPop(context),
+      title: voWifiL10n(context).voWifiMessages,
+      actions: [
+        PopupMenuButton<String>(
+          tooltip: voWifiL10n(context).voWifiFilterMessages,
+          icon: Icon(Icons.tune_rounded, size: 22, color: tokens.textSecondary),
+          initialValue: _direction,
+          onSelected: (value) {
+            if (value == _direction) return;
+            _selection.clear();
+            setState(() => _direction = value);
+          },
+          itemBuilder: (_) => [
+            PopupMenuItem(
+              value: 'all',
+              child: Text(voWifiL10n(context).voWifiAll),
+            ),
+            PopupMenuItem(
+              value: 'incoming',
+              child: Text(voWifiL10n(context).voWifiInbox),
+            ),
+            PopupMenuItem(
+              value: 'outgoing',
+              child: Text(voWifiL10n(context).voWifiSent),
+            ),
+          ],
+        ),
+        _buildPrivacyButton(context),
+      ],
       bottomNavigationBar: SafeArea(
         top: false,
         child: Padding(
@@ -251,25 +248,13 @@ class _VoWifiInboxPageState extends State<VoWifiInboxPage> {
                   .toSet(),
               _store.deleteRecords,
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  voWifiL10n(context).voWifiMessages,
-                  style: theme.textTheme.headlineLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
-            if (_loading) const LinearProgressIndicator(),
+            if (_loading && groups.isNotEmpty) const LinearProgressIndicator(),
             if (_failed)
               Padding(
                 padding: const EdgeInsets.all(20),
                 child: Text(
                   voWifiL10n(context).voWifiCouldNotLoadMessagesPullDownToRetry,
-                  style: TextStyle(color: theme.colorScheme.error),
+                  style: TextStyle(color: tokens.danger),
                 ),
               ),
             Expanded(
@@ -277,43 +262,36 @@ class _VoWifiInboxPageState extends State<VoWifiInboxPage> {
                 onRefresh: _load,
                 child: ListView.separated(
                   separatorBuilder: (_, _) =>
-                      const Divider(height: 1, indent: 64),
+                      Divider(height: 1, indent: 64, color: tokens.borderSubtle),
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.all(20),
                   itemCount: groups.isEmpty ? 1 : groups.length,
                   itemBuilder: (context, index) {
                     if (groups.isEmpty) {
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 48),
-                        child: Column(
+                      if (_loading) {
+                        return const Column(
                           children: [
-                            Icon(
-                              _direction == 'incoming'
-                                  ? CupertinoIcons.tray
-                                  : CupertinoIcons.paperplane,
-                              size: 36,
-                              color: theme.colorScheme.primary,
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              _direction == 'all'
-                                  ? voWifiL10n(context).voWifiNoConversations
-                                  : _direction == 'incoming'
-                                  ? voWifiL10n(
-                                      context,
-                                    ).voWifiNoReceivedMessagesYet
-                                  : voWifiL10n(context).voWifiNoSentMessagesYet,
-                              style: theme.textTheme.titleMedium,
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              voWifiL10n(
-                                context,
-                              ).voWifiConnectWiFiCallingAndKeepTheAppIn,
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.bodySmall,
-                            ),
+                            PilotSkeletonCard(lines: 2),
+                            PilotSkeletonCard(lines: 2),
+                            PilotSkeletonCard(lines: 2),
                           ],
+                        );
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 24),
+                        child: PilotEmptyState(
+                          icon: _direction == 'incoming'
+                              ? Icons.inbox_rounded
+                              : Icons.send_rounded,
+                          tone: tokens.primary,
+                          title: _direction == 'all'
+                              ? voWifiL10n(context).voWifiNoConversations
+                              : _direction == 'incoming'
+                              ? voWifiL10n(context).voWifiNoReceivedMessagesYet
+                              : voWifiL10n(context).voWifiNoSentMessagesYet,
+                          subtitle: voWifiL10n(
+                            context,
+                          ).voWifiConnectWiFiCallingAndKeepTheAppIn,
                         ),
                       );
                     }
@@ -458,27 +436,21 @@ class _VoWifiInboxPageState extends State<VoWifiInboxPage> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) setState(() => _conversation = null);
       },
-      child: Scaffold(
-        backgroundColor: tokens.background,
-        appBar: AppBar(
-          backgroundColor: tokens.surface,
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back_rounded),
-            tooltip: voWifiL10n(context).voWifiConversations,
-            onPressed: () => setState(() => _conversation = null),
+      child: StyledHeaderScaffold(
+        showBackButton: true,
+        backTooltip: voWifiL10n(context).voWifiConversations,
+        onBackPressed: () => setState(() => _conversation = null),
+        titleWidget: Text(
+          _phone(key.$2),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: tokens.tabularStyle(
+            fontSize: 16,
+            weight: FontWeight.w800,
+            color: tokens.textPrimary,
           ),
-          title: Text(
-            _phone(key.$2),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: tokens.tabularStyle(
-              fontSize: 16,
-              weight: FontWeight.w800,
-              color: tokens.textPrimary,
-            ),
-          ),
-          actions: [_buildPrivacyButton(context)],
         ),
+        actions: [_buildPrivacyButton(context)],
         body: SafeArea(
           child: Column(
             children: [

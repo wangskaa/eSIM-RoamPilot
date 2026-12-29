@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/pilot_theme_tokens.dart';
+import '../widgets/styled_header_scaffold.dart';
 import 'privacy_redaction.dart';
 import 'glass_surface.dart';
 
@@ -47,21 +48,17 @@ class AppleDialer extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = PilotThemeTokens.of(context);
     final foreground = tokens.textPrimary;
-    return Scaffold(
-      backgroundColor: tokens.background,
-      appBar: AppBar(
-        backgroundColor: tokens.background,
-        surfaceTintColor: Colors.transparent,
-        automaticallyImplyLeading: false,
-        centerTitle: false,
-        title: Text(
-          line,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: _textStyle.copyWith(color: foreground),
-        ),
-        actions: [const VoWifiPrivacyAction()],
+    return StyledHeaderScaffold(
+      showBackButton: false,
+      headerBackgroundColor: tokens.background,
+      showHeaderDivider: false,
+      titleWidget: Text(
+        line,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: _textStyle.copyWith(color: foreground),
       ),
+      actions: const [VoWifiPrivacyAction()],
       bottomNavigationBar: SafeArea(
         top: false,
         // Consume the home-indicator inset once, outside the glass.
@@ -270,10 +267,10 @@ class AppleDialer extends StatelessWidget {
                                     borderColor: onCall == null
                                         ? tokens.border
                                         : null,
-                                    child: const Icon(
+                                    child: Icon(
                                       CupertinoIcons.phone_fill,
                                       size: 34,
-                                      color: Colors.white,
+                                      color: tokens.switchThumbOn,
                                     ),
                                   ),
                                 ),

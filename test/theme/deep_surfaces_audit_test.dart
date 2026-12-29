@@ -132,6 +132,7 @@ void main() {
           const LinkageHubPage(),
           const CommsHubPage(),
           const SettingsPage(),
+          const AdvancedSettingsPage(),
           const DisplaySettingsPage(),
           const AidSettingsPage(),
           const BleDevicesSettingsPage(),

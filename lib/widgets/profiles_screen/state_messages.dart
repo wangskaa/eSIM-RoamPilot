@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:logging/logging.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../adapter/ble/ble_manager.dart';
@@ -10,6 +11,7 @@ import '../../l10n/app_localizations.dart';
 import '../../settings/app_settings.dart';
 import '../../theme/pilot_theme_tokens.dart';
 import '../../utils/platform_adapter.dart';
+import '../../utils/swallowed_error.dart';
 import '../common/loading_spinner.dart';
 import 'ble_scan_dialog.dart';
 import 'error_state.dart' show ColumnStateMessage;
@@ -407,10 +409,34 @@ class UnsupportedCardState extends StatelessWidget {
     this.fallbackDetails,
   });
 
+  static final Logger _log = Logger('UnsupportedCardState');
+  static final Map<String, Uint8List> _decodedIconCache =
+      <String, Uint8List>{};
+
+  static Uint8List? _decodeOperatorIcon(String rawBase64) {
+    final cached = _decodedIconCache[rawBase64];
+    if (cached != null) return cached;
+    try {
+      final bytes = base64Decode(rawBase64);
+      if (_decodedIconCache.length >= 32) {
+        _decodedIconCache.remove(_decodedIconCache.keys.first);
+      }
+      _decodedIconCache[rawBase64] = bytes;
+      return bytes;
+    } catch (e, st) {
+      logSwallowed(_log, 'decodeOperatorIcon', e, st);
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = PilotThemeTokens.of(context);
     final l10n = AppLocalizations.of(context)!;
+    final decodedIcon = (operatorIconBase64 != null &&
+            operatorIconBase64!.isNotEmpty)
+        ? _decodeOperatorIcon(operatorIconBase64!)
+        : null;
     final subtitle = <String>[
       l10n.cardUnsupportedSubtitle,
       if (onOpenVoWifi != null || onManageSimPin != null)
@@ -435,14 +461,21 @@ class UnsupportedCardState extends StatelessWidget {
                 border: Border.all(color: tokens.border),
               ),
               padding: const EdgeInsets.all(6),
-              child: Image.memory(
-                base64Decode(operatorIconBase64!),
-                fit: BoxFit.contain,
-                errorBuilder: (_, error, stackTrace) => Icon(
-                  Icons.perm_media_outlined,
-                  color: tokens.textSecondary,
-                ),
-              ),
+              child: decodedIcon != null
+                  ? Image.memory(
+                      decodedIcon,
+                      cacheWidth: 96,
+                      gaplessPlayback: true,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, error, stackTrace) => Icon(
+                        Icons.perm_media_outlined,
+                        color: tokens.textSecondary,
+                      ),
+                    )
+                  : Icon(
+                      Icons.perm_media_outlined,
+                      color: tokens.textSecondary,
+                    ),
             ),
           ],
         ],
@@ -458,7 +491,7 @@ class UnsupportedCardState extends StatelessWidget {
             label: Text(l10n.voWifiWiFiCalling),
             style: FilledButton.styleFrom(
               backgroundColor: tokens.success,
-              foregroundColor: Colors.white,
+              foregroundColor: tokens.switchThumbOn,
             ),
           ),
         if (onInspectPlainSim != null)
@@ -574,7 +607,7 @@ class NoCardDetectedState extends StatelessWidget {
               context: context,
               isScrollControlled: true,
               backgroundColor: Colors.transparent,
-              barrierColor: Colors.black.withValues(alpha: 0.62),
+              barrierColor: PilotThemeTokens.of(context).scrim,
               builder: (ctx) {
                 final sheetTokens = PilotThemeTokens.of(ctx);
                 return DraggableScrollableSheet(

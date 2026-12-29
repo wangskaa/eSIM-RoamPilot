@@ -147,7 +147,7 @@ extension _RemoteGatewayHttpRoutes on RemoteGatewayService {
         'Content-Security-Policy',
         "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
       )
-      ..write(RemoteGatewayService._dashboardHtml);
+      ..add(RemoteGatewayService._dashboardHtmlBytes);
     await request.response.close();
   }
 

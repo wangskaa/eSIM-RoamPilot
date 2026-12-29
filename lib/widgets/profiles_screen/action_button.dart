@@ -34,7 +34,7 @@ class ActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = PilotThemeTokens.of(context);
-    final isSmall = MediaQuery.of(context).size.width < 340;
+    final isSmall = MediaQuery.sizeOf(context).width < 340;
     final boxHeight = isSmall ? 36.0 : 38.0;
     final radius = tokens.smallRadius;
     final enabled = !isLoading && onPressed != null;
@@ -51,7 +51,7 @@ class ActionButton extends StatelessWidget {
           ? tokens.primarySolid
           : tokens.primarySolid.withValues(alpha: 0.42);
       borderColor = enabled ? tokens.primarySolid : Colors.transparent;
-      fgColor = Colors.white;
+      fgColor = tokens.switchThumbOn;
     } else {
       bgColor = tokens.surface;
       borderColor = tokens.border;

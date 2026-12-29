@@ -3246,6 +3246,42 @@ class AppLocalizationsZh extends AppLocalizations {
   String gatewayLanBindUpdatedToast(String address) {
     return '网关监听范围已切换：$address';
   }
+
+  @override
+  String get profileActiveBadge => '驻网中';
+
+  @override
+  String get profileTempActiveBadge => '临时驻网';
+
+  @override
+  String get advancedSettings => '高级设置';
+
+  @override
+  String get advancedSettingsSubtitle => '数据库备份、ISD-R AID、IMEI/TAC 与开发者诊断';
+
+  @override
+  String get displaySettingsSubtitle => '明暗外观、卡片密度与数值显示偏好';
+
+  @override
+  String get displayHeroDescription => '支持跟随系统、浅色与深色外观，室内暗光与户外阳光下均清晰易读。';
+
+  @override
+  String get clear => '清除';
+
+  @override
+  String get copy => '复制';
+
+  @override
+  String get reset => '重置';
+
+  @override
+  String get themeFollowSystem => '跟随系统';
+
+  @override
+  String get themeCeramicLight => '陶瓷白钛';
+
+  @override
+  String get themeObsidianDark => '黑曜暗钛';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -6494,4 +6530,40 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
   String gatewayLanBindUpdatedToast(String address) {
     return '閘道監聽範圍已切換：$address';
   }
+
+  @override
+  String get profileActiveBadge => '駐網中';
+
+  @override
+  String get profileTempActiveBadge => '臨時駐網';
+
+  @override
+  String get advancedSettings => '進階設定';
+
+  @override
+  String get advancedSettingsSubtitle => '資料庫備份、ISD-R AID、IMEI/TAC 與開發者診斷';
+
+  @override
+  String get displaySettingsSubtitle => '明暗外觀、卡片密度與數值顯示偏好';
+
+  @override
+  String get displayHeroDescription => '支援跟隨系統、淺色與深色外觀，室內暗光與戶外陽光下均清晰易讀。';
+
+  @override
+  String get clear => '清除';
+
+  @override
+  String get copy => '複製';
+
+  @override
+  String get reset => '重設';
+
+  @override
+  String get themeFollowSystem => '跟隨系統';
+
+  @override
+  String get themeCeramicLight => '陶瓷白鈦';
+
+  @override
+  String get themeObsidianDark => '黑曜暗鈦';
 }

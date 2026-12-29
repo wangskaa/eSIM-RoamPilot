@@ -25,6 +25,7 @@ import '../theme/pilot_theme_tokens.dart';
 import '../widgets/common/pilot_visuals.dart';
 import '../widgets/common/simple_dialog_container.dart';
 import '../widgets/sim_pin_dialog.dart';
+import '../widgets/styled_header_scaffold.dart';
 import '../services/proxy_linkage_service.dart';
 import '../services/proxy_mapping_resolver.dart';
 
@@ -67,8 +68,8 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
   final _message = TextEditingController();
   final _peerFocus = FocusNode();
   final _contentScroll = ScrollController();
-  final _keypadController = ExpansibleController();
   final _keypadKey = GlobalKey();
+  bool _inCallKeypadExpanded = false;
   bool _sending = false;
   bool _preparingStart = false;
   bool _leaving = false;
@@ -631,7 +632,6 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
     _peerFocus.removeListener(_onPhoneFocusChanged);
     _peerFocus.dispose();
     _contentScroll.dispose();
-    _keypadController.dispose();
     // The application owner (or injected caller) owns the SIM/native bridge.
     // Disposing a view must not tear down registration or incoming SMS/calls.
     for (final controller in [_epdg, _proxy, _imei, _smsc, _peer, _message]) {
@@ -642,7 +642,6 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final tokens = PilotThemeTokens.of(context);
     final incoming =
         _service.call['direction'] == 'incoming' &&
@@ -698,14 +697,13 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
       final messages = _service.messages
           .where((row) => row['peer'] == _peer.text.trim())
           .toList();
-      return Scaffold(
-        backgroundColor: tokens.background,
-        appBar: AppBar(
-          backgroundColor: tokens.surface,
-          surfaceTintColor: Colors.transparent,
-          title: Text(voWifiL10n(context).voWifiNewMessage),
-          actions: [const VoWifiPrivacyAction()],
-        ),
+      return StyledHeaderScaffold(
+        showBackButton: Navigator.canPop(context),
+        backEnabled: !_leaving,
+        backTooltip: voWifiL10n(context).voWifiBack,
+        onBackPressed: _leave,
+        title: voWifiL10n(context).voWifiNewMessage,
+        actions: const [VoWifiPrivacyAction()],
         body: SafeArea(
           child: Column(
             children: [
@@ -749,70 +747,52 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
     }
     return PopScope(
       canPop: true,
-      child: Scaffold(
-        backgroundColor: tokens.background,
-        appBar: AppBar(
-          backgroundColor: tokens.surface,
-          surfaceTintColor: Colors.transparent,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          centerTitle: false,
-          title: Text(
-            widget.communicationOnly
-                ? (_section == 1
-                      ? voWifiL10n(context).voWifiDial
-                      : voWifiL10n(context).voWifiNewMessage)
-                : voWifiL10n(context).voWifiWiFiCalling,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              color: tokens.textPrimary,
-            ),
-          ),
-          leading: IconButton(
-            tooltip: voWifiL10n(context).voWifiBack,
-            color: tokens.primary,
-            icon: const Icon(CupertinoIcons.back),
-            onPressed: _leaving ? null : _leave,
-          ),
-          actions: [
-            const VoWifiPrivacyAction(),
-            if (!widget.communicationOnly)
-              IconButton(
-                tooltip: voWifiL10n(context).voWifiConnectionSettings,
-                color: tokens.primary,
-                onPressed: _leaving
-                    ? null
-                    : () {
-                        _dismissKeyboard();
-                        setState(() => _section = 0);
-                        showModalBottomSheet<void>(
-                          context: context,
-                          isScrollControlled: true,
-                          useSafeArea: true,
-                          backgroundColor: tokens.background,
-                          builder: (context) => AnimatedBuilder(
-                            animation: _service,
-                            builder: (context, _) => SingleChildScrollView(
-                              padding: EdgeInsets.fromLTRB(
-                                16,
-                                20,
-                                16,
-                                20 + MediaQuery.viewInsetsOf(context).bottom,
-                              ),
-                              child: _connectionSettings(
-                                _service.busy,
-                                _service.active,
-                              ),
+      child: StyledHeaderScaffold(
+        showBackButton: true,
+        backEnabled: !_leaving,
+        backTooltip: voWifiL10n(context).voWifiBack,
+        onBackPressed: _leave,
+        title: widget.communicationOnly
+            ? (_section == 1
+                  ? voWifiL10n(context).voWifiDial
+                  : voWifiL10n(context).voWifiNewMessage)
+            : voWifiL10n(context).voWifiWiFiCalling,
+        actions: [
+          const VoWifiPrivacyAction(),
+          if (!widget.communicationOnly)
+            IconButton(
+              tooltip: voWifiL10n(context).voWifiConnectionSettings,
+              color: tokens.primary,
+              onPressed: _leaving
+                  ? null
+                  : () {
+                      _dismissKeyboard();
+                      setState(() => _section = 0);
+                      showModalBottomSheet<void>(
+                        context: context,
+                        isScrollControlled: true,
+                        useSafeArea: true,
+                        backgroundColor: tokens.background,
+                        builder: (context) => AnimatedBuilder(
+                          animation: _service,
+                          builder: (context, _) => SingleChildScrollView(
+                            padding: EdgeInsets.fromLTRB(
+                              16,
+                              20,
+                              16,
+                              20 + MediaQuery.viewInsetsOf(context).bottom,
+                            ),
+                            child: _connectionSettings(
+                              _service.busy,
+                              _service.active,
                             ),
                           ),
-                        );
-                      },
-                icon: const Icon(CupertinoIcons.slider_horizontal_3),
-              ),
-          ],
-        ),
+                        ),
+                      );
+                    },
+              icon: const Icon(CupertinoIcons.slider_horizontal_3),
+            ),
+        ],
         body: SafeArea(
           child: LayoutBuilder(
             builder: (context, constraints) => Column(
@@ -855,7 +835,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                               Expanded(child: Text(_statusLabel())),
                               Icon(
                                 CupertinoIcons.wifi,
-                                color: theme.colorScheme.primary,
+                                color: tokens.primary,
                               ),
                             ],
                           ),
@@ -957,9 +937,10 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
             color: selected ? tokens.borderActive : tokens.border,
           ),
         ),
-        textStyle: Theme.of(
-          context,
-        ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+        textStyle: const TextStyle(
+          fontSize: 13.5,
+          fontWeight: FontWeight.w700,
+        ),
       ),
     );
   }
@@ -986,7 +967,6 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
   }
 
   Widget _connectionCard(bool busy, bool active) {
-    final theme = Theme.of(context);
     final tokens = PilotThemeTokens.of(context);
     final error = _actionError ?? _service.error;
     final ownNumber = _service.registered ? _service.ownNumberDisplay : null;
@@ -1014,7 +994,8 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                       liveRegion: true,
                       child: Text(
                         _statusLabel(),
-                        style: theme.textTheme.titleMedium?.copyWith(
+                        style: TextStyle(
+                          fontSize: 15.5,
                           fontWeight: FontWeight.w700,
                           color: tokens.textPrimary,
                         ),
@@ -1023,7 +1004,8 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                     const SizedBox(height: 5),
                     Text(
                       VoWifiPrivacy.identifiers(_service.reader.name),
-                      style: theme.textTheme.bodyMedium?.copyWith(
+                      style: TextStyle(
+                        fontSize: 14,
                         fontWeight: FontWeight.w600,
                         color: tokens.textPrimary,
                       ),
@@ -1033,7 +1015,8 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                       _service.reader.source is CcidAdapter
                           ? voWifiL10n(context).voWifiUSBCCIDSmartCardReader
                           : voWifiL10n(context).voWifiBluetoothSIMReader,
-                      style: theme.textTheme.bodySmall?.copyWith(
+                      style: TextStyle(
+                        fontSize: 12,
                         color: tokens.textSecondary,
                       ),
                     ),
@@ -1046,7 +1029,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
             const SizedBox(height: 18),
             Text(
               voWifiL10n(context).voWifiMyNumber,
-              style: theme.textTheme.bodySmall,
+              style: TextStyle(fontSize: 12, color: tokens.textSecondary),
             ),
             const SizedBox(height: 4),
             if (ownNumber != null && phoneNumber != null)
@@ -1058,10 +1041,12 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                       VoWifiPrivacy.phoneNumber(ownNumber),
                       key: const ValueKey('vowifi-own-number'),
                       onTap: VoWifiPrivacy.isEnabled ? null : _copyOwnNumber,
-                      style: theme.textTheme.titleLarge?.copyWith(
+                      style: tokens.tabularStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
                         color: copied
                             ? CupertinoColors.systemGreen
-                            : theme.colorScheme.primary,
+                            : tokens.primary,
                       ),
                     ),
                   ),
@@ -1074,7 +1059,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                       onPressed: _copyOwnNumber,
                       color: copied
                           ? CupertinoColors.systemGreen
-                          : theme.colorScheme.primary,
+                          : tokens.primary,
                       icon: Icon(
                         copied
                             ? CupertinoIcons.check_mark
@@ -1088,19 +1073,18 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
               Text(
                 voWifiL10n(context).voWifiTheCarrierHasNotSuppliedAPhoneNumber,
                 key: const ValueKey('vowifi-own-number-unavailable'),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  color: tokens.textSecondary,
                 ),
               ),
           ],
           const SizedBox(height: 20),
           if (_service.callReady && _service.messagingReady && error == null)
-            ExpansionTile(
+            PilotCollapsibleSection(
               key: const ValueKey('vowifi-connection-details'),
-              tilePadding: EdgeInsets.zero,
-              shape: const Border(),
-              collapsedShape: const Border(),
-              title: Text(voWifiL10n(context).voWifiConnectionDetails),
+              flat: true,
+              title: voWifiL10n(context).voWifiConnectionDetails,
               children: [_progress()],
             )
           else
@@ -1166,41 +1150,41 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
     }
   }
 
-  ButtonStyle _primaryButtonStyle() => FilledButton.styleFrom(
-    minimumSize: const Size(0, 48),
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-  );
+  ButtonStyle _primaryButtonStyle() {
+    final tokens = PilotThemeTokens.of(context);
+    return FilledButton.styleFrom(
+      backgroundColor: tokens.primarySolid,
+      foregroundColor: tokens.switchThumbOn,
+      minimumSize: const Size(0, 48),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(tokens.mediumRadius),
+      ),
+    );
+  }
 
   Widget _errorText(String message) => Semantics(
     liveRegion: true,
     child: Text(
       message,
-      style: TextStyle(color: Theme.of(context).colorScheme.error),
+      style: TextStyle(color: PilotThemeTokens.of(context).danger),
     ),
   );
 
   Widget _connectionSettings(bool busy, bool active) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _surface(
-          ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            childrenPadding: const EdgeInsets.only(top: 12),
-            shape: const Border(),
-            collapsedShape: const Border(),
-            title: Text(
-              voWifiL10n(context).voWifiConnectionSettings,
-              style: theme.textTheme.titleMedium,
-            ),
-            subtitle: Text(
-              voWifiL10n(
-                context,
-              ).voWifiCarrierSettingsAreDetectedFromTheActiveSIM,
-              style: theme.textTheme.bodySmall,
-            ),
+        _pageWidth(
+          PilotCollapsibleSection(
+            margin: EdgeInsets.zero,
+            title: voWifiL10n(context).voWifiConnectionSettings,
+            subtitle: voWifiL10n(
+              context,
+            ).voWifiCarrierSettingsAreDetectedFromTheActiveSIM,
+            icon: Icons.tune_rounded,
+            tone: tokens.primary,
             children: [
               _setting(
                 _epdg,
@@ -1260,7 +1244,11 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                   PlatformX.isAndroid
                       ? '留空即直连 Wi-Fi（如英国 VOXI、Three UK 通常无需代理即可直接拉起 VoWiFi 激活）；如遇运营商封锁地区 IP，可填写本地 FlClash / Mihomo SOCKS5 代理。收到的 VoWiFi 短信会自动同步到短信转发通道。'
                       : voWifiL10n(context).voWifi127001RefersToThisIPhoneNot,
-                  style: theme.textTheme.bodySmall,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.45,
+                    color: tokens.textSecondary,
+                  ),
                 ),
               ),
               _setting(
@@ -1277,21 +1265,20 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                 hint: '留空自动从卡内 EF_SMSP 读取',
                 keyboard: TextInputType.phone,
               ),
-              if (active && _service.registered)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: ActionChip(
-                      avatar: const Icon(Icons.dialpad_rounded, size: 16),
-                      label: const Text('发送 USSD 指令（查余额 / 查本机号）'),
-                      onPressed: _openUssdDialog,
+                if (active && _service.registered)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: ActionChip(
+                        avatar: const Icon(Icons.dialpad_rounded, size: 16),
+                        label: const Text('发送 USSD 指令（查余额 / 查本机号）'),
+                        onPressed: _openUssdDialog,
+                      ),
                     ),
                   ),
-                ),
             ],
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
         ),
         const SizedBox(height: 12),
         _pageWidth(
@@ -1305,7 +1292,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                     voWifiL10n(
                       context,
                     ).voWifiStopWiFiCallingBeforeManagingProfilesOrChanging,
-                    style: theme.textTheme.bodySmall,
+                    style: TextStyle(fontSize: 12, color: tokens.textSecondary),
                   ),
                   const SizedBox(height: 8),
                 ],
@@ -1313,9 +1300,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                   voWifiL10n(
                     context,
                   ).voWifiCallsUseTheIPhoneSystemCallScreenReaderSMS,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
+                  style: TextStyle(fontSize: 12, color: tokens.textSecondary),
                 ),
               ],
             ),
@@ -1325,31 +1310,36 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _phoneField() => TextField(
-    key: const ValueKey('vowifi-phone-number'),
-    controller: _peer,
-    focusNode: _peerFocus,
-    keyboardType: TextInputType.phone,
-    style: Theme.of(
-      context,
-    ).textTheme.bodyLarge?.copyWith(fontSize: 17, height: 1.3),
-    obscureText: VoWifiPrivacy.isEnabled,
-    textInputAction: TextInputAction.done,
-    onSubmitted: (_) => _dismissKeyboard(),
-    onTapOutside: (_) => _dismissKeyboard(),
-    decoration: _fieldDecoration(
-      voWifiL10n(context).voWifiPhoneNumber,
-      hint: voWifiL10n(context).voWifiCountryCodeAndNumber,
-      suffix: _phoneFieldFocused
-          ? IconButton(
-              tooltip: voWifiL10n(context).voWifiHideKeyboard,
-              onPressed: _dismissKeyboard,
-              icon: const Icon(Icons.keyboard_hide_rounded),
-            )
-          : null,
-    ),
-    onChanged: (_) => setState(() {}),
-  );
+  Widget _phoneField() {
+    final tokens = PilotThemeTokens.of(context);
+    return TextField(
+      key: const ValueKey('vowifi-phone-number'),
+      controller: _peer,
+      focusNode: _peerFocus,
+      keyboardType: TextInputType.phone,
+      style: tokens.tabularStyle(
+        fontSize: 16.5,
+        height: 1.3,
+        color: tokens.textPrimary,
+      ),
+      obscureText: VoWifiPrivacy.isEnabled,
+      textInputAction: TextInputAction.done,
+      onSubmitted: (_) => _dismissKeyboard(),
+      onTapOutside: (_) => _dismissKeyboard(),
+      decoration: _fieldDecoration(
+        voWifiL10n(context).voWifiPhoneNumber,
+        hint: voWifiL10n(context).voWifiCountryCodeAndNumber,
+        suffix: _phoneFieldFocused
+            ? IconButton(
+                tooltip: voWifiL10n(context).voWifiHideKeyboard,
+                onPressed: _dismissKeyboard,
+                icon: const Icon(Icons.keyboard_hide_rounded),
+              )
+            : null,
+      ),
+      onChanged: (_) => setState(() {}),
+    );
+  }
 
   InputDecoration _fieldDecoration(
     String label, {
@@ -1360,12 +1350,8 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
     return InputDecoration(
       labelText: label,
       floatingLabelBehavior: FloatingLabelBehavior.never,
-      labelStyle: Theme.of(
-        context,
-      ).textTheme.bodyLarge?.copyWith(fontSize: 16, color: tokens.textSecondary),
-      hintStyle: Theme.of(
-        context,
-      ).textTheme.bodyLarge?.copyWith(fontSize: 16, color: tokens.textTertiary),
+      labelStyle: TextStyle(fontSize: 15, color: tokens.textSecondary),
+      hintStyle: TextStyle(fontSize: 15, color: tokens.textTertiary),
       hintText: hint,
       suffixIcon: suffix,
       filled: true,
@@ -1387,7 +1373,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
   }
 
   Widget _callSection(bool busy, bool incoming) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final call = _service.call;
     final state = call['state'] as String? ?? 'idle';
     final error =
@@ -1400,7 +1386,11 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
         children: [
           Text(
             voWifiL10n(context).voWifiCalls,
-            style: theme.textTheme.titleMedium,
+            style: TextStyle(
+              fontSize: 15.5,
+              fontWeight: FontWeight.w700,
+              color: tokens.textPrimary,
+            ),
           ),
           const SizedBox(height: 8),
           if (!_service.inCall) ...[
@@ -1410,9 +1400,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                       context,
                     ).voWifiReadyForIncomingCallsSystemAnswerDecline
                   : voWifiL10n(context).voWifiConnectWiFiCallingToReceiveCalls,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+              style: TextStyle(fontSize: 12.5, color: tokens.textSecondary),
             ),
             const SizedBox(height: 16),
             _phoneField(),
@@ -1447,18 +1435,10 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                                     : null,
                                 style: TextButton.styleFrom(
                                   padding: EdgeInsets.zero,
-                                  backgroundColor:
-                                      PilotThemeTokens.of(
-                                        context,
-                                      ).surfaceElevated,
-                                  foregroundColor:
-                                      PilotThemeTokens.of(context).textPrimary,
+                                  backgroundColor: tokens.surfaceElevated,
+                                  foregroundColor: tokens.textPrimary,
                                   shape: CircleBorder(
-                                    side: BorderSide(
-                                      color: PilotThemeTokens.of(
-                                        context,
-                                      ).border,
-                                    ),
+                                    side: BorderSide(color: tokens.border),
                                   ),
                                 ),
                                 child: Column(
@@ -1466,11 +1446,11 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                                   children: [
                                     Text(
                                       digit,
-                                      style: theme.textTheme.headlineMedium
-                                          ?.copyWith(
-                                            fontSize: 32,
-                                            fontWeight: FontWeight.w400,
-                                          ),
+                                      style: tokens.tabularStyle(
+                                        fontSize: 30,
+                                        fontWeight: FontWeight.w400,
+                                        color: tokens.textPrimary,
+                                      ),
                                     ),
                                     Text(
                                       const {
@@ -1485,11 +1465,12 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                                             '0': '+',
                                           }[digit] ??
                                           '',
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                            fontSize: 10,
-                                            letterSpacing: 2,
-                                          ),
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 1.8,
+                                        color: tokens.textSecondary,
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -1521,8 +1502,8 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
               child: IconButton.filled(
                 tooltip: voWifiL10n(context).voWifiCall,
                 style: IconButton.styleFrom(
-                  backgroundColor: PilotThemeTokens.of(context).success,
-                  foregroundColor: Colors.white,
+                  backgroundColor: tokens.success,
+                  foregroundColor: tokens.switchThumbOn,
                   minimumSize: const Size(72, 72),
                   shape: const CircleBorder(),
                 ),
@@ -1547,16 +1528,19 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
           if (const {'failed', 'rejected', 'busy'}.contains(state))
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Text(_stateLabel(state), style: theme.textTheme.bodySmall),
+              child: Text(
+                _stateLabel(state),
+                style: TextStyle(fontSize: 12.5, color: tokens.textSecondary),
+              ),
             ),
           if (_service.inCall && !incoming)
-            ExpansionTile(
+            PilotCollapsibleSection(
               key: _keypadKey,
-              controller: _keypadController,
-              tilePadding: EdgeInsets.zero,
-              shape: const Border(),
-              collapsedShape: const Border(),
-              title: Text(voWifiL10n(context).voWifiKeypad),
+              flat: true,
+              expanded: _inCallKeypadExpanded,
+              onExpansionChanged: (v) =>
+                  setState(() => _inCallKeypadExpanded = v),
+              title: voWifiL10n(context).voWifiKeypad,
               children: [
                 LayoutBuilder(
                   builder: (context, constraints) => Wrap(
@@ -1579,8 +1563,10 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                                 : () => _command('dtmf', {'digit': digit}),
                             child: Text(
                               digit,
-                              style: theme.textTheme.titleLarge?.copyWith(
-                                color: theme.colorScheme.primary,
+                              style: tokens.tabularStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w700,
+                                color: tokens.primary,
                               ),
                             ),
                           ),
@@ -1591,7 +1577,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
               ],
             ),
           const SizedBox(height: 16),
-          const Divider(height: 1),
+          Divider(height: 1, color: tokens.borderSubtle),
           _recordLink(
             icon: CupertinoIcons.clock,
             title: voWifiL10n(context).voWifiCallHistory,
@@ -1604,7 +1590,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
   }
 
   Widget _messageSection(bool busy) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final recent = _service.messages.take(4).toList(growable: false);
     return _surface(
       Column(
@@ -1618,7 +1604,11 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
             children: [
               Text(
                 voWifiL10n(context).voWifiMessages,
-                style: theme.textTheme.titleMedium,
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
               ),
               TextButton.icon(
                 onPressed: _leaving ? null : _openInbox,
@@ -1633,17 +1623,15 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
               decoration: BoxDecoration(
-                color: PilotThemeTokens.of(context).cockpitSurface,
-                borderRadius: BorderRadius.circular(
-                  PilotThemeTokens.of(context).mediumRadius,
-                ),
-                border: Border.all(color: PilotThemeTokens.of(context).border),
+                color: tokens.cockpitSurface,
+                borderRadius: BorderRadius.circular(tokens.mediumRadius),
+                border: Border.all(color: tokens.border),
               ),
               child: Row(
                 children: [
                   Icon(
                     CupertinoIcons.bubble_left_bubble_right,
-                    color: theme.colorScheme.primary,
+                    color: tokens.primary,
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -1651,8 +1639,9 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                       voWifiL10n(
                         context,
                       ).voWifiYourRecentReaderMessagesWillAppearHere,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        color: tokens.textSecondary,
                       ),
                     ),
                   ),
@@ -1664,8 +1653,10 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
           const SizedBox(height: 18),
           Text(
             voWifiL10n(context).voWifiNewMessage,
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: tokens.textSecondary,
             ),
           ),
           const SizedBox(height: 10),
@@ -1677,9 +1668,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
             voWifiL10n(
               context,
             ).voWifiStoredOnThisDeviceSubmittedMessagesAreNotConfirmed,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+            style: TextStyle(fontSize: 12, color: tokens.textSecondary),
           ),
         ],
       ),
@@ -1687,7 +1676,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
   }
 
   Widget _messageEditor(bool busy) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     return CommunicationGlass(
       child: Padding(
         padding: const EdgeInsets.all(10),
@@ -1698,9 +1687,10 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
               child: TextField(
                 key: const ValueKey('vowifi-message-composer'),
                 controller: _message,
-                style: theme.textTheme.bodyLarge?.copyWith(
-                  fontSize: 17,
+                style: TextStyle(
+                  fontSize: 16,
                   height: 1.4,
+                  color: tokens.textPrimary,
                 ),
                 minLines: 1,
                 maxLines: VoWifiPrivacy.isEnabled ? 1 : 4,
@@ -1719,8 +1709,8 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                   ? voWifiL10n(context).voWifiSending
                   : voWifiL10n(context).voWifiSendSMS,
               style: IconButton.styleFrom(
-                backgroundColor: PilotThemeTokens.of(context).success,
-                foregroundColor: Colors.white,
+                backgroundColor: tokens.success,
+                foregroundColor: tokens.switchThumbOn,
               ),
               onPressed:
                   _service.messagingReady &&
@@ -1745,7 +1735,6 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
   }
 
   Widget _messageBubble(Map<String, Object?> message) {
-    final theme = Theme.of(context);
     final tokens = PilotThemeTokens.of(context);
     final outgoing = message['direction'] == 'outgoing';
     final state = message['state'] as String? ?? '';
@@ -1780,16 +1769,19 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                   message['content'] as String? ?? '',
                   voWifiL10n(context).voWifiMessageHidden,
                 ),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: outgoing ? Colors.white : tokens.textPrimary,
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.42,
+                  color: outgoing ? tokens.switchThumbOn : tokens.textPrimary,
                 ),
               ),
               const SizedBox(height: 4),
               Text(
                 '${outgoing ? voWifiL10n(context).voWifiTo : voWifiL10n(context).voWifiFrom} ${VoWifiPrivacy.phoneNumber(message['peer'] as String? ?? '')}  ·  $state${time.isEmpty ? '' : '  ·  $time'}',
-                style: theme.textTheme.labelSmall?.copyWith(
+                style: tokens.tabularStyle(
+                  fontSize: 11,
                   color: outgoing
-                      ? Colors.white.withValues(alpha: 0.80)
+                      ? tokens.switchThumbOn.withValues(alpha: 0.80)
                       : tokens.textSecondary,
                 ),
               ),
@@ -1875,12 +1867,14 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
   void _showKeypad() {
     if (_leaving || !_service.inCall) return;
     _dismissKeyboard();
-    setState(() => _section = 1);
+    setState(() {
+      _section = 1;
+      _inCallKeypadExpanded = true;
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_service.inCall || _keypadKey.currentContext == null) {
         return;
       }
-      _keypadController.expand();
       unawaited(
         Scrollable.ensureVisible(
           _keypadKey.currentContext!,
@@ -1892,7 +1886,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
   }
 
   Widget _activeCallPanel(bool incoming, bool busy) {
-    final theme = Theme.of(context);
+    final tokens = PilotThemeTokens.of(context);
     final call = _service.call;
     return Semantics(
       liveRegion: true,
@@ -1906,13 +1900,19 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                 incoming
                     ? voWifiL10n(context).voWifiIncomingCall
                     : _stateLabel(call['state'] as String? ?? ''),
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: theme.colorScheme.primary,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.primary,
                 ),
               ),
               SelectableText(
                 VoWifiPrivacy.phoneNumber(call['peer'] as String? ?? ''),
-                style: theme.textTheme.titleLarge,
+                style: tokens.tabularStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
               ),
               if (call['media_ready'] == true)
                 Text(voWifiL10n(context).voWifiAudioConnected),
@@ -2016,8 +2016,8 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
     final currentStep = _phaseProgressStep(phase);
     final working = _service.active || _service.busy;
     final failed = phase == 'failed';
-    final theme = Theme.of(context);
-    final pending = theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.65);
+    final tokens = PilotThemeTokens.of(context);
+    final pending = tokens.textTertiary;
 
     Widget step(int index, bool vertical) {
       final completed =
@@ -2025,9 +2025,9 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
       final current = working && !failed && index == currentStep;
       final stepFailed = failed && index == _lastProgressStep;
       final color = stepFailed
-          ? theme.colorScheme.error
+          ? tokens.danger
           : completed || current
-          ? theme.colorScheme.primary
+          ? tokens.primary
           : pending;
       final label = completed
           ? voWifiL10n(context).voWifiComplete
@@ -2045,14 +2045,11 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
         steps[index].$1,
         textAlign: vertical ? TextAlign.start : TextAlign.center,
         maxLines: vertical ? null : 2,
-        style:
-            (vertical ? theme.textTheme.bodySmall : theme.textTheme.labelSmall)
-                ?.copyWith(
-                  color: color,
-                  fontWeight: completed || current
-                      ? FontWeight.w600
-                      : FontWeight.w400,
-                ),
+        style: TextStyle(
+          fontSize: vertical ? 12.5 : 11,
+          color: color,
+          fontWeight: completed || current ? FontWeight.w700 : FontWeight.w400,
+        ),
       );
       return Semantics(
         label: '${steps[index].$1}, $label',
@@ -2068,7 +2065,11 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                     const SizedBox(width: 8),
                     Text(
                       label,
-                      style: theme.textTheme.labelSmall?.copyWith(color: color),
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: color,
+                      ),
                     ),
                   ],
                 ),
@@ -2082,7 +2083,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                           height: 1,
                           color: index == 0
                               ? Colors.transparent
-                              : theme.dividerColor,
+                              : tokens.borderSubtle,
                         ),
                       ),
                       Padding(
@@ -2094,7 +2095,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                           height: 1,
                           color: index == steps.length - 1
                               ? Colors.transparent
-                              : theme.dividerColor,
+                              : tokens.borderSubtle,
                         ),
                       ),
                     ],
@@ -2105,7 +2106,11 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                   if (current)
                     Text(
                       '···',
-                      style: theme.textTheme.labelSmall?.copyWith(color: color),
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: color,
+                      ),
                     ),
                 ],
               ),

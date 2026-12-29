@@ -598,7 +598,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       context: context,
       barrierDismissible: true,
       barrierLabel: AppLocalizations.of(context)!.cancel,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
+      barrierColor: PilotThemeTokens.of(context).scrim,
       transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
       pageBuilder: (ctx, anim1, anim2) {
         final tokens = PilotThemeTokens.of(ctx);
@@ -637,11 +637,29 @@ class _ProfilesScreenState extends State<ProfilesScreen>
   }
 
   bool _voWifiWasActive = false;
+  (bool, String?, String) _lastVoWifiHomeSnapshot = (false, null, '');
+  Object? _lastProfileFilterSig;
+  Object? _lastProfilesUiSig;
+
+  (bool, String?, String) _computeVoWifiHomeSnapshot() {
+    final activeService = VoWifiSessionOwner.instance.activeService;
+    final active = activeService != null;
+    final canonicalLine =
+        activeService != null &&
+            VoWifiSessionOwner.isLikelyIccid(activeService.lineKey)
+        ? VoWifiSessionOwner.canonicalIccid(activeService.lineKey)
+        : '';
+    return (active, activeService?.reader.id, canonicalLine);
+  }
+
   void _onVoWifiChanged() {
     final activeService = VoWifiSessionOwner.instance.activeService;
     final active = activeService != null;
     final released = _voWifiWasActive && !active;
     _voWifiWasActive = active;
+    final nextSnapshot = _computeVoWifiHomeSnapshot();
+    final structuralChange = nextSnapshot != _lastVoWifiHomeSnapshot;
+    _lastVoWifiHomeSnapshot = nextSnapshot;
     if (!mounted) return;
     // If VoWiFi just verified the physical SIM's active ICCID on a loaded
     // reader, ensure our in-memory profile list highlights that exact card.
@@ -680,7 +698,9 @@ class _ProfilesScreenState extends State<ProfilesScreen>
         }
       }
     }
-    setState(() {});
+    if (structuralChange) {
+      setState(() {});
+    }
     if (released) {
       // Resume deferred eSIM notifications outside the SIM reservation zone.
       Zone.root.run(() {
@@ -834,6 +854,9 @@ class _ProfilesScreenState extends State<ProfilesScreen>
   void initState() {
     super.initState();
     _voWifiWasActive = _voWifiOwnsReader;
+    _lastVoWifiHomeSnapshot = _computeVoWifiHomeSnapshot();
+    _lastProfileFilterSig = AppSettings().profileFilterSignature;
+    _lastProfilesUiSig = AppSettings().profilesScreenUiSignature;
     VoWifiSessionOwner.instance.addListener(_onVoWifiChanged);
     WidgetsBinding.instance.addObserver(this);
     _manager = ProfileManager(_adapter);
@@ -1027,13 +1050,24 @@ class _ProfilesScreenState extends State<ProfilesScreen>
 
   void _onSettingsChanged() {
     if (!mounted) return;
-    setState(() {
-      _filteredProfiles = null;
-    });
+    final settings = AppSettings();
+    final nextFilterSig = settings.profileFilterSignature;
+    final filterChanged = nextFilterSig != _lastProfileFilterSig;
+    _lastProfileFilterSig = nextFilterSig;
+    final nextUiSig = settings.profilesScreenUiSignature;
+    final uiChanged = nextUiSig != _lastProfilesUiSig;
+    _lastProfilesUiSig = nextUiSig;
+    if (filterChanged || uiChanged) {
+      setState(() {
+        if (filterChanged) {
+          _filteredProfiles = null;
+        }
+      });
+    }
     final modes = [
-      for (final slot in [1, 2]) AppSettings().halUseBorrowed(slot),
+      for (final slot in [1, 2]) settings.halUseBorrowed(slot),
     ];
-    final enabled = AppSettings().enableSeHalConnector;
+    final enabled = settings.enableSeHalConnector;
     for (final slot in [1, 2]) {
       if (enabled != _halConnectorEnabled ||
           modes[slot - 1] != _halBorrowedModes[slot - 1]) {
@@ -1186,7 +1220,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       context: context,
       barrierDismissible: true,
       barrierLabel: AppLocalizations.of(context)!.cancel,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
+      barrierColor: PilotThemeTokens.of(context).scrim,
       transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
       pageBuilder: (dialogCtx, anim1, anim2) =>
           ValueListenableBuilder<Map<String, String>>(
@@ -1767,6 +1801,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       });
     }
     try {
+      await AppSettings().ensureDeferredInit();
       final readers = (await _adapter.listReaders(force: force))
           .where(
             (r) =>
@@ -2361,7 +2396,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
           context: context,
           barrierDismissible: true,
           barrierLabel: l10n.ok,
-          barrierColor: Colors.black.withValues(alpha: 0.62),
+          barrierColor: PilotThemeTokens.of(context).scrim,
           transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
           pageBuilder: (dialogCtx, anim1, anim2) {
             final tokens = PilotThemeTokens.of(dialogCtx);
@@ -3532,7 +3567,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
             context: context,
             barrierDismissible: false,
             barrierLabel: l10n.cancel,
-            barrierColor: Colors.black.withValues(alpha: 0.62),
+            barrierColor: PilotThemeTokens.of(context).scrim,
             transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
             pageBuilder: (dialogCtx, anim1, anim2) {
               final tokens = PilotThemeTokens.of(dialogCtx);
@@ -4114,7 +4149,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       context: context,
       barrierDismissible: true,
       barrierLabel: AppLocalizations.of(context)!.cancel,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
+      barrierColor: PilotThemeTokens.of(context).scrim,
       transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
       pageBuilder: (ctx, anim1, anim2) => StatefulBuilder(
         builder: (ctx, setLocal) {
@@ -4803,8 +4838,8 @@ class _ProfilesScreenState extends State<ProfilesScreen>
         context: context,
         barrierDismissible: true,
         barrierLabel: AppLocalizations.of(context)!.close,
-        barrierColor: Colors.black.withValues(alpha: 0.62),
-        transitionDuration: const Duration(milliseconds: 200),
+        barrierColor: PilotThemeTokens.of(context).scrim,
+        transitionDuration: PilotThemeTokens.motionDuration(context, 200),
         pageBuilder: (context, anim1, anim2) {
           final tokens = PilotThemeTokens.of(context);
           return Center(
@@ -5049,6 +5084,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
                     actionRow,
                   ],
                   IconButton(
+                    tooltip: AppLocalizations.of(context)!.close,
                     visualDensity: VisualDensity.compact,
                     iconSize: 18,
                     color: tokens.textTertiary,
@@ -5309,7 +5345,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       context: context,
       barrierDismissible: false,
       barrierLabel: l10n.discoveringProfiles,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
+      barrierColor: PilotThemeTokens.of(context).scrim,
       transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
       pageBuilder: (dialogCtx, anim1, anim2) {
         final tokens = PilotThemeTokens.of(dialogCtx);
@@ -5415,7 +5451,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       context: context,
       barrierDismissible: true,
       barrierLabel: l10n.cancel,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
+      barrierColor: PilotThemeTokens.of(context).scrim,
       transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
       pageBuilder: (ctx, anim1, anim2) {
         final tokens = PilotThemeTokens.of(ctx);
@@ -5522,8 +5558,8 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       context: context,
       barrierDismissible: true,
       barrierLabel: AppLocalizations.of(context)!.dismiss,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      transitionDuration: const Duration(milliseconds: 180),
+      barrierColor: PilotThemeTokens.of(context).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context),
       pageBuilder: (context, anim1, anim2) {
         final tokens = PilotThemeTokens.of(context);
         return RepaintBoundary(
@@ -5677,7 +5713,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       context: context,
       barrierDismissible: true,
       barrierLabel: AppLocalizations.of(context)!.cancel,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
+      barrierColor: PilotThemeTokens.of(context).scrim,
       transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
       pageBuilder: (dialogCtx, anim1, anim2) {
         final tokens = PilotThemeTokens.of(dialogCtx);
@@ -6136,8 +6172,8 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       context: context,
       barrierDismissible: true,
       barrierLabel: AppLocalizations.of(context)!.dismiss,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      transitionDuration: const Duration(milliseconds: 180),
+      barrierColor: PilotThemeTokens.of(context).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context),
       pageBuilder: (context, anim1, anim2) {
         final tokens = PilotThemeTokens.of(context);
         return SimpleDialogContainer(
@@ -6222,7 +6258,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       context: context,
       barrierDismissible: true,
       barrierLabel: AppLocalizations.of(context)!.close,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
+      barrierColor: PilotThemeTokens.of(context).scrim,
       transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
       pageBuilder: (dialogCtx, anim1, anim2) {
         final tokens = PilotThemeTokens.of(dialogCtx);
@@ -6341,8 +6377,8 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       context: context,
       barrierDismissible: true,
       barrierLabel: AppLocalizations.of(context)!.dismiss,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      transitionDuration: const Duration(milliseconds: 180),
+      barrierColor: PilotThemeTokens.of(context).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context),
       pageBuilder: (context, anim1, anim2) {
         final tokens = PilotThemeTokens.of(context);
         final tone = isError ? tokens.danger : tokens.primary;
@@ -6676,7 +6712,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       barrierDismissible: false,
       useRootNavigator: true,
       barrierLabel: AppLocalizations.of(context)!.cancel,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
+      barrierColor: PilotThemeTokens.of(context).scrim,
       transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
       pageBuilder: (dialogCtx, anim1, anim2) {
         final tokens = PilotThemeTokens.of(dialogCtx);
@@ -7649,7 +7685,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       context: context,
       barrierDismissible: true,
       barrierLabel: '取消',
-      barrierColor: Colors.black.withValues(alpha: 0.62),
+      barrierColor: PilotThemeTokens.of(context).scrim,
       transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
       pageBuilder: (dialogCtx, anim1, anim2) {
         final tokens = PilotThemeTokens.of(dialogCtx);
@@ -7749,7 +7785,7 @@ class ProfileSearchSortRow extends StatelessWidget {
         children: [
           Expanded(
             child: SizedBox(
-              height: 40,
+              height: 44,
               child: TextField(
                 controller: controller,
                 onChanged: onSearchChanged,
@@ -7762,19 +7798,24 @@ class ProfileSearchSortRow extends StatelessWidget {
                     color: tokens.textSecondary,
                   ),
                   prefixIconConstraints: const BoxConstraints(
-                    minWidth: 36,
-                    minHeight: 40,
+                    minWidth: 40,
+                    minHeight: 44,
                   ),
                   suffixIcon: hasQuery && onClear != null
                       ? IconButton(
+                          tooltip: l10n.clear,
                           icon: const Icon(Icons.close_rounded, size: 16),
                           padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
                           onPressed: onClear,
                         )
                       : null,
                   suffixIconConstraints: const BoxConstraints(
-                    minWidth: 34,
-                    minHeight: 40,
+                    minWidth: 48,
+                    minHeight: 44,
                   ),
                   contentPadding: EdgeInsets.zero,
                   border: OutlineInputBorder(
@@ -7841,8 +7882,8 @@ class ProfileSearchSortRow extends StatelessWidget {
                         onTap: () =>
                             AppSettings().setSortAscending(!isAscending),
                         child: SizedBox(
-                          height: 40,
-                          width: 40,
+                          height: 48,
+                          width: 48,
                           child: Icon(
                             isAscending
                                 ? Icons.north_rounded
@@ -7860,7 +7901,7 @@ class ProfileSearchSortRow extends StatelessWidget {
                     tooltip: l10n.sortBy,
                     onSelected: (v) => AppSettings().setProfileSortType(v),
                     child: Container(
-                      height: 40,
+                      height: 48,
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(

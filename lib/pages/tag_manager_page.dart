@@ -127,6 +127,7 @@ class _TagManagerPageState extends State<TagManagerPage> {
                         ),
                         suffixIcon: _searchQuery.isNotEmpty
                             ? IconButton(
+                                tooltip: l10n.clear,
                                 icon: Icon(
                                   Icons.clear_rounded,
                                   size: 17,

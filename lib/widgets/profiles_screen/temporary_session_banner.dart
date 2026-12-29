@@ -28,9 +28,11 @@ class TemporaryOtpSessionBanner extends StatefulWidget {
 
 class _TemporaryOtpSessionBannerState extends State<TemporaryOtpSessionBanner>
     with WidgetsBindingObserver {
+  final ValueNotifier<int> _tickNotifier = ValueNotifier<int>(0);
   Timer? _ticker;
   bool _reverting = false;
   bool _tabActive = true;
+  bool? _lastHealthyTone;
   bool _isForeground = _isLifecycleForeground(
     WidgetsBinding.instance.lifecycleState,
   );
@@ -71,6 +73,7 @@ class _TemporaryOtpSessionBannerState extends State<TemporaryOtpSessionBanner>
   void dispose() {
     _ticker?.cancel();
     _ticker = null;
+    _tickNotifier.dispose();
     RemoteGatewayService.instance.hasActiveTemporarySession.removeListener(
       _onSessionPresenceChanged,
     );
@@ -115,10 +118,20 @@ class _TemporaryOtpSessionBannerState extends State<TemporaryOtpSessionBanner>
     if (shouldTick && _ticker == null) {
       _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
         if (!mounted) return;
-        if (_effectiveSession == null) {
+        final snap = _effectiveSession;
+        if (snap == null) {
           _syncTicker();
+          setState(() {});
+          return;
         }
-        setState(() {});
+        final state = snap['state']?.toString() ?? 'ready';
+        final remainSec = math.max(0, (snap['remainingSeconds'] as int?) ?? 0);
+        final healthyTone = state == 'ready' && remainSec > 45;
+        if (_lastHealthyTone != null && _lastHealthyTone != healthyTone) {
+          setState(() {});
+          return;
+        }
+        _tickNotifier.value++;
       });
     } else if (!shouldTick && _ticker != null) {
       _ticker?.cancel();
@@ -158,15 +171,12 @@ class _TemporaryOtpSessionBannerState extends State<TemporaryOtpSessionBanner>
     final returnTo = (snap['returnTo']?.toString() ?? '默认主卡').trim();
     final state = snap['state']?.toString() ?? 'ready';
     final remainSec = math.max(0, (snap['remainingSeconds'] as int?) ?? 0);
-    final reportedTotal = (snap['totalSeconds'] as int?) ?? 300;
-    final totalSec = math.max(reportedTotal, math.max(1, remainSec));
-    final progress = (remainSec / totalSec).clamp(0.02, 1.0);
+    final isReady = state == 'ready';
+    final healthyTone = isReady && remainSec > 45;
+    _lastHealthyTone = healthyTone;
+    final accentTone = healthyTone ? tokens.success : tokens.warning;
     final mm = (remainSec ~/ 60).toString().padLeft(2, '0');
     final ss = (remainSec % 60).toString().padLeft(2, '0');
-    final isReady = state == 'ready';
-    final accentTone = isReady && remainSec > 45
-        ? tokens.success
-        : tokens.warning;
 
     final stateLabel = switch (state) {
       'waiting_for_service' => '基带搜网握手中',
@@ -236,37 +246,55 @@ class _TemporaryOtpSessionBannerState extends State<TemporaryOtpSessionBanner>
                             ],
                           ),
                         ),
-                        Container(
-                          key: const ValueKey('temporary-session-countdown-pill'),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 3.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: tokens.keycapBg,
-                            borderRadius: BorderRadius.circular(7),
-                            border: Border.all(
-                              color: accentTone.withValues(alpha: 0.45),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.timer_outlined,
-                                size: 13.5,
-                                color: accentTone,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                '$mm:$ss',
-                                style: tokens.tabularStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: accentTone,
+                        RepaintBoundary(
+                          child: ValueListenableBuilder<int>(
+                            valueListenable: _tickNotifier,
+                            builder: (context, _, _) {
+                              final liveSnap = _effectiveSession ?? snap;
+                              final sec = math.max(
+                                0,
+                                (liveSnap['remainingSeconds'] as int?) ?? 0,
+                              );
+                              final liveMm =
+                                  (sec ~/ 60).toString().padLeft(2, '0');
+                              final liveSs =
+                                  (sec % 60).toString().padLeft(2, '0');
+                              return Container(
+                                key: const ValueKey(
+                                  'temporary-session-countdown-pill',
                                 ),
-                              ),
-                            ],
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 3.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: tokens.keycapBg,
+                                  borderRadius: BorderRadius.circular(7),
+                                  border: Border.all(
+                                    color: accentTone.withValues(alpha: 0.45),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.timer_outlined,
+                                      size: 13.5,
+                                      color: accentTone,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      '$liveMm:$liveSs',
+                                      style: tokens.tabularStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: accentTone,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
                           ),
                         ),
                       ],
@@ -383,13 +411,32 @@ class _TemporaryOtpSessionBannerState extends State<TemporaryOtpSessionBanner>
               ),
               const SizedBox(height: 8),
               // Row 3: Full-width Precision Countdown Drain Track
-              ClipRRect(
-                borderRadius: BorderRadius.circular(999),
-                child: LinearProgressIndicator(
-                  value: progress,
-                  minHeight: 4.5,
-                  backgroundColor: tokens.border.withValues(alpha: 0.45),
-                  valueColor: AlwaysStoppedAnimation<Color>(accentTone),
+              RepaintBoundary(
+                child: ValueListenableBuilder<int>(
+                  valueListenable: _tickNotifier,
+                  builder: (context, _, _) {
+                    final liveSnap = _effectiveSession ?? snap;
+                    final sec = math.max(
+                      0,
+                      (liveSnap['remainingSeconds'] as int?) ?? 0,
+                    );
+                    final reportedTotal =
+                        (liveSnap['totalSeconds'] as int?) ?? 300;
+                    final totalSec = math.max(
+                      reportedTotal,
+                      math.max(1, sec),
+                    );
+                    final liveProgress = (sec / totalSec).clamp(0.02, 1.0);
+                    return ClipRRect(
+                      borderRadius: BorderRadius.circular(999),
+                      child: LinearProgressIndicator(
+                        value: liveProgress,
+                        minHeight: 4.5,
+                        backgroundColor: tokens.border.withValues(alpha: 0.45),
+                        valueColor: AlwaysStoppedAnimation<Color>(accentTone),
+                      ),
+                    );
+                  },
                 ),
               ),
             ],

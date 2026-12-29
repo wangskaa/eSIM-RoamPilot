@@ -22,7 +22,7 @@ class ReaderTabs extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = PilotThemeTokens.of(context);
-    final isExtremelySmall = MediaQuery.of(context).size.width < 320;
+    final isExtremelySmall = MediaQuery.sizeOf(context).width < 320;
     final outerRadius = tokens.smallRadius + 2;
     final innerRadius = tokens.smallRadius - 1;
 

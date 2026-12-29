@@ -32,7 +32,8 @@ class AdaptiveContextMenu {
     String? title,
   }) async {
     final tokens = PilotThemeTokens.of(context);
-    final isSmallScreen = MediaQuery.of(context).size.width < 600;
+    final viewportSize = MediaQuery.sizeOf(context);
+    final isSmallScreen = viewportSize.width < 600;
 
     final normalItems = items.where((i) => !i.isDestructive).toList();
     final destructiveItems = items.where((i) => i.isDestructive).toList();
@@ -42,14 +43,14 @@ class AdaptiveContextMenu {
         context: context,
         backgroundColor: tokens.surface,
         showDragHandle: true,
-        barrierColor: Colors.black.withValues(alpha: 0.64),
+        barrierColor: tokens.scrim,
         shape: RoundedRectangleBorder(
           borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
           side: BorderSide(color: tokens.border),
         ),
         isScrollControlled: true,
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.76,
+          maxHeight: viewportSize.height * 0.76,
         ),
         builder: (sheetCtx) {
           final st = PilotThemeTokens.of(sheetCtx);
@@ -126,7 +127,7 @@ class AdaptiveContextMenu {
 
     // Desktop / Wide Screen: prioritize exact cursor position when right-clicking
     // so menus do not jump away from the pointer on wide cards.
-    final overlaySize = MediaQuery.of(context).size;
+    final overlaySize = MediaQuery.sizeOf(context);
     RelativeRect? popupPosition;
     if (position != null) {
       popupPosition = RelativeRect.fromLTRB(

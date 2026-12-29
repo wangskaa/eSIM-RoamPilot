@@ -8478,6 +8478,8 @@ class RemoteGatewayService {
   }
 
 
+  static final Uint8List _dashboardHtmlBytes = utf8.encode(_dashboardHtml);
+
   static const String _dashboardHtml = r'''<!doctype html>
 <html lang="zh-CN" data-theme="titanium" data-mode="dark">
 <head>
@@ -8649,13 +8651,13 @@ function explainErr(raw,detail){const code=String(raw||'').trim();if(ERR_MAP[cod
 function extractOtpJs(body){
   const t=String(body||'').trim();if(!t)return '';
   const norm=v=>(v&&v.length>2&&v[1]==='-'&&(v.charCodeAt(0)<65||v.charCodeAt(0)>90))?v.slice(2):v;
-  const kw=t.match(/(?:验证码|驗證碼|动态码|校验码|安全码|认证码|確認コード|認証コード|(?<![A-Za-z])(?:verification\s*code|security\s*code|auth(?:entication)?\s*code|confirmation\s*code|login\s*code|one-time\s*password|passcode|otp|pin|code)\b)[^\d\r\n]{0,20}?((?:(?<![A-Za-z])[A-Z]-)?[0-9]{4,8})(?![0-9])/i);
+  const kw=t.match(/(?:验证码|驗證碼|动态码|校验码|安全码|认证码|確認コード|認証コード|코드|(?<![A-Za-z])(?:verification\s*code|security\s*code|auth(?:entication)?\s*code|confirmation\s*code|login\s*code|one-time\s*password|passcode|otp|pin|code)\b)[^\d\r\n]{0,20}?((?:(?<![A-Za-z])[A-Z]-)?[0-9]{4,8})(?![0-9])/i);
   if(kw&&kw[1])return norm(kw[1]);
   const pf=t.match(/\b([A-Z]-[0-9]{4,8})\b/);
   if(pf&&pf[1])return pf[1];
-  const curPre=/(?:[¥￥$€£₩#]|(?:\b(?:RMB|USD|CNY|HKD|GBP|EUR|TWD|JPY|SGD|NT\$)))\s*$/i;
-  const curSuf=/^\s*(?:元|圆|块|\b(?:RMB|USD|CNY|HKD|GBP|EUR|TWD|JPY|SGD)\b)/i;
-  const all=[...t.matchAll(/(?<![0-9+¥￥$€£₩#.-])([0-9]{4,8})(?![0-9.%元块角分])/g)].filter(m=>!curPre.test(t.slice(0,m.index))&&!curSuf.test(t.slice(m.index+m[0].length))).map(m=>m[1]).filter(c=>!(c.length===4&&+c>=1990&&+c<=2035));
+  const curPre=/(?:[¥￥$€£₩#]|尾号|尾號|ending\s+in|(?:\b(?:RMB|USD|CNY|HKD|GBP|EUR|TWD|JPY|SGD|NT\$)))\s*$/i;
+  const curSuf=/^\s*(?:元|圆|块|角|分|\b(?:RMB|USD|CNY|HKD|GBP|EUR|TWD|JPY|SGD)\b)/i;
+  const all=[...t.matchAll(/(?<![0-9+¥￥$€£₩#.-])([0-9]{4,8})(?![0-9.%元圆块角分])/g)].filter(m=>!curPre.test(t.slice(0,m.index))&&!curSuf.test(t.slice(m.index+m[0].length))).map(m=>m[1]).filter(c=>!(c.length===4&&+c>=1990&&+c<=2035));
   return all.find(c=>c.length===6)||all[0]||'';
 }
 function stripOtpTag(v){const s=String(v||'').trim();return /^[A-Za-z]-[0-9]{4,8}$/.test(s)?s.slice(2):s}

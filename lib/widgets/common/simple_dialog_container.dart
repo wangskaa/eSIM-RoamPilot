@@ -37,13 +37,11 @@ class SimpleDialogContainer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = PilotThemeTokens.of(context);
-    final mediaQuery = MediaQuery.of(context);
-    final isSmallScreen = mediaQuery.size.width < 600;
-    final keyboardInset = mediaQuery.viewInsets.bottom;
+    final isSmallScreen = MediaQuery.sizeOf(context).width < 600;
+    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final useAnimate =
-        PlatformX.isMobile &&
-        keyboardInset > 0 &&
-        !mediaQuery.disableAnimations;
+        PlatformX.isMobile && keyboardInset > 0 && !disableAnimations;
 
     const dialogRadius = 20.0;
     final hasBothActions =
@@ -58,7 +56,7 @@ class SimpleDialogContainer extends StatelessWidget {
         border: Border.all(color: tokens.border),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: tokens.isDark ? 0.50 : 0.16),
+            color: tokens.cardShadow,
             blurRadius: 28,
             offset: const Offset(0, 12),
           ),
@@ -153,7 +151,7 @@ class SimpleDialogContainer extends StatelessWidget {
                               backgroundColor: isPrimaryDestructive
                                   ? tokens.danger
                                   : tokens.primarySolid,
-                              foregroundColor: Colors.white,
+                              foregroundColor: tokens.switchThumbOn,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(
                                   tokens.smallRadius + 1,
@@ -161,10 +159,10 @@ class SimpleDialogContainer extends StatelessWidget {
                               ),
                             ),
                             child: isLoading
-                                ? const LoadingSpinner(
+                                ? LoadingSpinner(
                                     size: 19,
                                     strokeWidth: 2,
-                                    color: Colors.white,
+                                    color: tokens.switchThumbOn,
                                   )
                                 : Text(
                                     primaryActionLabel!,

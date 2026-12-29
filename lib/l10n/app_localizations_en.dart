@@ -3410,4 +3410,43 @@ class AppLocalizationsEn extends AppLocalizations {
   String gatewayLanBindUpdatedToast(String address) {
     return 'Gateway listening scope updated: $address';
   }
+
+  @override
+  String get profileActiveBadge => 'Active';
+
+  @override
+  String get profileTempActiveBadge => 'Temp Active';
+
+  @override
+  String get advancedSettings => 'Advanced Settings';
+
+  @override
+  String get advancedSettingsSubtitle =>
+      'Database backup, ISD-R AID, IMEI/TAC, and developer diagnostics';
+
+  @override
+  String get displaySettingsSubtitle =>
+      'Theme mode, card density, and display preferences';
+
+  @override
+  String get displayHeroDescription =>
+      'Follow system, light, or dark appearance with clear readability indoors and in sunlight.';
+
+  @override
+  String get clear => 'Clear';
+
+  @override
+  String get copy => 'Copy';
+
+  @override
+  String get reset => 'Reset';
+
+  @override
+  String get themeFollowSystem => 'Follow System';
+
+  @override
+  String get themeCeramicLight => 'Ceramic Light';
+
+  @override
+  String get themeObsidianDark => 'Obsidian Dark';
 }

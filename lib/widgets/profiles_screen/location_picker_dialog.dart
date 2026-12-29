@@ -260,16 +260,14 @@ class _LocationPickerDialogState extends State<LocationPickerDialog> {
                     _manualError = null;
                   });
                 },
-                items: [
+                items: const [
                   PilotSegmentItem(
                     label: '常用定位模板',
                     icon: Icons.bookmarks_rounded,
-                    accentColor: tokens.secondary,
                   ),
                   PilotSegmentItem(
                     label: '手动输入经纬度',
                     icon: Icons.edit_location_alt_rounded,
-                    accentColor: tokens.cyan,
                   ),
                 ],
               ),

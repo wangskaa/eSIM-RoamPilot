@@ -1,0 +1,33 @@
+{
+  "extract": [
+    { "body": "【中国移动】您的验证码为 839201，5分钟内有效。", "otp": "839201" },
+    { "body": "您的驗證碼：4920，請勿洩露。", "otp": "4920" },
+    { "body": "【NTT docomo】認証コード: 718293", "otp": "718293" },
+    { "body": "確認コードは 540912 です。", "otp": "540912" },
+    { "body": "[Kakao] 인증 코드 [394810]를 입력해주세요.", "otp": "394810" },
+    { "body": "Your VOXI verification code is 648291.", "otp": "648291" },
+    { "body": "One-time password: 918273", "otp": "918273" },
+    { "body": "Your verification code is 4821. Order #123456", "otp": "4821" },
+    { "body": "Your code is 4821. Order #123456", "otp": "4821" },
+    { "body": "Shipping postcode 10001, login code is 5829", "otp": "5829" },
+    { "body": "Shipping zipcode: 94107. Your OTP is: G-482910", "otp": "G-482910" },
+    { "body": "G-482910 is your Google verification code.", "otp": "G-482910" },
+    { "body": "验证码：A-918273", "otp": "A-918273" },
+    { "body": "Your login code: e-123456", "otp": "123456" },
+    { "body": "Security code: 2026 (valid for 10 mins)", "otp": "2026" },
+    { "body": "[10690] Login request token 582914 expires in 2026.", "otp": "582914" },
+    { "body": "[10086] Your login code is 4829.", "otp": "4829" },
+    { "body": "From +447700900123: 739104", "otp": "739104" },
+    { "body": "【2026新春活动】账单通知，祝您新年快乐！", "otp": null },
+    { "body": "您尾号8899卡消费 USD 1200，余额 5000元。", "otp": null },
+    { "body": "您的信用卡消费 ¥1288 元，余额 5600.00 元", "otp": null },
+    { "body": "Payment of $4500 or HKD 8800 completed.", "otp": null },
+    { "body": "Card ending in 4321 charged EUR 500.00", "otp": null },
+    { "body": "Hello world in 2026!", "otp": null }
+  ],
+  "stripPrefix": [
+    { "raw": "G-482910", "digits": "482910" },
+    { "raw": "a-123456", "digits": "123456" },
+    { "raw": "648291", "digits": "648291" }
+  ]
+}

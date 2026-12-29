@@ -367,6 +367,7 @@ class _AidSettingsPageState extends State<AidSettingsPage> {
                                         ),
                                       ),
                                       IconButton(
+                                        tooltip: l10n.delete,
                                         constraints: const BoxConstraints(
                                           minWidth: 48,
                                           minHeight: 48,

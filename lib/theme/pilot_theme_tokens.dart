@@ -67,9 +67,21 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
     required this.textDisabled,
     required this.keycapBg,
     required this.keycapBorder,
+    Color? switchTrackOff,
+    Color? switchBorderOff,
+    Color? switchThumbOn,
+    Color? switchThumbOff,
+    Color? switchThumbShadow,
+    Color? cardShadow,
+    Color? scrim,
     required this.cardRadius,
     required this.mediumRadius,
     required this.smallRadius,
+    this.gapXs = 4.0,
+    this.gapS = 8.0,
+    this.gapM = 12.0,
+    this.gapL = 16.0,
+    this.gapXl = 24.0,
     this.isGlass = false,
     this.blurSigma = 0,
     this.hasDotGrid = false,
@@ -80,7 +92,22 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
        cyan = cyan ?? (isDark ? const Color(0xFF22D3EE) : const Color(0xFF0284C7)),
        gold = gold ?? (isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309)),
        rose = rose ?? (isDark ? const Color(0xFFFB7185) : const Color(0xFFBE123C)),
-       slate = slate ?? (isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569));
+       slate = slate ?? (isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569)),
+       switchTrackOff =
+           switchTrackOff ??
+           (isDark ? const Color(0xFF1E2738) : const Color(0xFFCBD5E1)),
+       switchBorderOff =
+           switchBorderOff ??
+           (isDark ? const Color(0xFF64748B) : const Color(0xFF6E7E94)),
+       switchThumbOn = switchThumbOn ?? const Color(0xFFFFFFFF),
+       switchThumbOff =
+           switchThumbOff ??
+           (isDark ? const Color(0xFFD8E0EC) : const Color(0xFFFFFFFF)),
+       switchThumbShadow = switchThumbShadow ?? const Color(0x38000000),
+       cardShadow =
+           cardShadow ??
+           (isDark ? const Color(0x42000000) : const Color(0x12000000)),
+       scrim = scrim ?? const Color(0x9E000000);
 
   final RoamThemePreset preset;
   final bool isDark;
@@ -117,9 +144,21 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
   final Color textDisabled;
   final Color keycapBg;
   final Color keycapBorder;
+  final Color switchTrackOff;
+  final Color switchBorderOff;
+  final Color switchThumbOn;
+  final Color switchThumbOff;
+  final Color switchThumbShadow;
+  final Color cardShadow;
+  final Color scrim;
   final double cardRadius;
   final double mediumRadius;
   final double smallRadius;
+  final double gapXs;
+  final double gapS;
+  final double gapM;
+  final double gapL;
+  final double gapXl;
   final bool isGlass;
   final double blurSigma;
   final bool hasDotGrid;
@@ -137,6 +176,16 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
       preset: RoamThemePreset.titanium,
       isDark: theme.brightness == Brightness.dark,
     );
+  }
+
+  /// Accessibility-aware motion duration that collapses to [Duration.zero]
+  /// whenever OS "Reduce Motion" / `disableAnimations` is active.
+  static Duration motionDuration(
+    BuildContext context, [
+    int milliseconds = 180,
+  ]) {
+    final reduce = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    return reduce ? Duration.zero : Duration(milliseconds: milliseconds);
   }
 
   static PilotThemeTokens resolve({
@@ -158,7 +207,7 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
         heroGradientMid: const Color(0xFF111625),
         heroGradientEnd: const Color(0xFF151E33),
         heroBaySurface: const Color(0xFF0D121D),
-        floatingDockBg: const Color(0xEB121724),
+        floatingDockBg: const Color(0xFF131824),
         border: const Color(0xFF232C3F),
         borderSubtle: const Color(0xFF19202F),
         borderActive: const Color(0xFF6366F1),
@@ -200,7 +249,7 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
       heroGradientMid: const Color(0xFFFFFFFF),
       heroGradientEnd: const Color(0xFFEAF0FC),
       heroBaySurface: const Color(0xFFEDF1FA),
-      floatingDockBg: const Color(0xF0FFFFFF),
+      floatingDockBg: const Color(0xFFFFFFFF),
       border: const Color(0xFFDFE3EC),
       borderSubtle: const Color(0xFFECEFF5),
       borderActive: const Color(0xFF4F46E5),
@@ -429,9 +478,21 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
     Color? textDisabled,
     Color? keycapBg,
     Color? keycapBorder,
+    Color? switchTrackOff,
+    Color? switchBorderOff,
+    Color? switchThumbOn,
+    Color? switchThumbOff,
+    Color? switchThumbShadow,
+    Color? cardShadow,
+    Color? scrim,
     double? cardRadius,
     double? mediumRadius,
     double? smallRadius,
+    double? gapXs,
+    double? gapS,
+    double? gapM,
+    double? gapL,
+    double? gapXl,
     bool? isGlass,
     double? blurSigma,
     bool? hasDotGrid,
@@ -475,9 +536,21 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
       textDisabled: textDisabled ?? this.textDisabled,
       keycapBg: keycapBg ?? this.keycapBg,
       keycapBorder: keycapBorder ?? this.keycapBorder,
+      switchTrackOff: switchTrackOff ?? this.switchTrackOff,
+      switchBorderOff: switchBorderOff ?? this.switchBorderOff,
+      switchThumbOn: switchThumbOn ?? this.switchThumbOn,
+      switchThumbOff: switchThumbOff ?? this.switchThumbOff,
+      switchThumbShadow: switchThumbShadow ?? this.switchThumbShadow,
+      cardShadow: cardShadow ?? this.cardShadow,
+      scrim: scrim ?? this.scrim,
       cardRadius: cardRadius ?? this.cardRadius,
       mediumRadius: mediumRadius ?? this.mediumRadius,
       smallRadius: smallRadius ?? this.smallRadius,
+      gapXs: gapXs ?? this.gapXs,
+      gapS: gapS ?? this.gapS,
+      gapM: gapM ?? this.gapM,
+      gapL: gapL ?? this.gapL,
+      gapXl: gapXl ?? this.gapXl,
       isGlass: isGlass ?? this.isGlass,
       blurSigma: blurSigma ?? this.blurSigma,
       hasDotGrid: hasDotGrid ?? this.hasDotGrid,
@@ -527,10 +600,23 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
       textDisabled: Color.lerp(textDisabled, other.textDisabled, t)!,
       keycapBg: Color.lerp(keycapBg, other.keycapBg, t)!,
       keycapBorder: Color.lerp(keycapBorder, other.keycapBorder, t)!,
+      switchTrackOff: Color.lerp(switchTrackOff, other.switchTrackOff, t)!,
+      switchBorderOff: Color.lerp(switchBorderOff, other.switchBorderOff, t)!,
+      switchThumbOn: Color.lerp(switchThumbOn, other.switchThumbOn, t)!,
+      switchThumbOff: Color.lerp(switchThumbOff, other.switchThumbOff, t)!,
+      switchThumbShadow:
+          Color.lerp(switchThumbShadow, other.switchThumbShadow, t)!,
+      cardShadow: Color.lerp(cardShadow, other.cardShadow, t)!,
+      scrim: Color.lerp(scrim, other.scrim, t)!,
       cardRadius: lerpDouble(cardRadius, other.cardRadius, t) ?? cardRadius,
       mediumRadius:
           lerpDouble(mediumRadius, other.mediumRadius, t) ?? mediumRadius,
       smallRadius: lerpDouble(smallRadius, other.smallRadius, t) ?? smallRadius,
+      gapXs: lerpDouble(gapXs, other.gapXs, t) ?? gapXs,
+      gapS: lerpDouble(gapS, other.gapS, t) ?? gapS,
+      gapM: lerpDouble(gapM, other.gapM, t) ?? gapM,
+      gapL: lerpDouble(gapL, other.gapL, t) ?? gapL,
+      gapXl: lerpDouble(gapXl, other.gapXl, t) ?? gapXl,
       isGlass: t < 0.5 ? isGlass : other.isGlass,
       blurSigma: lerpDouble(blurSigma, other.blurSigma, t) ?? blurSigma,
       hasDotGrid: t < 0.5 ? hasDotGrid : other.hasDotGrid,

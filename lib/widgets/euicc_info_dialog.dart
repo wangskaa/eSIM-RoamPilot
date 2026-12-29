@@ -14,16 +14,12 @@ class EuiccInfoDialog {
     EUICCInfo2 info2, {
     EuiccConfiguredDataResponse? configured,
   }) {
-    final disableAnimations =
-        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     showGeneralDialog(
       context: context,
       barrierDismissible: true,
       barrierLabel: AppLocalizations.of(context)!.dismiss,
-      barrierColor: Colors.black.withValues(alpha: 0.64),
-      transitionDuration: disableAnimations
-          ? Duration.zero
-          : const Duration(milliseconds: 220),
+      barrierColor: PilotThemeTokens.of(context).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context, 220),
       pageBuilder: (context, anim1, anim2) {
         final tokens = PilotThemeTokens.of(context);
         final l10n = AppLocalizations.of(context)!;

@@ -172,9 +172,6 @@ class _CommsHubPageState extends State<CommsHubPage> {
                               PilotSegmentItem(
                                 label: entries[i].label,
                                 icon: entries[i].icon,
-                                accentColor: entries[i].id == 'sms-gateway'
-                                    ? tokens.cyan
-                                    : tokens.secondary,
                                 showLiveDot:
                                     (entries[i].id == 'vowifi' && imsLive) ||
                                     (entries[i].id == 'sms-gateway' && botLive),

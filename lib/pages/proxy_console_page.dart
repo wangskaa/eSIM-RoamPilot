@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:logging/logging.dart';
 
 import '../services/proxy_linkage_service.dart';
 import '../settings/app_settings.dart';
 import '../theme/pilot_theme_tokens.dart';
+import '../utils/swallowed_error.dart';
 import '../widgets/common/pilot_visuals.dart';
 import '../widgets/styled_header_scaffold.dart';
 
@@ -18,11 +20,13 @@ class ProxyConsolePage extends StatefulWidget {
 }
 
 class _ProxyConsolePageState extends State<ProxyConsolePage> {
+  static final Logger _log = Logger('ProxyConsolePage');
   final TextEditingController _urlController = TextEditingController();
   final TextEditingController _secretController = TextEditingController();
   final TextEditingController _groupController = TextEditingController();
 
   late final ProxyLinkageService _service;
+  Timer? _delayFlushTimer;
 
   bool _testingConnection = false;
   bool _savingConfig = false;
@@ -80,6 +84,7 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
 
   @override
   void dispose() {
+    _delayFlushTimer?.cancel();
     AppSettings().removeListener(_syncFromSettings);
     _service.close();
     _urlController.dispose();
@@ -261,7 +266,9 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
       final now = await _service.getCurrentNode(group);
       if (!mounted) return;
       setState(() => _currentNode = now);
-    } catch (_) {}
+    } catch (e, st) {
+      logSwallowed(_log, 'refreshCurrentNode', e, st);
+    }
   }
 
   Future<void> _onGroupChanged(String? newGroup) async {
@@ -283,7 +290,9 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
         _nodes = nodes;
         _localDelays.clear();
       });
-    } catch (_) {}
+    } catch (e, st) {
+      logSwallowed(_log, 'onGroupChanged', e, st);
+    }
   }
 
   Future<void> _switchNode(String nodeName) async {
@@ -326,18 +335,50 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
     }
   }
 
-  Future<void> _measureNodeDelay(String nodeName) async {
-    setState(() => _measuringNodes.add(nodeName));
+  void _scheduleDelayFlush() {
+    if (_delayFlushTimer?.isActive ?? false) return;
+    _delayFlushTimer = Timer(const Duration(milliseconds: 250), () {
+      _delayFlushTimer = null;
+      if (mounted) setState(() {});
+    });
+  }
+
+  Future<void> _measureNodeDelay(
+    String nodeName, {
+    bool coalesce = false,
+  }) async {
+    if (coalesce) {
+      _measuringNodes.add(nodeName);
+      _scheduleDelayFlush();
+    } else {
+      setState(() => _measuringNodes.add(nodeName));
+    }
     try {
       final delay = await _service.measureDelay(nodeName);
       if (!mounted) return;
-      setState(() => _localDelays[nodeName] = delay);
-    } catch (_) {
+      if (coalesce) {
+        _localDelays[nodeName] = delay;
+        _scheduleDelayFlush();
+      } else {
+        setState(() => _localDelays[nodeName] = delay);
+      }
+    } catch (e, st) {
+      logSwallowed(_log, 'measureDelay', e, st);
       if (!mounted) return;
-      setState(() => _localDelays[nodeName] = null);
+      if (coalesce) {
+        _localDelays[nodeName] = null;
+        _scheduleDelayFlush();
+      } else {
+        setState(() => _localDelays[nodeName] = null);
+      }
     } finally {
       if (mounted) {
-        setState(() => _measuringNodes.remove(nodeName));
+        if (coalesce) {
+          _measuringNodes.remove(nodeName);
+          _scheduleDelayFlush();
+        } else {
+          setState(() => _measuringNodes.remove(nodeName));
+        }
       }
     }
   }
@@ -364,7 +405,7 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
       Future<void> worker() async {
         while (mounted && index < queue.length) {
           final name = queue[index++];
-          await _measureNodeDelay(name);
+          await _measureNodeDelay(name, coalesce: true);
         }
       }
 
@@ -375,6 +416,8 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
         ),
       );
     } finally {
+      _delayFlushTimer?.cancel();
+      _delayFlushTimer = null;
       if (mounted) {
         setState(() => _measuringAll = false);
       }
@@ -415,19 +458,28 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
     final listBody = RefreshIndicator(
       onRefresh: _refreshAll,
       color: tokens.primary,
-      child: ListView(
+      child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(16, 12, 16, bottomPad),
-        children: [
-          _buildConnectionCard(tokens),
-          const SizedBox(height: 12),
-          _buildSelectorGroupCard(tokens),
-          const SizedBox(height: 12),
-          _buildCurrentNodeCard(tokens),
-          const SizedBox(height: 12),
-          _buildNodeListCard(tokens),
-          const SizedBox(height: 12),
-          _buildAutomationCard(tokens),
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            sliver: SliverList.list(
+              children: [
+                _buildConnectionCard(tokens),
+                const SizedBox(height: 12),
+                _buildSelectorGroupCard(tokens),
+                const SizedBox(height: 12),
+                _buildCurrentNodeCard(tokens),
+              ],
+            ),
+          ),
+          ..._buildNodeListSlivers(tokens),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(16, 12, 16, bottomPad),
+            sliver: SliverToBoxAdapter(
+              child: _buildAutomationCard(tokens),
+            ),
+          ),
         ],
       ),
     );
@@ -765,233 +817,300 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
     );
   }
 
-  Widget _buildNodeListCard(PilotThemeTokens tokens) {
+  List<Widget> _buildNodeListSlivers(PilotThemeTokens tokens) {
     if (_controllerUnreachable) {
-      return _panel(
-        tokens,
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.wifi_off_rounded, size: 42, color: tokens.danger),
-              const SizedBox(height: 10),
-              Text(
-                '控制器不可达，请检查地址与 FlClash / Mihomo 的「外部控制」是否开启。',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13, color: tokens.textSecondary),
+      return [
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          sliver: SliverToBoxAdapter(
+            child: _panel(
+              tokens,
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.wifi_off_rounded, size: 42, color: tokens.danger),
+                    const SizedBox(height: 10),
+                    Text(
+                      '控制器不可达，请检查地址与 FlClash / Mihomo 的「外部控制」是否开启。',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ],
+            ),
           ),
         ),
-      );
+      ];
     }
 
     if (_nodes.isEmpty) {
-      return _panel(
-        tokens,
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
-        child: Center(
-          child: Text(
-            '暂无可用节点',
-            style: TextStyle(fontSize: 13.5, color: tokens.textSecondary),
+      return [
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          sliver: SliverToBoxAdapter(
+            child: _panel(
+              tokens,
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+              child: Center(
+                child: Text(
+                  '暂无可用节点',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    color: tokens.textSecondary,
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
-      );
+      ];
     }
 
-    return _panel(
-      tokens,
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              PilotIconBox(
-                icon: Icons.dns_rounded,
-                tone: tokens.cyan,
-                size: 34,
-                iconSize: 17,
+    return [
+      SliverPadding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        sliver: SliverToBoxAdapter(
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+            decoration: BoxDecoration(
+              color: tokens.surface,
+              borderRadius: BorderRadius.vertical(
+                top: Radius.circular(tokens.cardRadius),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  '策略组【${_selectedGroup ?? '—'}】节点 (${_nodes.length})',
-                  style: tokens.tabularStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: tokens.textPrimary,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+              border: Border(
+                top: BorderSide(color: tokens.border),
+                left: BorderSide(color: tokens.border),
+                right: BorderSide(color: tokens.border),
               ),
-              TextButton.icon(
-                onPressed: _measuringAll ? null : _measureAllNodes,
-                icon: _measuringAll
-                    ? SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: tokens.primary,
-                        ),
-                      )
-                    : const Icon(Icons.speed_rounded, size: 16),
-                label: const Text('全部测速'),
-              ),
-            ],
-          ),
-          Divider(height: 16, color: tokens.borderSubtle),
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: _nodes.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 6),
-            itemBuilder: (context, index) {
-              final node = _nodes[index];
-              final isCurrent =
-                  _currentNode != null && _currentNode == node.name;
-              final delay = _localDelays.containsKey(node.name)
-                  ? _localDelays[node.name]
-                  : node.delay;
-              final isMeasuring = _measuringNodes.contains(node.name);
-              final delayTone = _delayColor(delay, tokens);
-
-              return Material(
-                color: isCurrent ? tokens.surfaceActive : tokens.cockpitSurface,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(tokens.mediumRadius),
-                  side: BorderSide(
-                    color: isCurrent
-                        ? tokens.borderActive
-                        : tokens.borderSubtle,
-                    width: isCurrent ? 1.45 : 1.0,
-                  ),
-                ),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(tokens.mediumRadius),
-                  onTap: isCurrent ? null : () => _switchNode(node.name),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 9,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    PilotIconBox(
+                      icon: Icons.dns_rounded,
+                      tone: tokens.cyan,
+                      size: 34,
+                      iconSize: 17,
                     ),
-                    child: Row(
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        '策略组【${_selectedGroup ?? '—'}】节点 (${_nodes.length})',
+                        style: tokens.tabularStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.textPrimary,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: _measuringAll ? null : _measureAllNodes,
+                      icon: _measuringAll
+                          ? SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: tokens.primary,
+                              ),
+                            )
+                          : const Icon(Icons.speed_rounded, size: 16),
+                      label: const Text('全部测速'),
+                    ),
+                  ],
+                ),
+                Divider(height: 16, color: tokens.borderSubtle),
+              ],
+            ),
+          ),
+        ),
+      ),
+      SliverPadding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        sliver: SliverList.builder(
+          itemCount: _nodes.length,
+          itemBuilder: (context, index) => _buildNodeSliverItem(tokens, index),
+        ),
+      ),
+      SliverPadding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        sliver: SliverToBoxAdapter(
+          child: Container(
+            height: 14,
+            decoration: BoxDecoration(
+              color: tokens.surface,
+              borderRadius: BorderRadius.vertical(
+                bottom: Radius.circular(tokens.cardRadius),
+              ),
+              border: Border(
+                bottom: BorderSide(color: tokens.border),
+                left: BorderSide(color: tokens.border),
+                right: BorderSide(color: tokens.border),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ];
+  }
+
+  Widget _buildNodeSliverItem(PilotThemeTokens tokens, int index) {
+    final node = _nodes[index];
+    final isCurrent = _currentNode != null && _currentNode == node.name;
+    final delay = _localDelays.containsKey(node.name)
+        ? _localDelays[node.name]
+        : node.delay;
+    final isMeasuring = _measuringNodes.contains(node.name);
+    final delayTone = _delayColor(delay, tokens);
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        border: Border(
+          left: BorderSide(color: tokens.border),
+          right: BorderSide(color: tokens.border),
+        ),
+      ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(14, index == 0 ? 0 : 6, 14, 0),
+        child: Material(
+          color: isCurrent ? tokens.surfaceActive : tokens.cockpitSurface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(tokens.mediumRadius),
+            side: BorderSide(
+              color: isCurrent ? tokens.borderActive : tokens.borderSubtle,
+              width: isCurrent ? 1.45 : 1.0,
+            ),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(tokens.mediumRadius),
+            onTap: isCurrent ? null : () => _switchNode(node.name),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 9,
+              ),
+              child: Row(
+                children: [
+                  if (isCurrent) ...[
+                    Icon(
+                      Icons.check_circle_rounded,
+                      size: 18,
+                      color: tokens.success,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (isCurrent) ...[
-                          Icon(
-                            Icons.check_circle_rounded,
-                            size: 18,
-                            color: tokens.success,
-                          ),
-                          const SizedBox(width: 8),
-                        ],
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                node.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: isCurrent
-                                      ? FontWeight.w700
-                                      : FontWeight.w600,
-                                  color: isCurrent
-                                      ? tokens.primary
-                                      : tokens.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 1.5,
-                                    ),
-                                    decoration: tokens.neutralPillDecoration(
-                                      radius: 5,
-                                    ),
-                                    child: Text(
-                                      node.type,
-                                      style: tokens.tabularStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: tokens.textSecondary,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    delay == null ? '—' : '$delay ms',
-                                    style: tokens.tabularStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: delayTone,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
+                        Text(
+                          node.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: isCurrent
+                                ? FontWeight.w700
+                                : FontWeight.w600,
+                            color: isCurrent
+                                ? tokens.primary
+                                : tokens.textPrimary,
                           ),
                         ),
-                        IconButton(
-                          tooltip: '测速',
-                          icon: isMeasuring
-                              ? SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: tokens.primary,
-                                  ),
-                                )
-                              : Icon(
-                                  Icons.speed_rounded,
-                                  size: 19,
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 1.5,
+                              ),
+                              decoration: tokens.neutralPillDecoration(
+                                radius: 5,
+                              ),
+                              child: Text(
+                                node.type,
+                                style: tokens.tabularStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
                                   color: tokens.textSecondary,
                                 ),
-                          onPressed: isMeasuring
-                              ? null
-                              : () => _measureNodeDelay(node.name),
-                        ),
-                        if (isCurrent)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 9,
-                              vertical: 5,
-                            ),
-                            decoration: tokens.semanticPillDecoration(
-                              tokens.success,
-                              radius: 8,
-                            ),
-                            child: Text(
-                              '● 使用中',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: tokens.success,
                               ),
                             ),
-                          )
-                        else
-                          TextButton(
-                            onPressed: () => _switchNode(node.name),
-                            child: const Text('切换'),
-                          ),
+                            const SizedBox(width: 8),
+                            Text(
+                              delay == null ? '—' : '$delay ms',
+                              style: tokens.tabularStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: delayTone,
+                              ),
+                            ),
+                          ],
+                        ),
                       ],
                     ),
                   ),
-                ),
-              );
-            },
+                  IconButton(
+                    tooltip: '测速',
+                    icon: isMeasuring
+                        ? SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: tokens.primary,
+                            ),
+                          )
+                        : Icon(
+                            Icons.speed_rounded,
+                            size: 19,
+                            color: tokens.textSecondary,
+                          ),
+                    onPressed: isMeasuring
+                        ? null
+                        : () => _measureNodeDelay(node.name),
+                  ),
+                  if (isCurrent)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 5,
+                      ),
+                      decoration: tokens.semanticPillDecoration(
+                        tokens.success,
+                        radius: 8,
+                      ),
+                      child: Text(
+                        '● 使用中',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.success,
+                        ),
+                      ),
+                    )
+                  else
+                    TextButton(
+                      onPressed: () => _switchNode(node.name),
+                      child: const Text('切换'),
+                    ),
+                ],
+              ),
+            ),
           ),
-        ],
+        ),
       ),
     );
   }

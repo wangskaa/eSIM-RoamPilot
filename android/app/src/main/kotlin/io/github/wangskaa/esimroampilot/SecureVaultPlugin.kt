@@ -1,6 +1,9 @@
 package io.github.wangskaa.esimroampilot
 
 import android.content.Context
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -33,11 +36,18 @@ class SecureVaultPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         internal const val WIDGET_SUMMARY_KEY = "summary_json"
     }
 
+    @Volatile
     private var appContext: Context? = null
     private var methodChannel: MethodChannel? = null
+    private var backgroundThread: HandlerThread? = null
+    private var backgroundHandler: Handler? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         appContext = binding.applicationContext
+        val thread = HandlerThread("SecureVaultPlugin").apply { start() }
+        backgroundThread = thread
+        backgroundHandler = Handler(thread.looper)
         methodChannel = MethodChannel(binding.binaryMessenger, CHANNEL).also {
             it.setMethodCallHandler(this)
         }
@@ -46,6 +56,9 @@ class SecureVaultPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         methodChannel?.setMethodCallHandler(null)
         methodChannel = null
+        backgroundThread?.quitSafely()
+        backgroundThread = null
+        backgroundHandler = null
         appContext = null
     }
 
@@ -58,10 +71,18 @@ class SecureVaultPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     result.error("INVALID_ARG", "plaintext is required", null)
                     return
                 }
-                try {
-                    result.success(encryptString(plain))
-                } catch (e: Exception) {
-                    result.error("ENCRYPT_FAILED", e.message, null)
+                val handler = backgroundHandler
+                if (handler == null) {
+                    result.error("UNAVAILABLE", "Background vault worker stopped", null)
+                    return
+                }
+                handler.post {
+                    try {
+                        val encrypted = encryptString(plain)
+                        mainHandler.post { result.success(encrypted) }
+                    } catch (e: Exception) {
+                        mainHandler.post { result.error("ENCRYPT_FAILED", e.message, null) }
+                    }
                 }
             }
             "decrypt" -> {
@@ -74,10 +95,18 @@ class SecureVaultPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     result.success(cipherText)
                     return
                 }
-                try {
-                    result.success(decryptString(cipherText))
-                } catch (e: Exception) {
-                    result.error("DECRYPT_FAILED", e.message, null)
+                val handler = backgroundHandler
+                if (handler == null) {
+                    result.error("UNAVAILABLE", "Background vault worker stopped", null)
+                    return
+                }
+                handler.post {
+                    try {
+                        val decrypted = decryptString(cipherText)
+                        mainHandler.post { result.success(decrypted) }
+                    } catch (e: Exception) {
+                        mainHandler.post { result.error("DECRYPT_FAILED", e.message, null) }
+                    }
                 }
             }
             "updateKeepAliveWidget" -> {
@@ -87,20 +116,28 @@ class SecureVaultPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                     result.success(false)
                     return
                 }
-                try {
-                    ctx.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
-                        .edit()
-                        .putString(WIDGET_SUMMARY_KEY, summaryJson)
-                        .apply()
-                    // Invoke KeepAliveWidgetProvider via reflection if present so
-                    // this plugin compiles independently of flavor/build order.
-                    runCatching {
-                        val cls = Class.forName("io.github.wangskaa.esimroampilot.KeepAliveWidgetProvider")
-                        cls.getMethod("requestUpdate", Context::class.java).invoke(null, ctx)
-                    }
-                    result.success(true)
-                } catch (_: Exception) {
+                val handler = backgroundHandler
+                if (handler == null) {
                     result.success(false)
+                    return
+                }
+                handler.post {
+                    val ok = try {
+                        ctx.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE)
+                            .edit()
+                            .putString(WIDGET_SUMMARY_KEY, summaryJson)
+                            .apply()
+                        // Invoke KeepAliveWidgetProvider via reflection if present so
+                        // this plugin compiles independently of flavor/build order.
+                        runCatching {
+                            val cls = Class.forName("io.github.wangskaa.esimroampilot.KeepAliveWidgetProvider")
+                            cls.getMethod("requestUpdate", Context::class.java).invoke(null, ctx)
+                        }
+                        true
+                    } catch (_: Exception) {
+                        false
+                    }
+                    mainHandler.post { result.success(ok) }
                 }
             }
             else -> result.notImplemented()

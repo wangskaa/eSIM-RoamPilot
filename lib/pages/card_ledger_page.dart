@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../l10n/app_localizations.dart';
 import '../services/card_ledger_service.dart';
 import '../services/database_service.dart';
 import '../services/remote_gateway_service.dart';
 import '../theme/pilot_theme_tokens.dart';
-import '../widgets/common/loading_spinner.dart';
 import '../widgets/common/pilot_visuals.dart';
 import '../widgets/common/simple_dialog_container.dart';
 import '../widgets/styled_header_scaffold.dart';
@@ -628,6 +628,7 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                       ),
                       if (lastKeepaliveDate != null)
                         IconButton(
+                          tooltip: AppLocalizations.of(context)?.clear ?? 'Clear',
                           onPressed: () =>
                               setModal(() => lastKeepaliveDate = null),
                           icon: const Icon(Icons.clear, size: 18),
@@ -668,6 +669,7 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                       ),
                       if (nextExpiry != null)
                         IconButton(
+                          tooltip: AppLocalizations.of(context)?.clear ?? 'Clear',
                           onPressed: () => setModal(() => nextExpiry = null),
                           icon: const Icon(Icons.clear, size: 18),
                         ),
@@ -767,8 +769,8 @@ class _CardLedgerPageState extends State<CardLedgerPage>
       context: context,
       barrierDismissible: true,
       barrierLabel: '稍后再说',
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      transitionDuration: const Duration(milliseconds: 180),
+      barrierColor: PilotThemeTokens.of(context).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context),
       pageBuilder: (ctx, anim1, anim2) {
         final tokens = PilotThemeTokens.of(ctx);
         return SimpleDialogContainer(
@@ -809,8 +811,8 @@ class _CardLedgerPageState extends State<CardLedgerPage>
       context: context,
       barrierDismissible: true,
       barrierLabel: '取消',
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      transitionDuration: const Duration(milliseconds: 180),
+      barrierColor: PilotThemeTokens.of(context).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context),
       pageBuilder: (dialogCtx, anim1, anim2) => StatefulBuilder(
         builder: (context, setModal) {
           final tokens = PilotThemeTokens.of(context);
@@ -1023,8 +1025,8 @@ class _CardLedgerPageState extends State<CardLedgerPage>
       context: context,
       barrierDismissible: true,
       barrierLabel: '取消',
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      transitionDuration: const Duration(milliseconds: 180),
+      barrierColor: PilotThemeTokens.of(context).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context),
       pageBuilder: (dialogCtx, anim1, anim2) => StatefulBuilder(
         builder: (context, setModal) {
           final tokens = PilotThemeTokens.of(context);
@@ -1239,8 +1241,8 @@ class _CardLedgerPageState extends State<CardLedgerPage>
       context: context,
       barrierDismissible: true,
       barrierLabel: '取消',
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      transitionDuration: const Duration(milliseconds: 180),
+      barrierColor: PilotThemeTokens.of(context).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context),
       pageBuilder: (dialogCtx, anim1, anim2) {
         final tokens = PilotThemeTokens.of(dialogCtx);
         return SimpleDialogContainer(
@@ -1476,8 +1478,8 @@ class _CardLedgerPageState extends State<CardLedgerPage>
       context: context,
       barrierDismissible: true,
       barrierLabel: '取消',
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      transitionDuration: const Duration(milliseconds: 180),
+      barrierColor: PilotThemeTokens.of(context).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context),
       pageBuilder: (dialogCtx, anim1, anim2) => StatefulBuilder(
         builder: (context, setModal) {
           final tokens = PilotThemeTokens.of(context);
@@ -1785,7 +1787,14 @@ class _CardLedgerPageState extends State<CardLedgerPage>
           ),
           Expanded(
             child: _loading
-                ? Center(child: LoadingSpinner(color: tokens.primary))
+                ? ListView(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                    children: const [
+                      PilotSkeletonCard(lines: 3),
+                      PilotSkeletonCard(lines: 2),
+                      PilotSkeletonCard(lines: 2),
+                    ],
+                  )
                 : TabBarView(
                     controller: _tabs,
                     children: [
@@ -1895,36 +1904,21 @@ class _CardLedgerPageState extends State<CardLedgerPage>
         ),
         const SizedBox(height: 10),
         if (_ledgers.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: tokens.surface,
-              borderRadius: BorderRadius.circular(tokens.cardRadius),
-              border: Border.all(color: tokens.borderSubtle),
-            ),
-            child: Column(
-              children: [
-                Text(
-                  '还没有记录任何保号账本。\n点击右上角「新增卡账本」单独录入，或一键导入当前芯片上的全部卡片。',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 13,
-                    height: 1.5,
-                    color: tokens.textSecondary,
+          PilotEmptyState(
+            icon: Icons.account_balance_wallet_outlined,
+            tone: tokens.gold,
+            title: '还没有记录任何保号账本',
+            subtitle: '点击右上角「新增卡账本」单独录入，或一键导入当前芯片上的全部卡片。',
+            actions: [
+              if (widget.connectedCards.isNotEmpty)
+                FilledButton.tonalIcon(
+                  onPressed: _openBatchImportDialog,
+                  icon: const Icon(Icons.playlist_add_check_rounded),
+                  label: Text(
+                    '一键导入当前芯片卡片 (${widget.connectedCards.length})',
                   ),
                 ),
-                if (widget.connectedCards.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  FilledButton.tonalIcon(
-                    onPressed: _openBatchImportDialog,
-                    icon: const Icon(Icons.playlist_add_check_rounded),
-                    label: Text(
-                      '一键导入当前芯片卡片 (${widget.connectedCards.length})',
-                    ),
-                  ),
-                ],
-              ],
-            ),
+            ],
           )
         else
           for (final entry in _ledgers) _buildLedgerCard(entry),
@@ -2129,8 +2123,8 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                     context: context,
                     barrierDismissible: true,
                     barrierLabel: '取消',
-                    barrierColor: Colors.black.withValues(alpha: 0.62),
-                    transitionDuration: const Duration(milliseconds: 180),
+                    barrierColor: PilotThemeTokens.of(context).scrim,
+                    transitionDuration: PilotThemeTokens.motionDuration(context),
                     pageBuilder: (dialogCtx, anim1, anim2) {
                       final dTokens = PilotThemeTokens.of(dialogCtx);
                       return SimpleDialogContainer(
@@ -2197,10 +2191,13 @@ class _CardLedgerPageState extends State<CardLedgerPage>
 
     final nonEmpty = buckets.entries.where((e) => e.value.isNotEmpty).toList();
     if (nonEmpty.isEmpty) {
-      return Center(
-        child: Text(
-          '暂无保号排期，请先在「账本资产」中添加卡片。',
-          style: TextStyle(color: tokens.textSecondary),
+      return Padding(
+        padding: const EdgeInsets.all(24),
+        child: PilotEmptyState(
+          icon: Icons.event_note_outlined,
+          tone: tokens.cyan,
+          title: '暂无保号排期',
+          subtitle: '请先在「账本资产」中添加卡片并设置保号周期。',
         ),
       );
     }
@@ -2348,18 +2345,14 @@ class _CardLedgerPageState extends State<CardLedgerPage>
         ),
         Expanded(
           child: visible.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      '暂无服务绑定记录。\n登记 Telegram / PayPal / Wise / OpenAI 等账号对应的 ICCID 后，删除 eSIM 时会自动弹出防误删提醒。',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 13,
-                        height: 1.5,
-                        color: tokens.textSecondary,
-                      ),
-                    ),
+              ? Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: PilotEmptyState(
+                    icon: Icons.link_off_rounded,
+                    tone: tokens.violet,
+                    title: '暂无服务绑定记录',
+                    subtitle:
+                        '登记 Telegram / PayPal / Wise / OpenAI 等账号对应的 ICCID 后，删除 eSIM 时会自动弹出防误删提醒。',
                   ),
                 )
               : ListView.builder(
@@ -2457,12 +2450,11 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                                 context: context,
                                 barrierDismissible: true,
                                 barrierLabel: '取消',
-                                barrierColor: Colors.black.withValues(
-                                  alpha: 0.62,
-                                ),
-                                transitionDuration: const Duration(
-                                  milliseconds: 180,
-                                ),
+                                barrierColor: PilotThemeTokens.of(
+                                  context,
+                                ).scrim,
+                                transitionDuration:
+                                    PilotThemeTokens.motionDuration(context),
                                 pageBuilder: (dialogCtx, anim1, anim2) {
                                   final dTokens = PilotThemeTokens.of(
                                     dialogCtx,

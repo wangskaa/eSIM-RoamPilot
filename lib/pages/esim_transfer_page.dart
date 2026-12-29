@@ -251,8 +251,8 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
       context: context,
       barrierDismissible: false,
       barrierLabel: _l10n.transferTitle,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      transitionDuration: const Duration(milliseconds: 180),
+      barrierColor: PilotThemeTokens.of(context).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context),
       pageBuilder: (ctx, anim1, anim2) {
         final tokens = PilotThemeTokens.of(ctx);
         return SimpleDialogContainer(
@@ -327,8 +327,8 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
       context: context,
       barrierDismissible: true,
       barrierLabel: _l10n.transferClose,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      transitionDuration: const Duration(milliseconds: 180),
+      barrierColor: PilotThemeTokens.of(context).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context),
       pageBuilder: (ctx, anim1, anim2) {
         final tokens = PilotThemeTokens.of(ctx);
         return SimpleDialogContainer(
@@ -420,8 +420,8 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
       context: context,
       barrierDismissible: true,
       barrierLabel: _l10n.transferClose,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      transitionDuration: const Duration(milliseconds: 180),
+      barrierColor: PilotThemeTokens.of(context).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context),
       pageBuilder: (ctx, anim1, anim2) {
         final tokens = PilotThemeTokens.of(ctx);
         return SimpleDialogContainer(
@@ -496,8 +496,8 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
       context: context,
       barrierDismissible: true,
       barrierLabel: _l10n.transferClose,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      transitionDuration: const Duration(milliseconds: 180),
+      barrierColor: PilotThemeTokens.of(context).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context),
       pageBuilder: (ctx, anim1, anim2) {
         final tokens = PilotThemeTokens.of(ctx);
         return SimpleDialogContainer(

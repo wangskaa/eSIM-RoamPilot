@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:mobile_scanner/mobile_scanner.dart' as ms;
 
+import '../l10n/app_localizations.dart';
 import '../services/card_vault_service.dart';
 import '../services/profile_size_prediction_service.dart';
 import '../theme/pilot_theme_tokens.dart';
@@ -245,8 +246,8 @@ class _DormantVaultPageState extends State<DormantVaultPage> {
       context: context,
       barrierDismissible: true,
       barrierLabel: '取消',
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      transitionDuration: const Duration(milliseconds: 180),
+      barrierColor: PilotThemeTokens.of(context).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context),
       pageBuilder: (dialogContext, anim1, anim2) => StatefulBuilder(
         builder: (context, setModalState) {
           final tokens = PilotThemeTokens.of(context);
@@ -715,6 +716,7 @@ class _DormantVaultPageState extends State<DormantVaultPage> {
                       suffixIcon: _searchController.text.isEmpty
                           ? null
                           : IconButton(
+                              tooltip: AppLocalizations.of(context)?.clear ?? 'Clear',
                               icon: const Icon(Icons.close_rounded, size: 17),
                               onPressed: () {
                                 _searchController.clear();
@@ -1003,7 +1005,7 @@ class _DormantVaultPageState extends State<DormantVaultPage> {
                     context: context,
                     barrierDismissible: true,
                     barrierLabel: '取消',
-                    barrierColor: Colors.black.withValues(alpha: 0.62),
+                    barrierColor: PilotThemeTokens.of(context).scrim,
                     transitionDuration: const Duration(milliseconds: 180),
                     pageBuilder: (ctx, anim1, anim2) {
                       final dTokens = PilotThemeTokens.of(ctx);

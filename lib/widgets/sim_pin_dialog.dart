@@ -33,8 +33,8 @@ class SimPinDialog extends StatefulWidget {
     context: context,
     barrierDismissible: true,
     barrierLabel: '关闭',
-    barrierColor: Colors.black.withValues(alpha: 0.62),
-    transitionDuration: const Duration(milliseconds: 180),
+    barrierColor: PilotThemeTokens.of(context).scrim,
+    transitionDuration: PilotThemeTokens.motionDuration(context),
     pageBuilder: (_, anim1, anim2) => SimPinDialog(
       adapter: adapter,
       reader: reader,

@@ -21,6 +21,9 @@ class NBridgePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private var methodChannel: MethodChannel? = null
     private var backgroundThread: HandlerThread? = null
     private var backgroundHandler: Handler? = null
+    private var probeThread: HandlerThread? = null
+    private var probeHandler: Handler? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     companion object {
         private const val CHANNEL_NAME = "ee.nekoko.nbridge_plugin"
@@ -32,9 +35,10 @@ class NBridgePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         context = binding.applicationContext
         methodChannel = MethodChannel(binding.binaryMessenger, CHANNEL_NAME)
         methodChannel?.setMethodCallHandler(this)
-        backgroundThread = HandlerThread("NBridgePlugin")
-        backgroundThread?.start()
+        backgroundThread = HandlerThread("NBridgePlugin").apply { start() }
         backgroundHandler = Handler(backgroundThread!!.looper)
+        probeThread = HandlerThread("NBridgeProbe").apply { start() }
+        probeHandler = Handler(probeThread!!.looper)
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
@@ -43,22 +47,37 @@ class NBridgePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         backgroundThread?.quitSafely()
         backgroundThread = null
         backgroundHandler = null
+        probeThread?.quitSafely()
+        probeThread = null
+        probeHandler = null
         context = null
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
-        if (call.method == "isAvailable") {
-            result.success(isProviderAvailable(call.argument("authority")))
-            return
-        }
-        if (call.method == "isRooted") {
-            result.success(isRooted())
+        if (call.method == "isAvailable" || call.method == "isRooted") {
+            val authorityArg = if (call.method == "isAvailable") call.argument<String>("authority") else null
+            val targetHandler = probeHandler ?: backgroundHandler
+            targetHandler?.post {
+                try {
+                    val response: Any = if (call.method == "isAvailable") {
+                        isProviderAvailable(authorityArg)
+                    } else {
+                        isRooted()
+                    }
+                    mainHandler.post { result.success(response) }
+                } catch (t: Throwable) {
+                    mainHandler.post {
+                        val root = t.rootCause()
+                        result.error("ERROR", root.readableMessage(), root.stackTraceToString())
+                    }
+                }
+            } ?: result.error("ERROR", "Probe handler unavailable", null)
             return
         }
 
         backgroundHandler?.post {
             try {
-                val response =
+                val response: Any? =
                     when (call.method) {
                         "listSlots" -> callProvider("listSlots", null)
                         "connectLogicalChannel" ->

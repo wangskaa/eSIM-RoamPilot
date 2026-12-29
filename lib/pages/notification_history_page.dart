@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:logging/logging.dart';
 
 import '../l10n/app_localizations.dart';
 import '../logic/profile_manager.dart';
@@ -12,6 +13,7 @@ import '../services/notification_service.dart';
 import '../services/profile_metadata_service.dart';
 import '../theme/pilot_theme_tokens.dart';
 import '../utils/iccid_formatter.dart';
+import '../utils/swallowed_error.dart';
 import '../widgets/common/pilot_visuals.dart';
 import '../widgets/common/simple_dialog_container.dart';
 import '../widgets/styled_header_scaffold.dart';
@@ -25,8 +27,10 @@ class NotificationHistoryPage extends StatefulWidget {
 }
 
 class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
+  static final Logger _log = Logger('NotificationHistoryPage');
   final TextEditingController _searchController = TextEditingController();
   List<NotificationRecord> _records = [];
+  bool _loading = true;
   String _searchQuery = '';
   final Map<String, Future<ProfileMetadata?>> _profileMetadataCache = {};
 
@@ -47,6 +51,7 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
     if (!mounted) return;
     setState(() {
       _records = data;
+      _loading = false;
     });
   }
 
@@ -67,7 +72,8 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
       try {
         final service = await ProfileMetadataService.getInstance();
         return await service.getProfile(iccid);
-      } catch (_) {
+      } catch (e, st) {
+        logSwallowed(_log, 'fetchProfileMetadata', e, st);
         return null;
       }
     });
@@ -170,8 +176,8 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
       context: context,
       barrierDismissible: true,
       barrierLabel: l10n.dismiss,
-      barrierColor: Colors.black.withValues(alpha: 0.6),
-      transitionDuration: const Duration(milliseconds: 180),
+      barrierColor: PilotThemeTokens.of(context).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context),
       pageBuilder: (dialogCtx, anim1, anim2) {
         final tokens = PilotThemeTokens.of(dialogCtx);
         return SimpleDialogContainer(
@@ -422,6 +428,7 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
                   ),
                   suffixIcon: _searchQuery.isNotEmpty
                       ? IconButton(
+                          tooltip: l10n.clear,
                           icon: Icon(
                             Icons.clear_rounded,
                             size: 17,
@@ -455,45 +462,22 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
             ),
           ),
           Expanded(
-            child: _filteredRecords.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Container(
-                        constraints: const BoxConstraints(maxWidth: 360),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 24,
-                          vertical: 28,
-                        ),
-                        decoration: BoxDecoration(
-                          color: tokens.surface,
-                          borderRadius: BorderRadius.circular(
-                            tokens.cardRadius,
-                          ),
-                          border: Border.all(color: tokens.border),
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            PilotIconBox(
-                              icon: Icons.history_rounded,
-                              tone: tokens.textTertiary,
-                              size: 52,
-                              iconSize: 24,
-                            ),
-                            const SizedBox(height: 14),
-                            Text(
-                              l10n.noHistoryAvailable,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: tokens.textPrimary,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 15.5,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+            child: _loading
+                ? ListView(
+                    padding: EdgeInsets.fromLTRB(16, 6, 16, bottomPad),
+                    children: const [
+                      PilotSkeletonCard(lines: 2),
+                      PilotSkeletonCard(lines: 2),
+                      PilotSkeletonCard(lines: 2),
+                    ],
+                  )
+                : _filteredRecords.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: PilotEmptyState(
+                      icon: Icons.history_rounded,
+                      tone: tokens.textTertiary,
+                      title: l10n.noHistoryAvailable,
                     ),
                   )
                 : ListView.builder(

@@ -27,7 +27,7 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
   bool _notificationsEnabled = false;
   bool _permissionCheckFailed = false;
   Timer? _countdownTimer;
-  int _countdownSeconds = 0;
+  final ValueNotifier<int> _countdownNotifier = ValueNotifier<int>(0);
 
   @override
   void initState() {
@@ -38,6 +38,7 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
   @override
   void dispose() {
     _countdownTimer?.cancel();
+    _countdownNotifier.dispose();
     super.dispose();
   }
 
@@ -141,9 +142,7 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
     }
     if (!mounted) return;
 
-    setState(() {
-      _countdownSeconds = 5;
-    });
+    _countdownNotifier.value = 5;
 
     unawaited(LocalNotificationService().scheduleTestReminder());
 
@@ -153,13 +152,11 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
         timer.cancel();
         return;
       }
-      setState(() {
-        if (_countdownSeconds > 0) {
-          _countdownSeconds--;
-        } else {
-          _countdownTimer?.cancel();
-        }
-      });
+      if (_countdownNotifier.value > 0) {
+        _countdownNotifier.value = _countdownNotifier.value - 1;
+      } else {
+        _countdownTimer?.cancel();
+      }
     });
   }
 
@@ -457,72 +454,81 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
     final l10n = AppLocalizations.of(context)!;
     final tokens = PilotThemeTokens.of(context);
 
-    return _buildResponsiveTile(
-      context,
-      icon: PilotIconBox(
-        icon: Icons.science_rounded,
-        tone: tokens.cyan,
-        size: 36,
-        iconSize: 18,
-      ),
-      title: l10n.testNotification,
-      subtitle: _countdownSeconds > 0
-          ? (isZh
-                ? '$_countdownSeconds 秒后发送测试提醒…'
-                : 'Sending in $_countdownSeconds seconds...')
-          : (isZh
-                ? '发送 5 秒延迟通知验证系统推送通道'
-                : 'Verify notification delivery'),
-      child: _countdownSeconds > 0
-          ? SizedBox(
-              width: 32,
-              height: 32,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  SizedBox.expand(
-                    child: CircularProgressIndicator(
-                      value: _countdownSeconds / 5.0,
-                      strokeWidth: 2.4,
-                      backgroundColor: tokens.border.withValues(alpha: 0.45),
-                      valueColor: AlwaysStoppedAnimation<Color>(tokens.primary),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(6),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        '$_countdownSeconds',
-                        style: tokens.tabularStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: tokens.primary,
-                          height: 1.0,
+    return RepaintBoundary(
+      child: ValueListenableBuilder<int>(
+        valueListenable: _countdownNotifier,
+        builder: (context, countdownSeconds, _) => _buildResponsiveTile(
+          context,
+          icon: PilotIconBox(
+            icon: Icons.science_rounded,
+            tone: tokens.cyan,
+            size: 36,
+            iconSize: 18,
+          ),
+          title: l10n.testNotification,
+          subtitle: countdownSeconds > 0
+              ? (isZh
+                    ? '$countdownSeconds 秒后发送测试提醒…'
+                    : 'Sending in $countdownSeconds seconds...')
+              : (isZh
+                    ? '发送 5 秒延迟通知验证系统推送通道'
+                    : 'Verify notification delivery'),
+          child: countdownSeconds > 0
+              ? SizedBox(
+                  width: 32,
+                  height: 32,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      SizedBox.expand(
+                        child: CircularProgressIndicator(
+                          value: countdownSeconds / 5.0,
+                          strokeWidth: 2.4,
+                          backgroundColor: tokens.border.withValues(
+                            alpha: 0.45,
+                          ),
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            tokens.primary,
+                          ),
                         ),
                       ),
+                      Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            '$countdownSeconds',
+                            style: tokens.tabularStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: tokens.primary,
+                              height: 1.0,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              : Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceActive,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: tokens.borderActive.withValues(alpha: 0.55),
                     ),
                   ),
-                ],
-              ),
-            )
-          : Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: tokens.surfaceActive,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: tokens.borderActive.withValues(alpha: 0.55),
+                  child: Icon(
+                    Icons.play_arrow_rounded,
+                    color: tokens.primary,
+                    size: 20,
+                  ),
                 ),
-              ),
-              child: Icon(
-                Icons.play_arrow_rounded,
-                color: tokens.primary,
-                size: 20,
-              ),
-            ),
-      onTap: _countdownSeconds > 0 ? null : _startScheduledTest,
+          onTap: countdownSeconds > 0 ? null : _startScheduledTest,
+        ),
+      ),
     );
   }
 

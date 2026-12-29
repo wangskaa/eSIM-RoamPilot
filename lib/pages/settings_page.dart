@@ -1,50 +1,48 @@
 import 'dart:async';
+import 'dart:io' as io;
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import '../settings/app_settings.dart';
+import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
+import 'package:path/path.dart' as path;
+
+import '../l10n/app_localizations.dart';
 import '../plugins/plugin_base.dart';
 import '../plugins/plugin_manager.dart';
-import '../theme/app_theme.dart';
-import '../widgets/common/loading_spinner.dart';
-import '../widgets/common/pilot_visuals.dart';
-import '../widgets/common/simple_dialog_container.dart';
-import '../widgets/styled_header_scaffold.dart';
-import '../widgets/glass/glass_surface.dart';
-import 'dart:io' as io;
-import 'package:path/path.dart' as path;
 import '../services/card_ledger_service.dart';
 import '../services/database_service.dart';
 import '../services/rsp_proxy_config.dart';
 import '../services/storage_maintenance_service.dart';
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
-
+import '../services/update_service.dart';
+import '../settings/app_settings.dart';
+import '../theme/app_theme.dart';
+import '../utils/imei_codec.dart';
+import '../utils/platform_adapter.dart';
+import '../utils/update_utils.dart';
+import '../widgets/common/loading_spinner.dart';
+import '../widgets/common/pilot_visuals.dart';
+import '../widgets/common/simple_dialog_container.dart';
+import '../widgets/glass/glass_surface.dart';
+import '../widgets/styled_header_scaffold.dart';
+import 'adb_bridge_connect_page.dart';
+import 'app_logs_page.dart';
+import 'card_tools_hub_page.dart';
 import 'notification_history_page.dart';
 import 'settings/aid_settings_page.dart';
-import 'settings/notifications_settings_page.dart';
-import 'settings/stats_settings_page.dart';
-import 'settings/display_settings_page.dart';
-import 'settings/redaction_settings_page.dart';
-import 'settings/reader_types_settings_page.dart';
 import 'settings/ble_devices_settings_page.dart';
-import 'app_logs_page.dart';
-import 'adb_bridge_connect_page.dart';
+import 'settings/display_settings_page.dart';
+import 'settings/notifications_settings_page.dart';
+import 'settings/reader_types_settings_page.dart';
+import 'settings/redaction_settings_page.dart';
+import 'settings/stats_settings_page.dart';
 import 'settings/tags_and_reminders_page.dart';
-import 'card_tools_hub_page.dart';
 
-import '../l10n/app_localizations.dart';
-import '../utils/platform_adapter.dart';
-import '../utils/imei_codec.dart';
-import '../services/update_service.dart';
-import '../utils/update_utils.dart';
-
-class SettingsPage extends StatelessWidget {
-  const SettingsPage({super.key});
-
-  Widget _buildAdaptiveDropdown<T>({
+mixin _SettingsTileHelpers {
+  Widget buildAdaptiveDropdown<T>({
     required BuildContext context,
     required T value,
     required List<DropdownMenuItem<T>> items,
-    required Function(T?) onChanged,
+    required ValueChanged<T?> onChanged,
   }) {
     final theme = Theme.of(context);
     final tokens = PilotThemeTokens.of(context);
@@ -74,7 +72,7 @@ class SettingsPage extends StatelessWidget {
         elevation: 8,
         onSelected: onChanged,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 42),
+          constraints: const BoxConstraints(minHeight: 44),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: tokens.cockpitSurface,
@@ -129,7 +127,7 @@ class SettingsPage extends StatelessWidget {
                               : tokens.textPrimary,
                           fontWeight: isSelected
                               ? FontWeight.w700
-                              : FontWeight.w500,
+                              : FontWeight.w600,
                           fontSize: 13.5,
                         ),
                         child: item.child,
@@ -151,94 +149,10 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
-  Widget _normalizeSettingIcon(BuildContext context, Widget rawIcon) {
-    final tokens = PilotThemeTokens.of(context);
-    if (rawIcon is Container && rawIcon.child is Icon) {
-      final inner = rawIcon.child! as Icon;
-      final rawColor = inner.color;
-      final iconData = inner.icon ?? Icons.tune_rounded;
-      final isDanger =
-          rawColor == Colors.red ||
-          rawColor == Colors.redAccent ||
-          iconData == Icons.delete_forever ||
-          iconData == Icons.delete_forever_outlined ||
-          iconData == Icons.delete_outline ||
-          iconData == Icons.restore;
-      final isRose =
-          rawColor == Colors.pink ||
-          rawColor == Colors.pinkAccent ||
-          iconData == Icons.visibility_off_outlined ||
-          iconData == Icons.privacy_tip_outlined;
-      final isViolet =
-          rawColor == Colors.purple ||
-          rawColor == Colors.deepPurple ||
-          rawColor == Colors.purpleAccent ||
-          iconData == Icons.palette_outlined ||
-          iconData == Icons.palette_rounded;
-      final isSuccess =
-          rawColor == Colors.green || rawColor == Colors.lightGreen;
-      final isGold =
-          rawColor == Colors.amber ||
-          rawColor == Colors.amber.shade800 ||
-          rawColor == Colors.orange ||
-          rawColor == Colors.deepOrange ||
-          rawColor == Colors.brown;
-      final isTeal = rawColor == Colors.teal;
-      final isCyan =
-          rawColor == Colors.cyan ||
-          rawColor == Colors.lightBlue ||
-          rawColor == Colors.blueAccent;
-      final isSlate = rawColor == Colors.blueGrey || rawColor == Colors.grey;
-      final isInfo = rawColor == Colors.blue;
-      final Color tone = isDanger
-          ? tokens.danger
-          : isRose
-          ? tokens.rose
-          : isViolet
-          ? tokens.violet
-          : isSuccess
-          ? tokens.success
-          : isGold
-          ? tokens.gold
-          : isTeal
-          ? tokens.secondary
-          : isCyan
-          ? tokens.cyan
-          : isSlate
-          ? tokens.slate
-          : isInfo
-          ? tokens.info
-          : (rawColor != null && rawColor != Colors.indigo
-                ? tokens.clampReadableAccent(rawColor)
-                : tokens.primary);
-      final normalizedGlyph = switch (iconData) {
-        Icons.history => Icons.history_rounded,
-        Icons.language => Icons.language_rounded,
-        Icons.light_mode => Icons.light_mode_rounded,
-        Icons.dark_mode => Icons.dark_mode_rounded,
-        Icons.settings_ethernet => Icons.settings_ethernet_rounded,
-        Icons.power_settings_new => Icons.power_settings_new_rounded,
-        Icons.nfc => Icons.nfc_rounded,
-        Icons.code => Icons.code_rounded,
-        Icons.terminal => Icons.terminal_rounded,
-        Icons.receipt_long => Icons.receipt_long_rounded,
-        Icons.update => Icons.update_rounded,
-        Icons.info_outline => Icons.info_outline_rounded,
-        _ => iconData,
-      };
-      return PilotIconBox(
-        icon: normalizedGlyph,
-        tone: tone,
-        size: 36,
-        iconSize: 18,
-      );
-    }
-    return rawIcon;
-  }
-
-  Widget _buildResponsiveTile(
+  Widget buildResponsiveTile(
     BuildContext context, {
-    required Widget icon,
+    required IconData iconData,
+    required Color iconTone,
     required String title,
     String? subtitle,
     required Widget child,
@@ -246,13 +160,48 @@ class SettingsPage extends StatelessWidget {
     required double screenWidth,
     EdgeInsetsGeometry padding = const EdgeInsets.symmetric(
       horizontal: 16,
-      vertical: 13,
+      vertical: 12.5,
     ),
   }) {
     final tokens = PilotThemeTokens.of(context);
     final showIcon = screenWidth >= 300;
     final isVertical = screenWidth < 300;
-    final styledIcon = _normalizeSettingIcon(context, icon);
+    final styledIcon = PilotIconBox(
+      icon: iconData,
+      tone: iconTone,
+      size: 36,
+      iconSize: 18,
+    );
+
+    final titleColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTheme.defaultFont(
+            fontSize: 14.5,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.15,
+            color: tokens.textPrimary,
+          ),
+        ),
+        if (subtitle != null && subtitle.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTheme.defaultFont(
+              fontSize: 12,
+              height: 1.35,
+              color: tokens.textSecondary,
+            ),
+          ),
+        ],
+      ],
+    );
 
     return Material(
       color: Colors.transparent,
@@ -266,34 +215,11 @@ class SettingsPage extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        if (showIcon) ...[styledIcon, const SizedBox(width: 14)],
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                title,
-                                style: AppTheme.defaultFont(
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w600,
-                                  letterSpacing: -0.15,
-                                  color: tokens.textPrimary,
-                                ),
-                              ),
-                              if (subtitle != null) ...[
-                                const SizedBox(height: 2),
-                                Text(
-                                  subtitle,
-                                  style: AppTheme.defaultFont(
-                                    fontSize: 12,
-                                    height: 1.35,
-                                    color: tokens.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
+                        if (showIcon) ...[
+                          styledIcon,
+                          const SizedBox(width: 14),
+                        ],
+                        Expanded(child: titleColumn),
                       ],
                     ),
                     const SizedBox(height: 10),
@@ -303,33 +229,7 @@ class SettingsPage extends StatelessWidget {
               : Row(
                   children: [
                     if (showIcon) ...[styledIcon, const SizedBox(width: 14)],
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            style: AppTheme.defaultFont(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: -0.15,
-                              color: tokens.textPrimary,
-                            ),
-                          ),
-                          if (subtitle != null) ...[
-                            const SizedBox(height: 2),
-                            Text(
-                              subtitle,
-                              style: AppTheme.defaultFont(
-                                fontSize: 12,
-                                height: 1.35,
-                                color: tokens.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
+                    Expanded(child: titleColumn),
                     const SizedBox(width: 10),
                     child,
                   ],
@@ -339,197 +239,7 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: AppSettings(),
-      builder: (context, _) {
-        final l10n = AppLocalizations.of(context)!;
-        return StyledHeaderScaffold(
-          title: l10n.settingsTitle,
-          subtitle: AppSettings().versionDisplay,
-          body: LayoutBuilder(
-            builder: (context, constraints) {
-              final double width = constraints.maxWidth;
-              // "for every 450px add 1 more column"
-              final int colCount = (width / 450).floor().clamp(1, 10);
-
-              // Define all sections in order
-              final List<Widget> allSections = [
-                _buildSection(
-                  context,
-                  title: l10n.appearance,
-                  children: [
-                    _buildLanguageSelector(context, width),
-                    _buildThemeSwitcher(context, width),
-                    _buildResponsiveTile(
-                      context,
-                      screenWidth: width,
-                      icon: Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: Colors.purple.withValues(alpha: 0.1),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.palette_outlined,
-                          size: 20,
-                          color: Colors.purple,
-                        ),
-                      ),
-                      title: l10n.displaySettings,
-                      subtitle: l10n.appearanceSubtitle,
-                      child: Icon(
-                        Icons.chevron_right_rounded,
-                        color: AppTheme.onSurfaceVerySubtle(context),
-                      ),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const DisplaySettingsPage(),
-                        ),
-                      ),
-                    ),
-                    _buildResponsiveTile(
-                      context,
-                      screenWidth: width,
-                      icon: Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: Colors.red.withValues(alpha: 0.1),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.visibility_off_outlined,
-                          size: 20,
-                          color: Colors.red,
-                        ),
-                      ),
-                      title: Localizations.localeOf(
-                            context,
-                          ).languageCode.startsWith('zh')
-                          ? '隐私脱敏细项'
-                          : 'Redaction',
-                      subtitle: Localizations.localeOf(
-                            context,
-                          ).languageCode.startsWith('zh')
-                          ? '配置卡片列表、通知与日志中的标识符脱敏策略'
-                          : 'Control on-screen privacy for profile data',
-                      child: Icon(
-                        Icons.chevron_right_rounded,
-                        color: AppTheme.onSurfaceVerySubtle(context),
-                      ),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const RedactionSettingsPage(),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                _buildNotificationsSection(context, width),
-                _buildTagsAndRemindersLink(context, width),
-                _buildSection(
-                  context,
-                  title: l10n.connectivity,
-                  children: [
-                    _buildReaderTypesLink(context, width),
-                    _buildBleDevicesLink(context, width),
-                    if (PlatformX.isAndroid && AppSettings().rootDetected)
-                      _buildOtBridgeHintTile(context, width),
-                    if (PlatformX.isAndroid)
-                      _buildAdbBridgeTile(context, width),
-                    for (final toggle in PluginManager().settingsToggles(
-                      context,
-                    ))
-                      _buildPluginToggle(context, width, toggle),
-                  ],
-                ),
-                _buildSection(
-                  context,
-                  title: l10n.transport,
-                  children: [
-                    _buildLoadProfileIconsSwitcher(context, width),
-                    _buildRspProxyTile(context, width),
-                    _buildStrictSmdpTlsSwitcher(context, width),
-                    _buildManageAidsLink(context, width),
-                    if (AppSettings().developerModeEnabled) ...[
-                      _buildDisableRefreshFlagsSwitcher(context, width),
-                      _buildMssSlider(context, width),
-                    ],
-                  ],
-                ),
-                _buildSection(
-                  context,
-                  title: l10n.analytics,
-                  children: [_buildStatsLink(context, width)],
-                ),
-                _buildSection(
-                  context,
-                  title: l10n.downloadProfile,
-                  children: [_buildImeiSelector(context, width)],
-                ),
-                _buildSection(
-                  context,
-                  title: l10n.database,
-                  children: [
-                    _buildExportDatabase(context, width),
-                    _buildImportDatabase(context, width),
-                    _buildStorageCleanupTile(context, width),
-                    if (AppSettings().developerModeEnabled)
-                      _buildResetDatabase(context, width),
-                    if (PlatformX.isWindows ||
-                        PlatformX.isMacOS ||
-                        PlatformX.isLinux)
-                      _buildOpenDatabaseFolder(context, width),
-                  ],
-                ),
-                _buildSection(
-                  context,
-                  title: l10n.developer,
-                  children: [
-                    _buildDeveloperModeSwitcher(context, width),
-                    if (AppSettings().developerModeEnabled) ...[
-                      _buildDecodeAsn1Switcher(context, width),
-                      _buildLogConsoleSwitcher(context, width),
-                      _buildLogsLink(context, width),
-                    ],
-                  ],
-                ),
-                _buildSection(
-                  context,
-                  title: l10n.about,
-                  children: [
-                    _buildVersionTile(context, width),
-                    _buildUpdateCheckSwitcher(context, width),
-                  ],
-                ),
-              ];
-
-              return MasonryGridView.count(
-                padding: EdgeInsets.fromLTRB(
-                  16,
-                  16,
-                  16,
-                  28 + MediaQuery.paddingOf(context).bottom,
-                ),
-                crossAxisCount: colCount,
-                mainAxisSpacing: 20,
-                crossAxisSpacing: 20,
-                itemCount: allSections.length,
-                itemBuilder: (context, index) {
-                  return allSections[index];
-                },
-              );
-            },
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildSection(
+  Widget buildSection(
     BuildContext context, {
     required String title,
     required List<Widget> children,
@@ -548,7 +258,8 @@ class SettingsPage extends StatelessWidget {
           children: [
             for (int i = 0; i < children.length; i++) ...[
               RepaintBoundary(child: children[i]),
-              if (i < children.length - 1) _buildDivider(context),
+              if (i < children.length - 1)
+                Divider(height: 1, indent: 66, color: tokens.borderSubtle),
             ],
           ],
         ),
@@ -580,146 +291,246 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
-  Widget _buildNotificationsSection(BuildContext context, double screenWidth) {
+  Widget buildChevron(PilotThemeTokens tokens) =>
+      Icon(Icons.chevron_right_rounded, color: tokens.textTertiary);
+
+  Widget buildStorageCleanupTile(BuildContext context, double screenWidth) {
+    final tokens = PilotThemeTokens.of(context);
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+    return buildResponsiveTile(
+      context,
+      screenWidth: screenWidth,
+      iconData: Icons.cleaning_services_outlined,
+      iconTone: tokens.gold,
+      title: isZh ? '存储空间与缓存清理' : 'Storage & cache cleanup',
+      subtitle: isZh
+          ? '清理运行日志、临时缓存并压缩数据库体积'
+          : 'Clear logs, temp caches, and compact SQLite database',
+      child: buildChevron(tokens),
+      onTap: () => showGeneralDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        barrierLabel: isZh ? '关闭' : 'Close',
+        barrierColor: tokens.scrim,
+        transitionDuration: PilotThemeTokens.motionDuration(context),
+        pageBuilder: (_, anim1, anim2) => const _StorageCleanupDialog(),
+      ),
+    );
+  }
+}
+
+class SettingsPage extends StatelessWidget with _SettingsTileHelpers {
+  const SettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: AppSettings(),
+      builder: (context, _) {
+        final l10n = AppLocalizations.of(context)!;
+        final tokens = PilotThemeTokens.of(context);
+        return StyledHeaderScaffold(
+          title: l10n.settingsTitle,
+          subtitle: AppSettings().versionDisplay,
+          body: LayoutBuilder(
+            builder: (context, constraints) {
+              final double width = constraints.maxWidth;
+              final int colCount = (width / 450).floor().clamp(1, 10);
+              final isZh = Localizations.localeOf(
+                context,
+              ).languageCode.startsWith('zh');
+
+              // Common settings first; low-frequency DB / AID / TAC / Developer
+              // items are consolidated inside AdvancedSettingsPage.
+              final List<Widget> allSections = [
+                buildSection(
+                  context,
+                  title: l10n.appearance,
+                  children: [
+                    _buildLanguageSelector(context, tokens, width),
+                    buildResponsiveTile(
+                      context,
+                      screenWidth: width,
+                      iconData: Icons.palette_outlined,
+                      iconTone: tokens.violet,
+                      title: l10n.displaySettings,
+                      subtitle: l10n.displaySettingsSubtitle,
+                      child: buildChevron(tokens),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const DisplaySettingsPage(),
+                        ),
+                      ),
+                    ),
+                    buildResponsiveTile(
+                      context,
+                      screenWidth: width,
+                      iconData: Icons.visibility_off_outlined,
+                      iconTone: tokens.rose,
+                      title: isZh ? '隐私脱敏细项' : 'Redaction',
+                      subtitle: isZh
+                          ? '卡片列表、通知与日志标识符脱敏策略'
+                          : 'Control on-screen privacy for profile data',
+                      child: buildChevron(tokens),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const RedactionSettingsPage(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                buildSection(
+                  context,
+                  title: l10n.connectivity,
+                  children: [
+                    _buildReaderTypesLink(context, tokens, width),
+                    _buildBleDevicesLink(context, tokens, width),
+                    if (PlatformX.isAndroid && AppSettings().rootDetected)
+                      _buildOtBridgeHintTile(context, tokens, width),
+                    if (PlatformX.isAndroid)
+                      _buildAdbBridgeTile(context, tokens, width),
+                    for (final toggle in PluginManager().settingsToggles(
+                      context,
+                    ))
+                      _buildPluginToggle(context, tokens, width, toggle),
+                  ],
+                ),
+                _buildNotificationsAndToolsSection(context, tokens, width),
+                buildSection(
+                  context,
+                  title: l10n.transport,
+                  children: [
+                    _buildLoadProfileIconsSwitcher(context, tokens, width),
+                    _buildRspProxyTile(context, tokens, width),
+                    _buildStrictSmdpTlsSwitcher(context, tokens, width),
+                    _buildStatsLink(context, tokens, width),
+                  ],
+                ),
+                buildSection(
+                  context,
+                  title: l10n.about,
+                  children: [
+                    buildResponsiveTile(
+                      context,
+                      screenWidth: width,
+                      iconData: Icons.tune_rounded,
+                      iconTone: tokens.primary,
+                      title: l10n.advancedSettings,
+                      subtitle: l10n.advancedSettingsSubtitle,
+                      child: buildChevron(tokens),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const AdvancedSettingsPage(),
+                        ),
+                      ),
+                    ),
+                    _buildVersionTile(context, tokens, width),
+                    _buildUpdateCheckSwitcher(context, tokens, width),
+                  ],
+                ),
+              ];
+
+              return MasonryGridView.count(
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  16,
+                  16,
+                  28 + MediaQuery.paddingOf(context).bottom,
+                ),
+                crossAxisCount: colCount,
+                mainAxisSpacing: 18,
+                crossAxisSpacing: 20,
+                itemCount: allSections.length,
+                itemBuilder: (context, index) => allSections[index],
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildNotificationsAndToolsSection(
+    BuildContext context,
+    PilotThemeTokens tokens,
+    double screenWidth,
+  ) {
     final l10n = AppLocalizations.of(context)!;
-    return _buildSection(
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+    return buildSection(
       context,
       title: l10n.notifications,
       children: [
+        buildResponsiveTile(
+          context,
+          screenWidth: screenWidth,
+          iconData: Icons.label_outline_rounded,
+          iconTone: tokens.gold,
+          title: l10n.tagsAndReminders,
+          subtitle: l10n.manageTagsAndRemindersSubtitle,
+          child: buildChevron(tokens),
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const TagsAndRemindersPage()),
+          ),
+        ),
+        buildResponsiveTile(
+          context,
+          screenWidth: screenWidth,
+          iconData: Icons.history_rounded,
+          iconTone: tokens.cyan,
+          title: l10n.notificationHistory,
+          subtitle: l10n.notificationHistorySubtitle,
+          child: buildChevron(tokens),
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const NotificationHistoryPage()),
+          ),
+        ),
         if (AppSettings().developerModeEnabled)
-          _buildResponsiveTile(
+          buildResponsiveTile(
             context,
             screenWidth: screenWidth,
-            icon: Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: Colors.blue.withValues(alpha: 0.1),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.notifications_active_outlined,
-                size: 20,
-                color: Colors.blue,
-              ),
-            ),
+            iconData: Icons.notifications_active_outlined,
+            iconTone: tokens.info,
             title: l10n.notificationSettings,
             subtitle: l10n.notificationSettingsSubtitle,
-            child: Icon(
-              Icons.chevron_right_rounded,
-              color: AppTheme.onSurfaceVerySubtle(context),
-            ),
+            child: buildChevron(tokens),
             onTap: () => Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (context) => const NotificationSettingsPage(),
+                builder: (_) => const NotificationSettingsPage(),
               ),
             ),
           ),
-        _buildResponsiveTile(
+        buildResponsiveTile(
           context,
           screenWidth: screenWidth,
-          icon: Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: Colors.blueAccent.withValues(alpha: 0.1),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.history,
-              size: 20,
-              color: Colors.blueAccent,
-            ),
-          ),
-          title: l10n.notificationHistory,
-          subtitle: l10n.notificationHistorySubtitle,
-          child: Icon(
-            Icons.chevron_right_rounded,
-            color: AppTheme.onSurfaceVerySubtle(context),
-          ),
+          iconData: Icons.widgets_outlined,
+          iconTone: tokens.secondary,
+          title: isZh ? '卡务与离线工具箱' : 'Card & Offline Toolbox',
+          subtitle: isZh
+              ? '保号账本、囤卡保险箱、服务绑定与运营商查询'
+              : 'Keep-alive ledger, LPA vault, bindings, and PLMN directory',
+          child: buildChevron(tokens),
           onTap: () => Navigator.push(
             context,
-            MaterialPageRoute(
-              builder: (context) => const NotificationHistoryPage(),
-            ),
+            MaterialPageRoute(builder: (_) => const CardToolsHubPage()),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildTagsAndRemindersLink(BuildContext context, double screenWidth) {
-    final l10n = AppLocalizations.of(context)!;
-
-    return _buildSection(
-      context,
-      title: l10n.tagsAndReminders,
-      children: [
-        _buildResponsiveTile(
-          context,
-          screenWidth: screenWidth,
-          icon: Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: Colors.blue.withValues(alpha: 0.1),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.label_outline_rounded,
-              size: 20,
-              color: Colors.blue,
-            ),
-          ),
-          title: l10n.tagsAndReminders,
-          subtitle: l10n.manageTagsAndRemindersSubtitle,
-          child: Icon(
-            Icons.chevron_right_rounded,
-            color: AppTheme.onSurfaceVerySubtle(context),
-          ),
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (context) => const TagsAndRemindersPage(),
-            ),
-          ),
-        ),
-        _buildResponsiveTile(
-          context,
-          screenWidth: screenWidth,
-          icon: Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: Colors.teal.withValues(alpha: 0.1),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.widgets_outlined,
-              size: 20,
-              color: Colors.teal,
-            ),
-          ),
-          title: '卡务与离线工具箱',
-          subtitle: 'Wi-Fi 通话控制台、未启用 LPA 卡片库、保号账本、服务绑定台账、MCC-MNC/APN/容量查询',
-          child: Icon(
-            Icons.chevron_right_rounded,
-            color: AppTheme.onSurfaceVerySubtle(context),
-          ),
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (context) => const CardToolsHubPage(),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildDivider(BuildContext context) {
-    final tokens = PilotThemeTokens.of(context);
-    return Divider(height: 1, indent: 68, color: tokens.borderSubtle);
-  }
-
-  Widget _buildLanguageSelector(BuildContext context, double screenWidth) {
+  Widget _buildLanguageSelector(
+    BuildContext context,
+    PilotThemeTokens tokens,
+    double screenWidth,
+  ) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
 
@@ -737,19 +548,13 @@ class SettingsPage extends StatelessWidget {
       {'code': 'zh_TW', 'name': '繁體中文'},
     ];
 
-    return _buildResponsiveTile(
+    return buildResponsiveTile(
       context,
       screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.purple.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(Icons.language, size: 20, color: Colors.purple),
-      ),
+      iconData: Icons.language_rounded,
+      iconTone: tokens.violet,
       title: l10n.language,
-      child: _buildAdaptiveDropdown<String>(
+      child: buildAdaptiveDropdown<String>(
         context: context,
         value: settings.locale ?? 'null',
         items: languages
@@ -769,197 +574,151 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
-  Widget _buildAdbBridgeTile(BuildContext context, double screenWidth) {
+  Widget _buildReaderTypesLink(
+    BuildContext context,
+    PilotThemeTokens tokens,
+    double screenWidth,
+  ) {
     final l10n = AppLocalizations.of(context)!;
-    return _buildResponsiveTile(
+    return buildResponsiveTile(
       context,
       screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.blueGrey.withValues(alpha: 0.12),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(Icons.usb_rounded, size: 20, color: Colors.blueGrey),
+      iconData: Icons.devices_rounded,
+      iconTone: tokens.primary,
+      title: l10n.readerTypes,
+      subtitle: l10n.readerTypesSubtitle,
+      child: buildChevron(tokens),
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const ReaderTypesSettingsPage()),
       ),
+    );
+  }
+
+  Widget _buildBleDevicesLink(
+    BuildContext context,
+    PilotThemeTokens tokens,
+    double screenWidth,
+  ) {
+    final l10n = AppLocalizations.of(context)!;
+    return buildResponsiveTile(
+      context,
+      screenWidth: screenWidth,
+      iconData: Icons.bluetooth_connected_rounded,
+      iconTone: tokens.info,
+      title: l10n.savedBleDevices,
+      subtitle: l10n.savedBleDevicesSubtitle,
+      child: buildChevron(tokens),
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const BleDevicesSettingsPage()),
+      ),
+    );
+  }
+
+  Widget _buildAdbBridgeTile(
+    BuildContext context,
+    PilotThemeTokens tokens,
+    double screenWidth,
+  ) {
+    final l10n = AppLocalizations.of(context)!;
+    return buildResponsiveTile(
+      context,
+      screenWidth: screenWidth,
+      iconData: Icons.usb_rounded,
+      iconTone: tokens.slate,
       title: l10n.adbBridgeTitle,
       subtitle: l10n.adbBridgeSubtitle,
       onTap: () => Navigator.push(
         context,
         MaterialPageRoute(builder: (_) => const AdbBridgeConnectPage()),
       ),
-      child: Icon(
-        Icons.chevron_right,
-        color: AppTheme.onSurfaceVerySubtle(context),
-      ),
+      child: buildChevron(tokens),
     );
   }
 
-  Widget _buildOtBridgeHintTile(BuildContext context, double screenWidth) {
+  Widget _buildOtBridgeHintTile(
+    BuildContext context,
+    PilotThemeTokens tokens,
+    double screenWidth,
+  ) {
     final settings = AppSettings();
     final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
     final subtitle = isZh
         ? (settings.nbridgeProviderAvailable
-              ? '已检测到 Root：OTBridge 已就绪，支持 Telephony 与 OMAPI ARA-M 直通'
-              : '已检测到 Root：可配合 OTBridge 启用 Telephony 支持并绕过 OMAPI ARA-M 限制')
+              ? 'OTBridge 已就绪，支持 Telephony 与 OMAPI 直通'
+              : '已检测到 Root，可配合 OTBridge 启用特权通道')
         : (settings.nbridgeProviderAvailable
-              ? 'Root detected. OTBridge is available for Telephony support and OMAPI ARA-M bypass.'
-              : 'Root detected. OTBridge can be used to enable Telephony support and bypass OMAPI ARA-M restrictions.');
+              ? 'OTBridge ready for Telephony & OMAPI bypass'
+              : 'Root detected; install OTBridge for privileged readers');
 
-    return _buildResponsiveTile(
+    return buildResponsiveTile(
       context,
       screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.green.withValues(alpha: 0.12),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(Icons.shield_outlined, size: 20, color: Colors.green),
-      ),
+      iconData: Icons.shield_outlined,
+      iconTone: tokens.success,
       title: isZh ? 'OTBridge 特权桥接' : 'OTBridge',
       subtitle: subtitle,
       child: Icon(
         settings.nbridgeProviderAvailable
-            ? Icons.check_circle_outline
-            : Icons.info_outline,
+            ? Icons.check_circle_outline_rounded
+            : Icons.info_outline_rounded,
         color: settings.nbridgeProviderAvailable
-            ? Colors.green
-            : AppTheme.onSurfaceVerySubtle(context),
+            ? tokens.success
+            : tokens.textTertiary,
       ),
     );
   }
 
-  Widget _buildThemeSwitcher(BuildContext context, double screenWidth) {
-    final settings = AppSettings();
-    final l10n = AppLocalizations.of(context)!;
-
-    IconData getThemeIcon(ThemeMode mode) {
-      switch (mode) {
-        case ThemeMode.system:
-          return Icons.brightness_auto_rounded;
-        case ThemeMode.light:
-          return Icons.light_mode;
-        case ThemeMode.dark:
-          return Icons.dark_mode;
-      }
-    }
-
-    Color getThemeColor(ThemeMode mode) {
-      switch (mode) {
-        case ThemeMode.system:
-          return Colors.blue;
-        case ThemeMode.light:
-          return Colors.orange;
-        case ThemeMode.dark:
-          return Colors.amber;
-      }
-    }
-
-    return _buildResponsiveTile(
+  Widget _buildPluginToggle(
+    BuildContext context,
+    PilotThemeTokens tokens,
+    double screenWidth,
+    PluginSettingsToggle toggle,
+  ) {
+    return buildResponsiveTile(
       context,
       screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: getThemeColor(settings.themeMode).withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: Icon(
-          getThemeIcon(settings.themeMode),
-          size: 20,
-          color: getThemeColor(settings.themeMode),
-        ),
+      iconData: toggle.icon,
+      iconTone: tokens.clampReadableAccent(toggle.color),
+      title: toggle.title,
+      subtitle: toggle.subtitle,
+      child: PilotSwitch(
+        value: toggle.value,
+        onChanged: (value) => toggle.onChanged(context, value),
       ),
-      title: l10n.darkMode,
-      child: _buildAdaptiveDropdown<ThemeMode>(
-        context: context,
-        value: settings.themeMode,
-        items: [
-          DropdownMenuItem(value: ThemeMode.system, child: Text(l10n.system)),
-          DropdownMenuItem(value: ThemeMode.light, child: Text(l10n.light)),
-          DropdownMenuItem(value: ThemeMode.dark, child: Text(l10n.dark)),
-        ],
-        onChanged: (mode) {
-          if (mode != null) settings.setThemeMode(mode);
-        },
-      ),
-      onTap: () => settings.toggleDarkMode(),
-    );
-  }
-
-  // ignore: unused_element
-  Widget _buildThemeTypeSwitcher(BuildContext context, double screenWidth) {
-    final settings = AppSettings();
-    final l10n = AppLocalizations.of(context)!;
-
-    return _buildResponsiveTile(
-      context,
-      screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.indigo.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.color_lens_outlined,
-          size: 20,
-          color: Colors.indigo,
-        ),
-      ),
-      title: l10n.themeStyle,
-      subtitle: l10n.themeStyleSubtitle,
-      child: _buildAdaptiveDropdown<AppThemeType>(
-        context: context,
-        value: settings.themeType,
-        items: [
-          DropdownMenuItem(
-            value: AppThemeType.custom,
-            child: Text(l10n.customDesign),
-          ),
-          DropdownMenuItem(
-            value: AppThemeType.stock,
-            child: Text(l10n.stockMD3),
-          ),
-        ],
-        onChanged: (type) {
-          if (type != null) settings.setThemeType(type);
-        },
-      ),
+      onTap: () => toggle.onChanged(context, !toggle.value),
     );
   }
 
   Widget _buildLoadProfileIconsSwitcher(
     BuildContext context,
+    PilotThemeTokens tokens,
     double screenWidth,
   ) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
 
-    return _buildResponsiveTile(
+    return buildResponsiveTile(
       context,
       screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.orange.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: Icon(Icons.image_rounded, size: 20, color: Colors.orange),
-      ),
+      iconData: Icons.image_outlined,
+      iconTone: tokens.gold,
       title: l10n.loadProfileIcons,
       subtitle: l10n.loadProfileIconsSubtitle,
-      child: _buildCustomSwitch(
-        context,
-        settings.loadProfileIcons,
-        (v) => settings.setLoadProfileIcons(v),
+      child: PilotSwitch(
+        value: settings.loadProfileIcons,
+        onChanged: (v) => settings.setLoadProfileIcons(v),
       ),
       onTap: () => settings.setLoadProfileIcons(!settings.loadProfileIcons),
     );
   }
 
-  Widget _buildRspProxyTile(BuildContext context, double screenWidth) {
+  Widget _buildRspProxyTile(
+    BuildContext context,
+    PilotThemeTokens tokens,
+    double screenWidth,
+  ) {
     final settings = AppSettings();
     final proxyConfig = settings.rspProxyConfig;
     final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
@@ -975,201 +734,437 @@ class SettingsPage extends StatelessWidget {
                 : '反向代理（未配置）',
           };
 
-    return _buildResponsiveTile(
+    return buildResponsiveTile(
       context,
       screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.teal.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(Icons.hub_outlined, size: 20, color: Colors.teal),
-      ),
+      iconData: Icons.hub_outlined,
+      iconTone: tokens.secondary,
       title: isZh ? 'RSP 写卡网络代理' : 'RSP proxy',
       subtitle: subLabel,
-      child: Icon(
-        Icons.chevron_right,
-        color: AppTheme.onSurfaceVerySubtle(context),
-      ),
+      child: buildChevron(tokens),
       onTap: () => showGeneralDialog<void>(
         context: context,
         barrierDismissible: true,
         barrierLabel: isZh ? '取消' : 'Cancel',
-        barrierColor: Colors.black.withValues(alpha: 0.62),
-        transitionDuration: const Duration(milliseconds: 180),
-        pageBuilder: (context, anim1, anim2) => const _RspProxyDialog(),
+        barrierColor: tokens.scrim,
+        transitionDuration: PilotThemeTokens.motionDuration(context),
+        pageBuilder: (_, anim1, anim2) => const _RspProxyDialog(),
       ),
     );
   }
 
   Widget _buildStrictSmdpTlsSwitcher(
     BuildContext context,
+    PilotThemeTokens tokens,
     double screenWidth,
   ) {
     final settings = AppSettings();
-    final tokens = PilotThemeTokens.of(context);
     final l10n = AppLocalizations.of(context)!;
     final strictOn = settings.strictSmdpTlsVerification;
 
-    return _buildResponsiveTile(
+    return buildResponsiveTile(
       context,
       screenWidth: screenWidth,
-      icon: PilotIconBox(
-        icon: strictOn
-            ? Icons.verified_user_rounded
-            : Icons.verified_user_outlined,
-        tone: tokens.secondary,
-        size: 36,
-        iconSize: 18,
-      ),
+      iconData: strictOn
+          ? Icons.verified_user_rounded
+          : Icons.verified_user_outlined,
+      iconTone: tokens.secondary,
       title: l10n.strictSmdpTlsTitle,
       subtitle: l10n.strictSmdpTlsSubtitle,
-      child: _buildCustomSwitch(
-        context,
-        strictOn,
-        (v) => settings.setStrictSmdpTlsVerification(v),
+      child: PilotSwitch(
+        value: strictOn,
+        onChanged: (v) => settings.setStrictSmdpTlsVerification(v),
       ),
       onTap: () => settings.setStrictSmdpTlsVerification(!strictOn),
     );
   }
 
-  // ignore: unused_element
-  Widget _buildForceDeviceDropdownSwitcher(
+  Widget _buildStatsLink(
     BuildContext context,
+    PilotThemeTokens tokens,
+    double screenWidth,
+  ) {
+    final l10n = AppLocalizations.of(context)!;
+    return buildResponsiveTile(
+      context,
+      screenWidth: screenWidth,
+      iconData: Icons.analytics_outlined,
+      iconTone: tokens.cyan,
+      title: l10n.nekokoCloud,
+      subtitle: l10n.nekokoCloudSubtitle,
+      child: buildChevron(tokens),
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const StatsSettingsPage()),
+      ),
+    );
+  }
+
+  Widget _buildUpdateCheckSwitcher(
+    BuildContext context,
+    PilotThemeTokens tokens,
+    double screenWidth,
+  ) {
+    final l10n = AppLocalizations.of(context)!;
+    return buildResponsiveTile(
+      context,
+      screenWidth: screenWidth,
+      iconData: Icons.update_rounded,
+      iconTone: tokens.primary,
+      title: l10n.checkUpdates,
+      subtitle: l10n.checkUpdatesSubtitle,
+      child: PilotSwitch(
+        value: AppSettings().enableUpdateCheck,
+        onChanged: (val) => AppSettings().setEnableUpdateCheck(val),
+      ),
+      onTap: () async {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(l10n.checkUpdates),
+            duration: const Duration(seconds: 1),
+          ),
+        );
+        final update = await UpdateService().checkForUpdates();
+        if (context.mounted) {
+          if (update != null) {
+            unawaited(showUpdateDialog(context, update));
+          } else {
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(SnackBar(content: Text(l10n.noUpdatesFound)));
+          }
+        }
+      },
+    );
+  }
+
+  Widget _buildVersionTile(
+    BuildContext context,
+    PilotThemeTokens tokens,
     double screenWidth,
   ) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
 
-    return _buildResponsiveTile(
+    return buildResponsiveTile(
       context,
       screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.blue.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: Icon(
-          Icons.arrow_drop_down_circle_outlined,
-          size: 20,
-          color: Colors.blue,
-        ),
-      ),
-      title: l10n.forceDeviceDropdown,
-      subtitle: l10n.forceDeviceDropdownSubtitle,
-      child: _buildCustomSwitch(
-        context,
-        settings.forceDeviceDropdown,
-        (v) => settings.setForceDeviceDropdown(v),
-      ),
-      onTap: () =>
-          settings.setForceDeviceDropdown(!settings.forceDeviceDropdown),
+      iconData: Icons.info_outline_rounded,
+      iconTone: tokens.info,
+      title: '${l10n.version} / ${l10n.build}',
+      subtitle: '${settings.version} build ${settings.buildNumber}',
+      child: buildChevron(tokens),
+      onTap: () {
+        final isZh = Localizations.localeOf(
+          context,
+        ).languageCode.startsWith('zh');
+        showGeneralDialog<void>(
+          context: context,
+          barrierDismissible: true,
+          barrierLabel: l10n.ok,
+          barrierColor: tokens.scrim,
+          transitionDuration: PilotThemeTokens.motionDuration(context),
+          pageBuilder: (dialogContext, anim1, anim2) {
+            final dTokens = PilotThemeTokens.of(dialogContext);
+            return SimpleDialogContainer(
+              title: isZh ? '构建版本信息' : 'Build Information',
+              primaryActionLabel: l10n.ok,
+              onPrimaryAction: () => Navigator.pop(dialogContext),
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: dTokens.cockpitSurface,
+                    borderRadius: BorderRadius.circular(dTokens.mediumRadius),
+                    border: Border.all(color: dTokens.borderSubtle),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${isZh ? '软件版本' : 'Version'}: ${settings.version}',
+                        style: dTokens.tabularStyle(
+                          fontSize: 13,
+                          weight: FontWeight.w700,
+                          color: dTokens.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '${isZh ? '构建编号' : 'Build'}: ${settings.buildNumber}',
+                        style: dTokens.tabularStyle(
+                          fontSize: 13,
+                          color: dTokens.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      SelectableText(
+                        '${isZh ? '提交指纹' : 'Commit'}: ${settings.commitHash}',
+                        style: dTokens.monoStyle(
+                          fontSize: 12,
+                          color: dTokens.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+/// Level-3 subpage consolidating low-frequency & expert configuration:
+/// Database backup/restore, ISD-R AID list, Device IMEI/TAC, APDU MSS, and Developer Mode.
+class AdvancedSettingsPage extends StatelessWidget with _SettingsTileHelpers {
+  const AdvancedSettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: AppSettings(),
+      builder: (context, _) {
+        final l10n = AppLocalizations.of(context)!;
+        final tokens = PilotThemeTokens.of(context);
+        return StyledHeaderScaffold(
+          title: l10n.advancedSettings,
+          subtitle: l10n.advancedSettingsSubtitle,
+          body: LayoutBuilder(
+            builder: (context, constraints) {
+              final double width = constraints.maxWidth;
+              final int colCount = (width / 450).floor().clamp(1, 10);
+
+              final sections = <Widget>[
+                buildSection(
+                  context,
+                  title: l10n.database,
+                  children: [
+                    _buildExportDatabase(context, tokens, width),
+                    _buildImportDatabase(context, tokens, width),
+                    buildStorageCleanupTile(context, width),
+                    if (AppSettings().developerModeEnabled)
+                      _buildResetDatabase(context, tokens, width),
+                    if (PlatformX.isWindows ||
+                        PlatformX.isMacOS ||
+                        PlatformX.isLinux)
+                      _buildOpenDatabaseFolder(context, tokens, width),
+                  ],
+                ),
+                buildSection(
+                  context,
+                  title: '${l10n.transport} · ${l10n.downloadProfile}',
+                  children: [
+                    _buildManageAidsLink(context, tokens, width),
+                    _buildImeiSelector(context, tokens, width),
+                    if (AppSettings().developerModeEnabled) ...[
+                      _buildDisableRefreshFlagsSwitcher(context, tokens, width),
+                      _buildMssSlider(context, tokens, width),
+                    ],
+                  ],
+                ),
+                buildSection(
+                  context,
+                  title: l10n.developer,
+                  children: [
+                    _buildDeveloperModeSwitcher(context, tokens, width),
+                    if (AppSettings().developerModeEnabled) ...[
+                      _buildDecodeAsn1Switcher(context, tokens, width),
+                      _buildLogConsoleSwitcher(context, tokens, width),
+                      _buildLogsLink(context, tokens, width),
+                    ],
+                  ],
+                ),
+              ];
+
+              return MasonryGridView.count(
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  16,
+                  16,
+                  28 + MediaQuery.paddingOf(context).bottom,
+                ),
+                crossAxisCount: colCount,
+                mainAxisSpacing: 18,
+                crossAxisSpacing: 20,
+                itemCount: sections.length,
+                itemBuilder: (context, index) => sections[index],
+              );
+            },
+          ),
+        );
+      },
     );
   }
 
-  // ignore: unused_element
-  Widget _buildNotificationHistoryLink(
+  Widget _buildManageAidsLink(
     BuildContext context,
+    PilotThemeTokens tokens,
     double screenWidth,
   ) {
-    final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context)!;
-    final isGlass = AppSettings().enableGlassUi;
+    return buildResponsiveTile(
+      context,
+      screenWidth: screenWidth,
+      iconData: Icons.nfc_rounded,
+      iconTone: tokens.secondary,
+      title: l10n.manageIsdR,
+      subtitle: l10n.manageIsdRSubtitle,
+      child: buildChevron(tokens),
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => const AidSettingsPage()),
+      ),
+    );
+  }
 
-    final card = Container(
-      decoration: BoxDecoration(
-        color: isGlass
-            ? Colors.white.withValues(alpha: 0.04)
-            : theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: isGlass
-            ? null
-            : [
-                BoxShadow(
-                  color: Colors.black.withValues(
-                    alpha: theme.brightness == Brightness.dark ? 0.3 : 0.04,
+  Widget _buildImeiSelector(
+    BuildContext context,
+    PilotThemeTokens tokens,
+    double screenWidth,
+  ) {
+    final settings = AppSettings();
+    final l10n = AppLocalizations.of(context)!;
+
+    return FutureBuilder<String>(
+      future: settings.getDisplayedImeiDigits(),
+      builder: (context, snapshot) {
+        final imeiDigits = snapshot.data ?? '........';
+
+        return buildResponsiveTile(
+          context,
+          screenWidth: screenWidth,
+          iconData: Icons.fingerprint_rounded,
+          iconTone: tokens.slate,
+          title: l10n.deviceImei,
+          subtitle: l10n.deviceImeiSubtitle,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: tokens.cockpitSurface,
+              borderRadius: BorderRadius.circular(tokens.smallRadius),
+              border: Border.all(color: tokens.borderSubtle),
+            ),
+            child: Text(
+              imeiDigits,
+              style: tokens.monoStyle(
+                fontSize: 12,
+                weight: FontWeight.w700,
+                color: tokens.primary,
+              ),
+            ),
+          ),
+          onTap: () => _showImeiEditDialog(context, imeiDigits),
+        );
+      },
+    );
+  }
+
+  void _showImeiEditDialog(BuildContext context, String currentTac) {
+    final controller = TextEditingController(text: currentTac);
+    final l10n = AppLocalizations.of(context)!;
+    final tokens = PilotThemeTokens.of(context);
+
+    showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: l10n.cancel,
+      barrierColor: tokens.scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context),
+      pageBuilder: (dialogCtx, anim1, anim2) {
+        final dTokens = PilotThemeTokens.of(dialogCtx);
+        return SimpleDialogContainer(
+          title: l10n.editDeviceImei,
+          secondaryActionLabel: l10n.cancel,
+          onSecondaryAction: () => Navigator.pop(dialogCtx),
+          primaryActionLabel: l10n.save,
+          onPrimaryAction: () async {
+            try {
+              await AppSettings().setImeiString(controller.text);
+              if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+            } catch (e) {
+              if (!dialogCtx.mounted) return;
+              ScaffoldMessenger.of(
+                dialogCtx,
+              ).showSnackBar(SnackBar(content: Text(e.toString())));
+            }
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  l10n.editDeviceImeiInfo,
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.48,
+                    color: dTokens.textSecondary,
                   ),
-                  blurRadius: 20,
-                  offset: const Offset(0, 8),
+                ),
+                const SizedBox(height: 14),
+                PilotLabeledField(
+                  label: l10n.imeiDigits,
+                  child: TextField(
+                    controller: controller,
+                    autofocus: true,
+                    style: dTokens.monoStyle(fontSize: 13.5),
+                    maxLength: 15,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      hintText: defaultDeviceTac,
+                      suffixIcon: IconButton(
+                        tooltip: l10n.reset,
+                        icon: const Icon(Icons.refresh_rounded, size: 18),
+                        onPressed: () {
+                          controller.text = defaultDeviceTac;
+                        },
+                      ),
+                    ),
+                  ),
                 ),
               ],
-      ),
-      child: _buildResponsiveTile(
-        context,
-        screenWidth: screenWidth,
-        icon: Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: Colors.blueAccent.withValues(alpha: 0.1),
-            shape: BoxShape.circle,
+            ),
           ),
-          child: Icon(Icons.history, size: 20, color: Colors.blueAccent),
-        ),
-        title: l10n.notificationHistory,
-        subtitle: l10n.notificationHistorySubtitle,
-        child: Icon(
-          Icons.chevron_right_rounded,
-          color: AppTheme.onSurfaceVerySubtle(context),
-        ),
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => const NotificationHistoryPage(),
-          ),
-        ),
-        padding: const EdgeInsets.symmetric(
-          horizontal: 20,
-          vertical: 20,
-        ), // Reuse styles
+        );
+      },
+    ).whenComplete(
+      () => Future<void>.delayed(
+        const Duration(milliseconds: 350),
+        controller.dispose,
       ),
     );
-    return isGlass ? GlassSurface(radius: 20, child: card) : card;
   }
 
-  Widget _buildCustomSwitch(
+  Widget _buildMssSlider(
     BuildContext context,
-    bool value,
-    Function(bool) onChanged, {
-    bool enabled = true,
-  }) {
-    return PilotSwitch(value: value, onChanged: enabled ? onChanged : null);
-  }
-
-  Widget _buildMssSlider(BuildContext context, double screenWidth) {
+    PilotThemeTokens tokens,
+    double screenWidth,
+  ) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
 
-    return _buildResponsiveTile(
+    return buildResponsiveTile(
       context,
       screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.deepPurple.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.settings_ethernet,
-          size: 20,
-          color: Colors.deepPurple,
-        ),
-      ),
+      iconData: Icons.settings_ethernet_rounded,
+      iconTone: tokens.violet,
       title: l10n.apduMaxSegmentSize,
-      subtitle: "${l10n.apduMaxSegmentSizeSubtitle} (${settings.mss})",
-      child: Icon(
-        Icons.chevron_right,
-        color: AppTheme.onSurfaceVerySubtle(context),
-      ),
+      subtitle: '${l10n.apduMaxSegmentSizeSubtitle} (${settings.mss})',
+      child: buildChevron(tokens),
       onTap: () {
         showGeneralDialog<void>(
           context: context,
           barrierDismissible: true,
           barrierLabel: l10n.cancel,
-          barrierColor: Colors.black.withValues(alpha: 0.62),
-          transitionDuration: const Duration(milliseconds: 180),
-          pageBuilder: (context, anim1, anim2) =>
+          barrierColor: tokens.scrim,
+          transitionDuration: PilotThemeTokens.motionDuration(context),
+          pageBuilder: (_, anim1, anim2) =>
               _MssSliderDialog(settings: settings),
         );
       },
@@ -1178,247 +1173,43 @@ class SettingsPage extends StatelessWidget {
 
   Widget _buildDisableRefreshFlagsSwitcher(
     BuildContext context,
+    PilotThemeTokens tokens,
     double screenWidth,
   ) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
 
-    return _buildResponsiveTile(
+    return buildResponsiveTile(
       context,
       screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.redAccent.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.power_settings_new,
-          size: 20,
-          color: Colors.redAccent,
-        ),
-      ),
+      iconData: Icons.power_settings_new_rounded,
+      iconTone: tokens.danger,
       title: l10n.disableRefreshFlags,
       subtitle: l10n.disableRefreshFlagsSubtitle,
-      child: _buildCustomSwitch(
-        context,
-        settings.disableRefreshFlags,
-        (v) => settings.setDisableRefreshFlags(v),
+      child: PilotSwitch(
+        value: settings.disableRefreshFlags,
+        onChanged: (v) => settings.setDisableRefreshFlags(v),
       ),
       onTap: () =>
           settings.setDisableRefreshFlags(!settings.disableRefreshFlags),
     );
   }
 
-  // ignore: unused_element
-  Widget _buildEstimateProfileSizeSwitcher(
+  Widget _buildExportDatabase(
     BuildContext context,
+    PilotThemeTokens tokens,
     double screenWidth,
   ) {
-    final settings = AppSettings();
-    final l10n = AppLocalizations.of(context)!;
-    return _buildResponsiveTile(
-      context,
-      screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.amber.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.analytics_outlined,
-          size: 20,
-          color: Colors.amber,
-        ),
-      ),
-      title: l10n.estimateProfileSize,
-      subtitle: l10n.estimateProfileSizeSubtitle,
-      child: _buildCustomSwitch(
-        context,
-        settings.estimateProfileSize,
-        (v) => settings.setEstimateProfileSize(v),
-      ),
-      onTap: () =>
-          settings.setEstimateProfileSize(!settings.estimateProfileSize),
-    );
-  }
-
-  // ignore: unused_element
-  Widget _buildSizeUnitSelector(BuildContext context, double screenWidth) {
-    final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
 
-    final Map<String, String> options = {
-      "settings_item_unit_b": "Bytes",
-      "settings_item_unit_kb": "kB (1,000 Bytes)",
-      "settings_item_unit_kib": "kiB (1,024 Bytes)",
-      "settings_item_unit_adaptive_si": "B / kB Adaptive",
-      "settings_item_unit_adaptive_bi": "B / kiB Adaptive",
-    };
-
-    return _buildResponsiveTile(
+    return buildResponsiveTile(
       context,
       screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.blueGrey.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: Icon(Icons.data_usage_rounded, size: 20, color: Colors.blueGrey),
-      ),
-      title: l10n.sizeDisplayUnit,
-      subtitle: l10n.sizeDisplayUnitSubtitle,
-      child: _buildAdaptiveDropdown<String>(
-        context: context,
-        value: settings.sizeUnit,
-        items: options.entries
-            .map(
-              (entry) =>
-                  DropdownMenuItem(value: entry.key, child: Text(entry.value)),
-            )
-            .toList(),
-        onChanged: (newValue) {
-          if (newValue != null) {
-            settings.setSizeUnit(newValue);
-          }
-        },
-      ),
-    );
-  }
-
-  // ignore: unused_element
-  Widget _buildPhoneFormatSelector(BuildContext context, double screenWidth) {
-    final settings = AppSettings();
-    final l10n = AppLocalizations.of(context)!;
-
-    final Map<PhoneFormatStrategy, String> options = {
-      PhoneFormatStrategy.internationalOnly: "E.164 Int'l Only",
-      PhoneFormatStrategy.internationalAndMobile: "Int'l & Mobile",
-      PhoneFormatStrategy.internationalAndAll: "Int'l & National",
-      PhoneFormatStrategy.off: "Off",
-    };
-
-    return _buildResponsiveTile(
-      context,
-      screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.green.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: Icon(Icons.phone_iphone_rounded, size: 20, color: Colors.green),
-      ),
-      title: l10n.phoneFormat,
-      subtitle: l10n.phoneFormatSubtitle,
-      child: _buildAdaptiveDropdown<PhoneFormatStrategy>(
-        context: context,
-        value: settings.phoneFormatStrategy,
-        items: options.entries
-            .map(
-              (entry) =>
-                  DropdownMenuItem(value: entry.key, child: Text(entry.value)),
-            )
-            .toList(),
-        onChanged: (newValue) {
-          if (newValue != null) {
-            settings.setPhoneFormatStrategy(newValue);
-          }
-        },
-      ),
-    );
-  }
-
-  Widget _buildDeveloperModeSwitcher(BuildContext context, double screenWidth) {
-    final settings = AppSettings();
-    final l10n = AppLocalizations.of(context)!;
-
-    return _buildResponsiveTile(
-      context,
-      screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.purple.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.terminal_rounded,
-          size: 20,
-          color: Colors.purple,
-        ),
-      ),
-      title: l10n.developerMode,
-      subtitle: l10n.developerModeSubtitle,
-      child: _buildCustomSwitch(
-        context,
-        settings.developerModeEnabled,
-        (v) => settings.setDeveloperModeEnabled(v),
-      ),
-      onTap: () =>
-          settings.setDeveloperModeEnabled(!settings.developerModeEnabled),
-    );
-  }
-
-  Widget _buildStorageCleanupTile(BuildContext context, double screenWidth) {
-    return _buildResponsiveTile(
-      context,
-      screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.amber.withValues(alpha: 0.14),
-          shape: BoxShape.circle,
-        ),
-        child: Icon(
-          Icons.cleaning_services_outlined,
-          size: 20,
-          color: Colors.amber.shade800,
-        ),
-      ),
-      title: '存储空间与日志缓存清理',
-      subtitle: '清理运行日志、临时缓存、运营商图标缓存并压缩 SQLite 数据库体积（不影响卡片与账本数据）',
-      child: Icon(
-        Icons.chevron_right,
-        color: AppTheme.onSurfaceVerySubtle(context),
-      ),
-      onTap: () => showGeneralDialog<void>(
-        context: context,
-        barrierDismissible: true,
-        barrierLabel: '关闭',
-        barrierColor: Colors.black.withValues(alpha: 0.62),
-        transitionDuration: const Duration(milliseconds: 180),
-        pageBuilder: (_, anim1, anim2) => const _StorageCleanupDialog(),
-      ),
-    );
-  }
-
-  Widget _buildExportDatabase(BuildContext context, double screenWidth) {
-    final l10n = AppLocalizations.of(context)!;
-
-    return _buildResponsiveTile(
-      context,
-      screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.blueGrey.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.save_alt_rounded,
-          size: 20,
-          color: Colors.blueGrey,
-        ),
-      ),
+      iconData: Icons.save_alt_rounded,
+      iconTone: tokens.slate,
       title: l10n.exportDatabase,
       subtitle: l10n.exportDatabaseSubtitle,
-      child: Icon(
-        Icons.chevron_right,
-        color: AppTheme.onSurfaceVerySubtle(context),
-      ),
+      child: buildChevron(tokens),
       onTap: () async {
         try {
           final bytes = await DatabaseService().exportDatabase();
@@ -1437,12 +1228,9 @@ class SettingsPage extends StatelessWidget {
           );
 
           if (outputPath != null) {
-            // Mobile file providers consume [bytes] themselves. Desktop
-            // pickers return a normal path and leave writing to the app.
             if (!PlatformX.isMobile) {
               await io.File(outputPath).writeAsBytes(bytes, flush: true);
             }
-
             if (context.mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(content: Text(l10n.exportSuccess(outputPath))),
@@ -1460,29 +1248,20 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
-  Widget _buildImportDatabase(BuildContext context, double screenWidth) {
+  Widget _buildImportDatabase(
+    BuildContext context,
+    PilotThemeTokens tokens,
+    double screenWidth,
+  ) {
     final l10n = AppLocalizations.of(context)!;
-    return _buildResponsiveTile(
+    return buildResponsiveTile(
       context,
       screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.blue.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.file_download_outlined,
-          size: 20,
-          color: Colors.blue,
-        ),
-      ),
+      iconData: Icons.file_download_outlined,
+      iconTone: tokens.info,
       title: l10n.importDatabase,
       subtitle: l10n.importDatabaseSubtitle,
-      child: Icon(
-        Icons.chevron_right,
-        color: AppTheme.onSurfaceVerySubtle(context),
-      ),
+      child: buildChevron(tokens),
       onTap: () async {
         try {
           final result = await FilePicker.platform.pickFiles(
@@ -1498,10 +1277,10 @@ class SettingsPage extends StatelessWidget {
                 context: context,
                 barrierDismissible: true,
                 barrierLabel: l10n.cancel,
-                barrierColor: Colors.black.withValues(alpha: 0.62),
-                transitionDuration: const Duration(milliseconds: 180),
+                barrierColor: PilotThemeTokens.of(context).scrim,
+                transitionDuration: PilotThemeTokens.motionDuration(context),
                 pageBuilder: (dialogCtx, anim1, anim2) {
-                  final tokens = PilotThemeTokens.of(dialogCtx);
+                  final dTokens = PilotThemeTokens.of(dialogCtx);
                   return SimpleDialogContainer(
                     title: l10n.importDatabaseTitle,
                     secondaryActionLabel: l10n.cancel,
@@ -1515,7 +1294,7 @@ class SettingsPage extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 13.5,
                           height: 1.5,
-                          color: tokens.textSecondary,
+                          color: dTokens.textSecondary,
                         ),
                       ),
                     ),
@@ -1560,39 +1339,30 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
-  Widget _buildResetDatabase(BuildContext context, double screenWidth) {
+  Widget _buildResetDatabase(
+    BuildContext context,
+    PilotThemeTokens tokens,
+    double screenWidth,
+  ) {
     final l10n = AppLocalizations.of(context)!;
-    return _buildResponsiveTile(
+    return buildResponsiveTile(
       context,
       screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.red.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.delete_forever_outlined,
-          size: 20,
-          color: Colors.red,
-        ),
-      ),
+      iconData: Icons.delete_forever_outlined,
+      iconTone: tokens.danger,
       title: l10n.resetDatabase,
       subtitle: l10n.resetDatabaseSubtitle,
-      child: Icon(
-        Icons.chevron_right,
-        color: AppTheme.onSurfaceVerySubtle(context),
-      ),
+      child: buildChevron(tokens),
       onTap: () async {
         if (context.mounted) {
           final confirmed = await showGeneralDialog<bool>(
             context: context,
             barrierDismissible: true,
             barrierLabel: l10n.cancel,
-            barrierColor: Colors.black.withValues(alpha: 0.62),
-            transitionDuration: const Duration(milliseconds: 180),
+            barrierColor: PilotThemeTokens.of(context).scrim,
+            transitionDuration: PilotThemeTokens.motionDuration(context),
             pageBuilder: (dialogCtx, anim1, anim2) {
-              final tokens = PilotThemeTokens.of(dialogCtx);
+              final dTokens = PilotThemeTokens.of(dialogCtx);
               return SimpleDialogContainer(
                 title: l10n.resetDatabaseTitle,
                 secondaryActionLabel: l10n.cancel,
@@ -1607,7 +1377,7 @@ class SettingsPage extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 13.5,
                       height: 1.5,
-                      color: tokens.textSecondary,
+                      color: dTokens.textSecondary,
                     ),
                   ),
                 ),
@@ -1628,30 +1398,20 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
-  Widget _buildOpenDatabaseFolder(BuildContext context, double screenWidth) {
+  Widget _buildOpenDatabaseFolder(
+    BuildContext context,
+    PilotThemeTokens tokens,
+    double screenWidth,
+  ) {
     final l10n = AppLocalizations.of(context)!;
-
-    return _buildResponsiveTile(
+    return buildResponsiveTile(
       context,
       screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.green.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.folder_open_rounded,
-          size: 20,
-          color: Colors.green,
-        ),
-      ),
+      iconData: Icons.folder_open_rounded,
+      iconTone: tokens.success,
       title: l10n.openDatabaseFolder,
       subtitle: l10n.openDatabaseFolderSubtitle,
-      child: Icon(
-        Icons.chevron_right,
-        color: AppTheme.onSurfaceVerySubtle(context),
-      ),
+      child: buildChevron(tokens),
       onTap: () async {
         final isZh = Localizations.localeOf(
           context,
@@ -1659,7 +1419,6 @@ class SettingsPage extends StatelessWidget {
         try {
           final dbPath = await DatabaseService().getDatabasePath();
           final dbFile = io.File(dbPath);
-
           if (!dbFile.existsSync()) {
             if (context.mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
@@ -1672,12 +1431,8 @@ class SettingsPage extends StatelessWidget {
             }
             return;
           }
-
-          // Get the directory containing the database file
           final dbDirectory = path.dirname(dbPath);
-          final directory = io.Directory(dbDirectory);
-
-          if (!directory.existsSync()) {
+          if (!io.Directory(dbDirectory).existsSync()) {
             if (context.mounted) {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
@@ -1689,8 +1444,6 @@ class SettingsPage extends StatelessWidget {
             }
             return;
           }
-
-          // Open folder using platform-specific commands
           if (PlatformX.isWindows) {
             await io.Process.run('explorer.exe', [
               dbDirectory,
@@ -1705,9 +1458,7 @@ class SettingsPage extends StatelessWidget {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text(
-                  isZh
-                      ? '打开数据库目录失败：$e'
-                      : 'Failed to open database folder: $e',
+                  isZh ? '打开数据库目录失败：$e' : 'Failed to open database folder: $e',
                 ),
               ),
             );
@@ -1717,497 +1468,96 @@ class SettingsPage extends StatelessWidget {
     );
   }
 
-  Widget _buildManageAidsLink(BuildContext context, double screenWidth) {
-    final l10n = AppLocalizations.of(context)!;
-
-    return _buildResponsiveTile(
-      context,
-      screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.teal.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(Icons.nfc, size: 20, color: Colors.teal),
-      ),
-      title: l10n.manageIsdR,
-      subtitle: l10n.manageIsdRSubtitle,
-      child: Icon(
-        Icons.chevron_right,
-        color: AppTheme.onSurfaceVerySubtle(context),
-      ),
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(builder: (context) => const AidSettingsPage()),
-      ),
-    );
-  }
-
-  Widget _buildStatsLink(BuildContext context, double screenWidth) {
-    final l10n = AppLocalizations.of(context)!;
-
-    return _buildResponsiveTile(
-      context,
-      screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.teal.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.analytics_outlined,
-          size: 20,
-          color: Colors.teal,
-        ),
-      ),
-      title: l10n.nekokoCloud,
-      subtitle: l10n.nekokoCloudSubtitle,
-      child: Icon(
-        Icons.chevron_right,
-        color: AppTheme.onSurfaceVerySubtle(context),
-      ),
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(builder: (context) => const StatsSettingsPage()),
-      ),
-    );
-  }
-
-  Widget _buildDecodeAsn1Switcher(BuildContext context, double screenWidth) {
+  Widget _buildDeveloperModeSwitcher(
+    BuildContext context,
+    PilotThemeTokens tokens,
+    double screenWidth,
+  ) {
     final settings = AppSettings();
     final l10n = AppLocalizations.of(context)!;
 
-    return _buildResponsiveTile(
+    return buildResponsiveTile(
       context,
       screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.green.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(Icons.code, size: 20, color: Colors.green),
+      iconData: Icons.terminal_rounded,
+      iconTone: tokens.violet,
+      title: l10n.developerMode,
+      subtitle: l10n.developerModeSubtitle,
+      child: PilotSwitch(
+        value: settings.developerModeEnabled,
+        onChanged: (v) => settings.setDeveloperModeEnabled(v),
       ),
+      onTap: () =>
+          settings.setDeveloperModeEnabled(!settings.developerModeEnabled),
+    );
+  }
+
+  Widget _buildDecodeAsn1Switcher(
+    BuildContext context,
+    PilotThemeTokens tokens,
+    double screenWidth,
+  ) {
+    final settings = AppSettings();
+    final l10n = AppLocalizations.of(context)!;
+
+    return buildResponsiveTile(
+      context,
+      screenWidth: screenWidth,
+      iconData: Icons.code_rounded,
+      iconTone: tokens.success,
       title: l10n.decodeAsn1,
       subtitle: l10n.decodeAsn1Subtitle,
-      child: _buildCustomSwitch(
-        context,
-        settings.decodeAsn1,
-        (v) => settings.setDecodeAsn1(v),
+      child: PilotSwitch(
+        value: settings.decodeAsn1,
+        onChanged: (v) => settings.setDecodeAsn1(v),
       ),
       onTap: () => settings.setDecodeAsn1(!settings.decodeAsn1),
     );
   }
 
-  Widget _buildLogConsoleSwitcher(BuildContext context, double screenWidth) {
+  Widget _buildLogConsoleSwitcher(
+    BuildContext context,
+    PilotThemeTokens tokens,
+    double screenWidth,
+  ) {
     final settings = AppSettings();
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
 
-    return _buildResponsiveTile(
+    return buildResponsiveTile(
       context,
       screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.blueGrey.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(Icons.terminal, size: 20, color: Colors.blueGrey),
-      ),
-      title: Localizations.localeOf(context).languageCode.startsWith('zh')
-          ? '实时日志浮窗'
-          : 'Log console',
-      subtitle: Localizations.localeOf(context).languageCode.startsWith('zh')
+      iconData: Icons.dvr_rounded,
+      iconTone: tokens.slate,
+      title: isZh ? '实时日志浮窗' : 'Log console',
+      subtitle: isZh
           ? '在首页卡片列表下方展示实时运行日志流'
           : 'Show a live log tail under the profile list',
-      child: _buildCustomSwitch(
-        context,
-        settings.showLogConsole,
-        (v) => settings.setShowLogConsole(v),
+      child: PilotSwitch(
+        value: settings.showLogConsole,
+        onChanged: (v) => settings.setShowLogConsole(v),
       ),
       onTap: () => settings.setShowLogConsole(!settings.showLogConsole),
     );
   }
 
-  Widget _buildLogsLink(BuildContext context, double screenWidth) {
+  Widget _buildLogsLink(
+    BuildContext context,
+    PilotThemeTokens tokens,
+    double screenWidth,
+  ) {
     final l10n = AppLocalizations.of(context)!;
-    return _buildResponsiveTile(
+    return buildResponsiveTile(
       context,
       screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.brown.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(Icons.receipt_long, size: 20, color: Colors.brown),
-      ),
+      iconData: Icons.receipt_long_rounded,
+      iconTone: tokens.gold,
       title: l10n.viewAppLogs,
       subtitle: l10n.viewAppLogsSubtitle,
-      child: Icon(
-        Icons.chevron_right,
-        color: AppTheme.onSurfaceVerySubtle(context),
-      ),
+      child: buildChevron(tokens),
       onTap: () => Navigator.push(
         context,
-        MaterialPageRoute(builder: (context) => const AppLogsPage()),
+        MaterialPageRoute(builder: (_) => const AppLogsPage()),
       ),
-    );
-  }
-
-  Widget _buildReaderTypesLink(BuildContext context, double screenWidth) {
-    final l10n = AppLocalizations.of(context)!;
-    return _buildResponsiveTile(
-      context,
-      screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.indigo.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.devices_rounded,
-          size: 20,
-          color: Colors.indigo,
-        ),
-      ),
-      title: l10n.readerTypes,
-      subtitle: l10n.readerTypesSubtitle,
-      child: Icon(
-        Icons.chevron_right,
-        color: AppTheme.onSurfaceVerySubtle(context),
-      ),
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (context) => const ReaderTypesSettingsPage(),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildBleDevicesLink(BuildContext context, double screenWidth) {
-    final l10n = AppLocalizations.of(context)!;
-    return _buildResponsiveTile(
-      context,
-      screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.indigo.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.bluetooth_connected_rounded,
-          size: 20,
-          color: Colors.indigo,
-        ),
-      ),
-      title: l10n.savedBleDevices,
-      subtitle: l10n.savedBleDevicesSubtitle,
-      child: Icon(
-        Icons.chevron_right,
-        color: AppTheme.onSurfaceVerySubtle(context),
-      ),
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(builder: (context) => const BleDevicesSettingsPage()),
-      ),
-    );
-  }
-
-  Widget _buildPluginToggle(
-    BuildContext context,
-    double screenWidth,
-    PluginSettingsToggle toggle,
-  ) {
-    return _buildResponsiveTile(
-      context,
-      screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: toggle.color.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: Icon(toggle.icon, size: 20, color: toggle.color),
-      ),
-      title: toggle.title,
-      subtitle: toggle.subtitle,
-      child: _buildCustomSwitch(
-        context,
-        toggle.value,
-        (value) => _applyPluginToggle(context, toggle, value),
-      ),
-      onTap: () => _applyPluginToggle(context, toggle, !toggle.value),
-    );
-  }
-
-  Future<void> _applyPluginToggle(
-    BuildContext context,
-    PluginSettingsToggle toggle,
-    bool enabled,
-  ) async {
-    // The page rebuilds from the settings the plugin changes.
-    await toggle.onChanged(context, enabled);
-  }
-
-  Widget _buildUpdateCheckSwitcher(BuildContext context, double screenWidth) {
-    final l10n = AppLocalizations.of(context)!;
-    return _buildResponsiveTile(
-      context,
-      screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.blue.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(Icons.update, size: 20, color: Colors.blue),
-      ),
-      title: l10n.checkUpdates,
-      subtitle: l10n.checkUpdatesSubtitle,
-      child: _buildCustomSwitch(
-        context,
-        AppSettings().enableUpdateCheck,
-        (val) => AppSettings().setEnableUpdateCheck(val),
-      ),
-      onTap: () async {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(l10n.checkUpdates),
-            duration: const Duration(seconds: 1),
-          ),
-        );
-        final update = await UpdateService().checkForUpdates();
-        if (context.mounted) {
-          if (update != null) {
-            unawaited(showUpdateDialog(context, update));
-          } else {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(SnackBar(content: Text(l10n.noUpdatesFound)));
-          }
-        }
-      },
-    );
-  }
-
-  Widget _buildImeiSelector(BuildContext context, double screenWidth) {
-    final settings = AppSettings();
-    final l10n = AppLocalizations.of(context)!;
-
-    return FutureBuilder<String>(
-      future: settings.getDisplayedImeiDigits(),
-      builder: (context, snapshot) {
-        final imeiDigits = snapshot.data ?? '........';
-
-        return _buildResponsiveTile(
-          context,
-          screenWidth: screenWidth,
-          icon: Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: Colors.blueGrey.withValues(alpha: 0.1),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.fingerprint_rounded,
-              size: 20,
-              color: Colors.blueGrey,
-            ),
-          ),
-          title: l10n.deviceImei,
-          subtitle: l10n.deviceImeiSubtitle,
-          child: Builder(
-            builder: (context) {
-              final tokens = PilotThemeTokens.of(context);
-              return Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: tokens.cockpitSurface,
-                  borderRadius: BorderRadius.circular(tokens.smallRadius),
-                  border: Border.all(color: tokens.borderSubtle),
-                ),
-                child: Text(
-                  imeiDigits,
-                  style: tokens.monoStyle(
-                    fontSize: 12,
-                    weight: FontWeight.w700,
-                    color: tokens.primary,
-                  ),
-                ),
-              );
-            },
-          ),
-          onTap: () => _showImeiEditDialog(context, imeiDigits),
-        );
-      },
-    );
-  }
-
-  void _showImeiEditDialog(BuildContext context, String currentTac) {
-    final controller = TextEditingController(text: currentTac);
-    final l10n = AppLocalizations.of(context)!;
-
-    showGeneralDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: l10n.cancel,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      transitionDuration: const Duration(milliseconds: 180),
-      pageBuilder: (dialogCtx, anim1, anim2) {
-        final tokens = PilotThemeTokens.of(dialogCtx);
-        return SimpleDialogContainer(
-          title: l10n.editDeviceImei,
-          secondaryActionLabel: l10n.cancel,
-          onSecondaryAction: () => Navigator.pop(dialogCtx),
-          primaryActionLabel: l10n.save,
-          onPrimaryAction: () async {
-            try {
-              await AppSettings().setImeiString(controller.text);
-              if (dialogCtx.mounted) Navigator.pop(dialogCtx);
-            } catch (e) {
-              if (!dialogCtx.mounted) return;
-              ScaffoldMessenger.of(
-                dialogCtx,
-              ).showSnackBar(SnackBar(content: Text(e.toString())));
-            }
-          },
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  l10n.editDeviceImeiInfo,
-                  style: TextStyle(
-                    fontSize: 13,
-                    height: 1.48,
-                    color: tokens.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                PilotLabeledField(
-                  label: l10n.imeiDigits,
-                  child: TextField(
-                    controller: controller,
-                    autofocus: true,
-                    style: tokens.monoStyle(fontSize: 13.5),
-                    maxLength: 15,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      hintText: defaultDeviceTac,
-                      suffixIcon: IconButton(
-                        icon: const Icon(Icons.refresh_rounded, size: 18),
-                        onPressed: () {
-                          controller.text = defaultDeviceTac;
-                        },
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    ).whenComplete(
-      () => Future<void>.delayed(
-        const Duration(milliseconds: 350),
-        controller.dispose,
-      ),
-    );
-  }
-
-  Widget _buildVersionTile(BuildContext context, double screenWidth) {
-    final settings = AppSettings();
-    final l10n = AppLocalizations.of(context)!;
-
-    return _buildResponsiveTile(
-      context,
-      screenWidth: screenWidth,
-      icon: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: Colors.blue.withValues(alpha: 0.1),
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(Icons.info_outline, size: 20, color: Colors.blue),
-      ),
-      title: "${l10n.version} / ${l10n.build}",
-      subtitle: "${settings.version} build ${settings.buildNumber}",
-      child: Icon(
-        Icons.chevron_right,
-        color: AppTheme.onSurfaceVerySubtle(context),
-      ),
-      onTap: () {
-        final isZh = Localizations.localeOf(
-          context,
-        ).languageCode.startsWith('zh');
-        showGeneralDialog<void>(
-          context: context,
-          barrierDismissible: true,
-          barrierLabel: l10n.ok,
-          barrierColor: Colors.black.withValues(alpha: 0.62),
-          transitionDuration: const Duration(milliseconds: 180),
-          pageBuilder: (dialogContext, anim1, anim2) {
-            final tokens = PilotThemeTokens.of(dialogContext);
-            return SimpleDialogContainer(
-              title: isZh ? '构建版本信息' : 'Build Information',
-              primaryActionLabel: l10n.ok,
-              onPrimaryAction: () => Navigator.pop(dialogContext),
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: tokens.cockpitSurface,
-                    borderRadius: BorderRadius.circular(tokens.mediumRadius),
-                    border: Border.all(color: tokens.borderSubtle),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${isZh ? '软件版本' : 'Version'}: ${settings.version}',
-                        style: tokens.tabularStyle(
-                          fontSize: 13,
-                          weight: FontWeight.w700,
-                          color: tokens.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        '${isZh ? '构建编号' : 'Build'}: ${settings.buildNumber}',
-                        style: tokens.tabularStyle(
-                          fontSize: 13,
-                          color: tokens.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      SelectableText(
-                        '${isZh ? '提交指纹' : 'Commit'}: ${settings.commitHash}',
-                        style: tokens.monoStyle(
-                          fontSize: 12,
-                          color: tokens.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
     );
   }
 }
@@ -2319,7 +1669,7 @@ class _RspProxyDialogState extends State<_RspProxyDialog> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
-                    flex: 68,
+                    flex: 72,
                     child: PilotLabeledField(
                       label: isZh ? '代理主机' : 'Proxy host',
                       child: TextField(
@@ -2334,7 +1684,7 @@ class _RspProxyDialogState extends State<_RspProxyDialog> {
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    flex: 32,
+                    flex: 28,
                     child: PilotLabeledField(
                       label: isZh ? '端口' : 'Port',
                       child: TextField(
@@ -2552,6 +1902,7 @@ class _StorageCleanupDialogState extends State<_StorageCleanupDialog> {
   bool _clearIconsAndStatus = true;
   bool _compactDb = true;
   bool _clearSmsRelayHistory = false;
+  bool _cleanupFailed = false;
   String? _resultSummary;
   String? _errorMessage;
 
@@ -2583,8 +1934,6 @@ class _StorageCleanupDialogState extends State<_StorageCleanupDialog> {
       }
     }
   }
-
-  bool _cleanupFailed = false;
 
   Future<void> _runCleanup() async {
     setState(() {

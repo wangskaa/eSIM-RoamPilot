@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nlpa2/utils/otp.dart';
 import 'package:nlpa2/vowifi/notifications.dart';
@@ -61,6 +64,26 @@ void main() {
         ),
         'G-554433',
       );
+    });
+
+    test('passes shared 4-end OTP parity corpus (otp_shared_cases.json)', () {
+      final fixture = jsonDecode(
+        File('test/fixtures/otp_shared_cases.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      for (final rawCase in fixture['extract'] as List<dynamic>) {
+        final c = rawCase as Map<String, dynamic>;
+        final body = c['body'] as String;
+        final expected = c['otp'] as String?;
+        expect(
+          extractOtpCode(body),
+          expected,
+          reason: 'Dart extractOtpCode mismatch for "$body"',
+        );
+      }
+      for (final rawCase in fixture['stripPrefix'] as List<dynamic>) {
+        final c = rawCase as Map<String, dynamic>;
+        expect(stripOtpPrefix(c['raw'] as String), c['digits'] as String);
+      }
     });
   });
 }

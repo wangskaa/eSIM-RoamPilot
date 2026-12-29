@@ -203,6 +203,7 @@ class _ScheduledNotificationsPageState
               ),
             ),
             IconButton(
+              tooltip: l10n.delete,
               constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               icon: Icon(
                 Icons.delete_outline_rounded,

@@ -163,7 +163,7 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage> {
                 16,
                 12,
                 16,
-                MediaQuery.of(context).viewInsets.bottom + 16,
+                MediaQuery.viewInsetsOf(context).bottom + 16,
               ),
               decoration: BoxDecoration(
                 color: tokens.surface,

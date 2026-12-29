@@ -2,6 +2,22 @@
 
 All notable changes to **eSIM-RoamPilot** are documented in this file.
 
+## [v1.1.4] - 2026-12-29
+
+### English
+
+1. **Titanium Cockpit Information Hierarchy & Full VoWiFi Unification**: Refined ProfileCard subtitles to proportional carrier names with tabular `…tail4` ICCIDs (`0` clipping at `360dp @ 1.35x`), raised off-state `PilotSwitch` border contrast (`>= 3.4:1`), enforced `90/8/2` color discipline and indigo `PilotSegmentedBar` active states across all hubs, reorganized `SettingsPage` with a dedicated `AdvancedSettingsPage`, calibrated the opaque floating island dock and soft-keyboard vignette avoidance, unified all VoWiFi screens onto `StyledHeaderScaffold` and `PilotCollapsibleSection`, and extracted reusable `PilotEmptyState` and zero-timer `PilotSkeletonCard` views.
+2. **Scoped Rebuild Performance & Lazy Sliver Virtualization**: Isolated live VoWiFi logs (`140ms` coalesced panel with near-bottom scroll guard), gated `ProfilesScreen` and `AppSettings` notifications on structural signatures, removed `BackdropFilter` from the floating dock, eliminated all `MediaQuery.of` full-tree keyboard rebuilds, virtualized Clash proxy nodes and SMS relay history via `SliverList.builder` with `250ms` coalesced speed-test flushes, and pre-encoded `:8787` dashboard HTML bytes.
+3. **Two-Phase Fault-Isolated Cold Startup & Background Isolate Crypto**: Split `runApp` initialization into fast essential boot plus headless-safe `Timer.run` deferred startup with per-stage fault isolation and guaranteed `:8787` gateway auto-resume, moved Android Keystore AES-GCM and `NBridge` probes onto dedicated background `HandlerThread`s, and offloaded Dart IKEv2 Diffie-Hellman modular exponentiation to `Isolate.run`.
+4. **4-End Shared OTP Parity Corpus**: Established a shared OTP extraction and pure-digit prefix-stripping test corpus (`otp_shared_cases.json`) verified across Flutter Dart, `:8787` Web JS, Android Kotlin `TelegramBotClient`, and desktop `esim-hub` Go.
+
+### 简体中文
+
+1. **钛金座舱信息层级优化与 VoWiFi 全页面视觉统一**：首页卡片副标题升级为「普通字体去重运营商名 · 等宽 `…后4位` ICCID」（`360dp @ 1.35x` 零截断），提升关闭态 `PilotSwitch` 轨道对比度（`>= 3.4:1`），收敛卡务工具页 `90/8/2` 语义色律并统一全中枢 `PilotSegmentedBar` 靛蓝激活态，精简设置页并拆分「高级设置」二级页，精校实色悬浮底栏边缘遮罩与软键盘弹出避让；将 VoWiFi 全系页面统一迁移至 `StyledHeaderScaffold` 与 `PilotCollapsibleSection`，并抽取通用 `PilotEmptyState` 与零定时器 `PilotSkeletonCard`。
+2. **局部重绘性能治理与长列表 Sliver 懒加载**：拆分独立 VoWiFi 实时日志面板（`140ms` 合并刷新 + 距底 `24dp` 智能跟随防抢滚动），按结构签名收敛首页与 `AppSettings` 通知，移除底部悬浮岛实时高斯模糊，清零全仓 `MediaQuery.of` 软键盘逐帧整树重建；代理节点列表与短信转发历史升级为 `SliverList.builder` 懒加载与 `250ms` 批量测速合并刷新，并预编码 `:8787` 仪表盘字节流。
+3. **两段式容错冷启动与后台线程加密隔离**：拆分为首帧前极速核心初始化与兼容无头引擎的 `Timer.run` 独立容错延迟启动（确保远控网关自恢复必达），将 Android Keystore 解密与 `NBridge` 探测移入独立后台 `HandlerThread`，并将 Dart IKEv2 DH 模幂运算通过 `Isolate.run` 隔离出 UI 线程。
+4. **四端 OTP 共享测试语料对齐**：建立跨 Flutter Dart、`:8787` Web JS、Android Kotlin `TelegramBotClient` 与桌面端 `esim-hub` Go 的共享验证码提取与纯数字复制回归测试集。
+
 ## [v1.1.3] - 2026-12-27
 
 ### English

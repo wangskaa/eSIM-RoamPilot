@@ -1,3 +1,5 @@
+import 'dart:collection';
+
 import 'package:flutter/foundation.dart';
 
 enum VoWifiLogLevel { info, stage, success, warn, error }
@@ -48,11 +50,16 @@ class VoWifiLogStore extends ChangeNotifier {
 
   final int maxEntries;
   final List<VoWifiLogEntry> _entries = <VoWifiLogEntry>[];
+  late final UnmodifiableListView<VoWifiLogEntry> _entriesView =
+      UnmodifiableListView<VoWifiLogEntry>(_entries);
+  int _errorCount = 0;
 
-  List<VoWifiLogEntry> get entries => List.unmodifiable(_entries);
+  static final RegExp _hexBlobPattern = RegExp(r'\b[0-9a-fA-F]{32,}\b');
+  static final RegExp _rawIdentifierPattern = RegExp(r'(?<!\*)\b\d{15,20}\b');
 
-  int get errorCount =>
-      _entries.where((e) => e.level == VoWifiLogLevel.error).length;
+  List<VoWifiLogEntry> get entries => _entriesView;
+
+  int get errorCount => _errorCount;
 
   void add(
     String tag,
@@ -70,8 +77,17 @@ class VoWifiLogStore extends ChangeNotifier {
         message: sanitized,
       ),
     );
+    if (level == VoWifiLogLevel.error) {
+      _errorCount++;
+    }
     if (_entries.length > maxEntries) {
-      _entries.removeRange(0, _entries.length - maxEntries);
+      final removeCount = _entries.length - maxEntries;
+      for (var i = 0; i < removeCount; i++) {
+        if (_entries[i].level == VoWifiLogLevel.error && _errorCount > 0) {
+          _errorCount--;
+        }
+      }
+      _entries.removeRange(0, removeCount);
     }
     notifyListeners();
   }
@@ -79,6 +95,7 @@ class VoWifiLogStore extends ChangeNotifier {
   void clear() {
     if (_entries.isEmpty) return;
     _entries.clear();
+    _errorCount = 0;
     notifyListeners();
   }
 
@@ -91,11 +108,11 @@ class VoWifiLogStore extends ChangeNotifier {
     var out = raw;
     // Redact long hex blobs (e.g. accidental RAND/AUTN/RES/CK/IK/Ki dumps).
     out = out.replaceAllMapped(
-      RegExp(r'\b[0-9a-fA-F]{32,}\b'),
+      _hexBlobPattern,
       (m) => '<hex:${m.group(0)!.length ~/ 2}B>',
     );
     // Redact raw 15..20 digit identifiers when not preceded by mask asterisks.
-    out = out.replaceAllMapped(RegExp(r'(?<!\*)\b\d{15,20}\b'), (m) {
+    out = out.replaceAllMapped(_rawIdentifierPattern, (m) {
       final s = m.group(0)!;
       return '${s.substring(0, 4)}***${s.substring(s.length - 4)}';
     });

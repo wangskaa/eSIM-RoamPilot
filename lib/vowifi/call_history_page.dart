@@ -10,6 +10,7 @@ import 'privacy_redaction.dart';
 import '../settings/app_settings.dart';
 import '../theme/pilot_theme_tokens.dart';
 import '../widgets/common/pilot_visuals.dart';
+import '../widgets/styled_header_scaffold.dart';
 
 class VoWifiCallHistoryPage extends StatefulWidget {
   const VoWifiCallHistoryPage({
@@ -118,34 +119,31 @@ class _VoWifiCallHistoryPageState extends State<VoWifiCallHistoryPage> {
     final rows = _calls
         .where((call) => _filter == 'all' || call['outcome'] == 'missed')
         .toList(growable: false);
-    return Scaffold(
-      backgroundColor: tokens.background,
-      appBar: AppBar(
-        backgroundColor: tokens.surface,
-        title: Text(voWifiL10n(context).voWifiCallHistory),
-        actions: [
-          if (_localPrivacyOverride == null)
-            const VoWifiPrivacyAction()
-          else
-            IconButton(
-              key: const ValueKey('vowifi-privacy-toggle'),
-              tooltip: _isMasked ? '显示号码' : '开启截图打码',
-              color: _isMasked ? tokens.primary : tokens.textSecondary,
-              onPressed: () =>
-                  setState(() => _localPrivacyOverride = !_isMasked),
-              icon: Icon(
-                _isMasked
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
-              ),
-            ),
+    return StyledHeaderScaffold(
+      showBackButton: Navigator.canPop(context),
+      title: voWifiL10n(context).voWifiCallHistory,
+      actions: [
+        if (_localPrivacyOverride == null)
+          const VoWifiPrivacyAction()
+        else
           IconButton(
-            onPressed: _loading ? null : _load,
-            tooltip: voWifiL10n(context).voWifiRefreshCallHistory,
-            icon: const Icon(Icons.refresh_rounded),
+            key: const ValueKey('vowifi-privacy-toggle'),
+            tooltip: _isMasked ? '显示号码' : '开启截图打码',
+            color: _isMasked ? tokens.primary : tokens.textSecondary,
+            onPressed: () =>
+                setState(() => _localPrivacyOverride = !_isMasked),
+            icon: Icon(
+              _isMasked
+                  ? Icons.visibility_off_outlined
+                  : Icons.visibility_outlined,
+            ),
           ),
-        ],
-      ),
+        IconButton(
+          onPressed: _loading ? null : _load,
+          tooltip: voWifiL10n(context).voWifiRefreshCallHistory,
+          icon: Icon(Icons.refresh_rounded, color: tokens.textSecondary),
+        ),
+      ],
       bottomNavigationBar: widget.onDial == null
           ? null
           : SafeArea(
@@ -204,7 +202,7 @@ class _VoWifiCallHistoryPageState extends State<VoWifiCallHistoryPage> {
                 ),
               ),
             ),
-            if (_loading) const LinearProgressIndicator(),
+            if (_loading && rows.isNotEmpty) const LinearProgressIndicator(),
             if (_failed)
               Padding(
                 padding: const EdgeInsets.all(20),
@@ -226,22 +224,24 @@ class _VoWifiCallHistoryPageState extends State<VoWifiCallHistoryPage> {
                       Divider(height: 1, color: tokens.borderSubtle),
                   itemBuilder: (context, index) {
                     if (rows.isEmpty) {
+                      if (_loading) {
+                        return const Padding(
+                          padding: EdgeInsets.only(top: 12),
+                          child: Column(
+                            children: [
+                              PilotSkeletonCard(lines: 2),
+                              PilotSkeletonCard(lines: 2),
+                              PilotSkeletonCard(lines: 2),
+                            ],
+                          ),
+                        );
+                      }
                       return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 56),
-                        child: Column(
-                          children: [
-                            PilotIconBox(
-                              icon: Icons.phone_outlined,
-                              tone: tokens.primary,
-                              size: 46,
-                              iconSize: 22,
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              voWifiL10n(context).voWifiNoCallHistoryYet,
-                              style: TextStyle(color: tokens.textSecondary),
-                            ),
-                          ],
+                        padding: const EdgeInsets.symmetric(vertical: 28),
+                        child: PilotEmptyState(
+                          icon: Icons.phone_outlined,
+                          tone: tokens.primary,
+                          title: voWifiL10n(context).voWifiNoCallHistoryYet,
                         ),
                       );
                     }

@@ -134,6 +134,21 @@ void main() {
               _contrastRatio(rescuedNavy, composedSurface),
               greaterThanOrEqualTo(4.5),
             );
+
+            // Verify PilotSwitch off-state border meets WCAG 2.2 SC 1.4.11 >= 3:1
+            // non-text control contrast against both standard card surface and cockpit recess.
+            expect(
+              _contrastRatio(tokens.switchBorderOff, composedSurface),
+              greaterThanOrEqualTo(3.0),
+              reason:
+                  '${preset.name} isDark=$isDark switchBorderOff vs surface contrast',
+            );
+            expect(
+              _contrastRatio(tokens.switchBorderOff, tokens.cockpitSurface),
+              greaterThanOrEqualTo(3.0),
+              reason:
+                  '${preset.name} isDark=$isDark switchBorderOff vs cockpitSurface contrast',
+            );
           },
         );
       }

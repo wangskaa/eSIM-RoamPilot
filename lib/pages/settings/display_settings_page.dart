@@ -20,7 +20,7 @@ class DisplaySettingsPage extends StatelessWidget {
         final l10n = AppLocalizations.of(context)!;
         return StyledHeaderScaffold(
           title: l10n.displaySettings,
-          subtitle: '钛金座舱视觉 · 明暗双模 · 等宽数值排版',
+          subtitle: l10n.displaySettingsSubtitle,
           body: LayoutBuilder(
             builder: (context, constraints) {
               final double width = constraints.maxWidth;
@@ -72,6 +72,7 @@ class DisplaySettingsPage extends StatelessWidget {
   Widget _buildTitaniumAppearanceHero(BuildContext context) {
     final settings = AppSettings();
     final tokens = PilotThemeTokens.of(context);
+    final l10n = AppLocalizations.of(context)!;
     final selectedIdx = switch (settings.themeMode) {
       ThemeMode.system => 0,
       ThemeMode.light => 1,
@@ -81,18 +82,9 @@ class DisplaySettingsPage extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        gradient: tokens.heroCardGradient,
+        color: tokens.surface,
         borderRadius: BorderRadius.circular(tokens.cardRadius),
-        border: Border.all(color: tokens.borderActive, width: 1.4),
-        boxShadow: [
-          BoxShadow(
-            color: tokens.primarySolid.withValues(
-              alpha: tokens.isDark ? 0.14 : 0.06,
-            ),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        border: Border.all(color: tokens.border, width: 1.0),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -127,28 +119,13 @@ class DisplaySettingsPage extends StatelessWidget {
                   ],
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: tokens.semanticPillDecoration(
-                  tokens.primary,
-                  radius: 6,
-                ),
-                child: Text(
-                  'WCAG AAA',
-                  style: tokens.tabularStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    color: tokens.primary,
-                  ),
-                ),
-              ),
             ],
           ),
           const SizedBox(height: 8),
           Text(
-            '日间陶瓷白钛提供 16.5:1 户外阳光高对比可读性；夜间黑曜暗钛遵循 90-8-2 航空暗舱色律，消除杂色光污染。',
+            l10n.displayHeroDescription,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: 12.5,
               height: 1.45,
               color: tokens.textSecondary,
             ),
@@ -166,19 +143,16 @@ class DisplaySettingsPage extends StatelessWidget {
             },
             items: [
               PilotSegmentItem(
-                label: '跟随系统',
+                label: l10n.themeFollowSystem,
                 icon: Icons.brightness_auto_rounded,
-                accentColor: tokens.cyan,
               ),
               PilotSegmentItem(
-                label: '陶瓷白钛',
+                label: l10n.themeCeramicLight,
                 icon: Icons.light_mode_rounded,
-                accentColor: tokens.gold,
               ),
               PilotSegmentItem(
-                label: '黑曜暗钛',
+                label: l10n.themeObsidianDark,
                 icon: Icons.dark_mode_rounded,
-                accentColor: tokens.primary,
               ),
             ],
           ),
@@ -194,7 +168,7 @@ class DisplaySettingsPage extends StatelessWidget {
       context,
       icon: _sectionIcon(tokens.secondary, Icons.view_headline_rounded),
       title: '高密度单行卡片模式',
-      subtitle: '适合多卡囤卡用户在同屏浏览更多 eSIM Profile（也可在主页顶栏一键切换）',
+      subtitle: '同屏展示更多卡片，也可在首页顶栏切换',
       child: _buildCustomSwitch(
         context,
         settings.compactProfileCards,
@@ -353,7 +327,7 @@ class DisplaySettingsPage extends StatelessWidget {
         elevation: 8,
         onSelected: onChanged,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 42),
+          constraints: const BoxConstraints(minHeight: 44),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: tokens.cockpitSurface,

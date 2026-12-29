@@ -1288,5 +1288,17 @@
         "type": "String"
       }
     }
-  }
+  },
+  "profileActiveBadge": "駐網中",
+  "profileTempActiveBadge": "臨時駐網",
+  "advancedSettings": "進階設定",
+  "advancedSettingsSubtitle": "資料庫備份、ISD-R AID、IMEI/TAC 與開發者診斷",
+  "displaySettingsSubtitle": "明暗外觀、卡片密度與數值顯示偏好",
+  "displayHeroDescription": "支援跟隨系統、淺色與深色外觀，室內暗光與戶外陽光下均清晰易讀。",
+  "clear": "清除",
+  "copy": "複製",
+  "reset": "重設",
+  "themeFollowSystem": "跟隨系統",
+  "themeCeramicLight": "陶瓷白鈦",
+  "themeObsidianDark": "黑曜暗鈦"
 }

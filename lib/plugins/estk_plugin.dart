@@ -294,8 +294,8 @@ class EstkPlugin extends ProfilePlugin implements SessionPlugin {
       context: context,
       barrierDismissible: true,
       barrierLabel: isZh ? '关闭' : 'Close',
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      transitionDuration: const Duration(milliseconds: 180),
+      barrierColor: PilotThemeTokens.of(context).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context),
       pageBuilder: (dialogCtx, anim1, anim2) {
         final tokens = PilotThemeTokens.of(dialogCtx);
         return SimpleDialogContainer(

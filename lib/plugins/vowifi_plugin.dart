@@ -164,8 +164,8 @@ class VowifiPlugin extends ProfilePlugin {
         context: context,
         barrierDismissible: false,
         barrierLabel: isZh ? '关闭' : 'Close',
-        barrierColor: Colors.black.withValues(alpha: 0.62),
-        transitionDuration: const Duration(milliseconds: 180),
+        barrierColor: PilotThemeTokens.of(context).scrim,
+        transitionDuration: PilotThemeTokens.motionDuration(context),
         pageBuilder: (dialogContext, anim1, anim2) {
           final isQitta = AppSettings().variant == 'qitta';
           final tokens = PilotThemeTokens.of(dialogContext);

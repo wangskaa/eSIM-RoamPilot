@@ -1314,5 +1314,17 @@
         "type": "String"
       }
     }
-  }
+  },
+  "profileActiveBadge": "Active",
+  "profileTempActiveBadge": "Temp Active",
+  "advancedSettings": "Advanced Settings",
+  "advancedSettingsSubtitle": "Database backup, ISD-R AID, IMEI/TAC, and developer diagnostics",
+  "displaySettingsSubtitle": "Theme mode, card density, and display preferences",
+  "displayHeroDescription": "Follow system, light, or dark appearance with clear readability indoors and in sunlight.",
+  "clear": "Clear",
+  "copy": "Copy",
+  "reset": "Reset",
+  "themeFollowSystem": "Follow System",
+  "themeCeramicLight": "Ceramic Light",
+  "themeObsidianDark": "Obsidian Dark"
 }

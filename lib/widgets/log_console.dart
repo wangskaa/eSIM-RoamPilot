@@ -188,7 +188,7 @@ class _LogConsoleState extends State<LogConsole> {
 
   Widget _buildHeader(PilotThemeTokens tokens, int shown) {
     return Container(
-      height: 40,
+      height: 44,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         color: tokens.surface,
@@ -277,7 +277,7 @@ class _LogConsoleState extends State<LogConsole> {
             color: tokens.textSecondary,
           ),
           prefixIconConstraints: const BoxConstraints(
-            minWidth: 26,
+            minWidth: 32,
             minHeight: 28,
           ),
           filled: true,
@@ -459,13 +459,15 @@ class _IconAction extends StatelessWidget {
       message: tooltip,
       child: InkWell(
         onTap: onPressed,
-        borderRadius: BorderRadius.circular(6),
-        child: Padding(
-          padding: const EdgeInsets.all(6),
-          child: Icon(
-            icon,
-            size: 15.5,
-            color: active ? tokens.primary : tokens.textSecondary,
+        borderRadius: BorderRadius.circular(8),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          child: Center(
+            child: Icon(
+              icon,
+              size: 16,
+              color: active ? tokens.primary : tokens.textSecondary,
+            ),
           ),
         ),
       ),

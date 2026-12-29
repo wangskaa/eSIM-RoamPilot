@@ -374,8 +374,8 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
           context: context,
           barrierDismissible: false,
           barrierLabel: l10n.cancel,
-          barrierColor: Colors.black.withValues(alpha: 0.62),
-          transitionDuration: const Duration(milliseconds: 180),
+          barrierColor: PilotThemeTokens.of(context).scrim,
+          transitionDuration: PilotThemeTokens.motionDuration(context),
           pageBuilder: (dialogCtx, anim1, anim2) {
             final tokens = PilotThemeTokens.of(dialogCtx);
             return SimpleDialogContainer(
@@ -1652,6 +1652,7 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
                             decoration: InputDecoration(
                               errorText: _oidErrorText,
                               suffixIcon: IconButton(
+                                tooltip: l10n.clear,
                                 icon: const Icon(Icons.close_rounded, size: 18),
                                 onPressed: () {
                                   setState(() {
@@ -1979,6 +1980,7 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
                       ),
                       const SizedBox(width: 6),
                       IconButton(
+                        tooltip: l10n.euiccInfo,
                         onPressed: () => EuiccInfoDialog.show(
                           context,
                           _authServerResponse!.euiccSigned1!.euiccInfo2!,
@@ -1988,9 +1990,10 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
                           size: 17,
                           color: tokens.primary,
                         ),
-                        visualDensity: VisualDensity.compact,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(),
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
@@ -2007,7 +2010,7 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
                                 color: tokens.primary,
                               ),
                             ),
-                            if (MediaQuery.of(context).size.width > 400)
+                            if (MediaQuery.sizeOf(context).width > 400)
                               Text(
                                 '${SizeFormatter.format(_authServerResponse!.euiccSigned1!.euiccInfo2!.extCardResource?.freeVolatileMemory ?? 0)} RAM',
                                 style: tokens.tabularStyle(
@@ -2613,8 +2616,8 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
         context: context,
         barrierDismissible: true,
         barrierLabel: AppLocalizations.of(context)!.dismiss,
-        barrierColor: Colors.black.withValues(alpha: 0.62),
-        transitionDuration: const Duration(milliseconds: 180),
+        barrierColor: PilotThemeTokens.of(context).scrim,
+        transitionDuration: PilotThemeTokens.motionDuration(context),
         pageBuilder: (dialogCtx, anim1, anim2) {
           final tokens = PilotThemeTokens.of(dialogCtx);
           final l10n = AppLocalizations.of(dialogCtx)!;
@@ -2843,6 +2846,7 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
               ),
             ),
             IconButton(
+              tooltip: l10n.close,
               onPressed: () => setState(() => _error = null),
               icon: Icon(Icons.close_rounded, color: tokens.danger, size: 19),
             ),

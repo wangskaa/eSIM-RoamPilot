@@ -1,5 +1,6 @@
 package io.github.wangskaa.esimroampilot
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -148,5 +149,31 @@ class TelegramBotClientTest {
         assertTrue(callHtml.contains("SimPilot · 呼入来电提醒"))
         assertTrue(callHtml.contains("<blockquote>"))
         assertTrue(callHtml.contains("<code>+447835389244</code>"))
+    }
+
+    @Test
+    fun matchesSharedFourEndOtpCorpus() {
+        val candidates = listOf(
+            java.io.File("../../test/fixtures/otp_shared_cases.json"),
+            java.io.File("../test/fixtures/otp_shared_cases.json"),
+            java.io.File("test/fixtures/otp_shared_cases.json"),
+        )
+        val fixtureFile = candidates.firstOrNull { it.isFile }
+        assertNotNull("otp_shared_cases.json must exist", fixtureFile)
+        val root = JSONObject(fixtureFile!!.readText(Charsets.UTF_8))
+
+        val extractArr = root.getJSONArray("extract")
+        for (i in 0 until extractArr.length()) {
+            val obj = extractArr.getJSONObject(i)
+            val body = obj.getString("body")
+            val expected = if (obj.isNull("otp")) null else obj.getString("otp")
+            assertEquals("Kotlin extractOtp mismatch for: $body", expected, TelegramBotClient.extractOtp(body))
+        }
+
+        val stripArr = root.getJSONArray("stripPrefix")
+        for (i in 0 until stripArr.length()) {
+            val obj = stripArr.getJSONObject(i)
+            assertEquals(obj.getString("digits"), TelegramBotClient.stripOtpPrefix(obj.getString("raw")))
+        }
     }
 }

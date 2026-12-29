@@ -34,7 +34,7 @@ Future<String?> showBluetoothReaderPicker(BuildContext context) async {
         context: context,
         barrierDismissible: true,
         barrierLabel: l10n.cancel,
-        barrierColor: Colors.black.withValues(alpha: 0.62),
+        barrierColor: PilotThemeTokens.of(context).scrim,
         transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
         pageBuilder: (dialogContext, anim1, anim2) {
           final tokens = PilotThemeTokens.of(dialogContext);

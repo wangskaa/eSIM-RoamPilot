@@ -695,8 +695,8 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
       context: context,
       barrierDismissible: false,
       barrierLabel: AppLocalizations.of(context)!.cancel,
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      transitionDuration: const Duration(milliseconds: 180),
+      barrierColor: PilotThemeTokens.of(context).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context),
       pageBuilder: (dialogCtx, anim1, anim2) {
         final tokens = PilotThemeTokens.of(dialogCtx);
         final l10n = AppLocalizations.of(dialogCtx)!;

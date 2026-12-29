@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/app_localizations.dart';
 import '../services/location_mapping_resolver.dart';
 import '../services/mock_location_service.dart';
 import '../services/remote_gateway_service.dart';
@@ -491,7 +492,6 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
               PilotSegmentItem(
                 label: 'Shizuku 注入',
                 icon: Icons.terminal_rounded,
-                accentColor: tokens.violet,
                 showLiveDot: _status?.isShizukuAvailable ?? false,
               ),
             ],
@@ -565,16 +565,14 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
           PilotSegmentedBar(
             selectedIndex: _isTemplateTab ? 0 : 1,
             onChanged: (idx) => setState(() => _isTemplateTab = idx == 0),
-            items: [
+            items: const [
               PilotSegmentItem(
                 label: '常用模板',
                 icon: Icons.public_rounded,
-                accentColor: tokens.secondary,
               ),
               PilotSegmentItem(
                 label: '手动输入',
                 icon: Icons.pin_drop_rounded,
-                accentColor: tokens.cyan,
               ),
             ],
           ),
@@ -621,6 +619,7 @@ class _LocationConsolePageState extends State<LocationConsolePage> {
               ),
               suffixIcon: _searchKeyword.isNotEmpty
                   ? IconButton(
+                      tooltip: AppLocalizations.of(context)?.clear ?? 'Clear',
                       icon: const Icon(Icons.close_rounded, size: 17),
                       onPressed: () {
                         _searchController.clear();

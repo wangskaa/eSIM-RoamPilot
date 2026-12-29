@@ -153,17 +153,19 @@ class _AppleActiveCallState extends State<AppleActiveCall> {
               backgroundColor: end
                   ? const Color(0xFFEF4444)
                   : selected
-                  ? Colors.white
+                  ? PilotThemeTokens.of(context).switchThumbOn
                   : const Color(0x2E818CF8),
               foregroundColor: selected
                   ? const Color(0xFF0A0F1D)
-                  : Colors.white,
-              disabledForegroundColor: Colors.white.withValues(alpha: 0.50),
+                  : PilotThemeTokens.of(context).switchThumbOn,
+              disabledForegroundColor: PilotThemeTokens.of(
+                context,
+              ).switchThumbOn.withValues(alpha: 0.50),
               side: BorderSide(
                 color: end
                     ? const Color(0x66FCA5A5)
                     : (selected
-                          ? Colors.white
+                          ? PilotThemeTokens.of(context).switchThumbOn
                           : const Color(0x47818CF8)),
               ),
               shape: const CircleBorder(),
@@ -171,11 +173,11 @@ class _AppleActiveCallState extends State<AppleActiveCall> {
             icon: end && ending
                 ? communicationMotion(context) == Duration.zero
                       ? const Icon(CupertinoIcons.ellipsis, size: 32)
-                      : const SizedBox.square(
+                      : SizedBox.square(
                           dimension: 26,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: Colors.white,
+                            color: PilotThemeTokens.of(context).switchThumbOn,
                           ),
                         )
                 : Icon(icon, size: 32),
@@ -189,9 +191,9 @@ class _AppleActiveCallState extends State<AppleActiveCall> {
           textAlign: TextAlign.center,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
+          style: TextStyle(
             fontFamily: 'CupertinoSystemText',
-            color: Colors.white,
+            color: PilotThemeTokens.of(context).switchThumbOn,
             fontSize: 15,
             fontWeight: FontWeight.w400,
             letterSpacing: 0,
@@ -204,7 +206,8 @@ class _AppleActiveCallState extends State<AppleActiveCall> {
 
   @override
   Widget build(BuildContext context) {
-    final _ = PilotThemeTokens.of(context);
+    final tokens = PilotThemeTokens.of(context);
+    final onDarkCall = tokens.switchThumbOn;
     return Scaffold(
       backgroundColor: const Color(0xFF090D18),
       body: DecoratedBox(
@@ -242,7 +245,7 @@ class _AppleActiveCallState extends State<AppleActiveCall> {
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontFamily: 'CupertinoSystemDisplay',
-                              color: Colors.white.withValues(alpha: 0.76),
+                              color: onDarkCall.withValues(alpha: 0.76),
                               fontSize: 22,
                               fontWeight: FontWeight.w400,
                               letterSpacing: 0,
@@ -253,10 +256,12 @@ class _AppleActiveCallState extends State<AppleActiveCall> {
                           Text(
                             widget.peer,
                             textAlign: TextAlign.center,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontFamily: 'CupertinoSystemDisplay',
-                              fontFeatures: [FontFeature.tabularFigures()],
-                              color: Colors.white,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                              color: onDarkCall,
                               fontSize: 40,
                               fontWeight: FontWeight.w600,
                               letterSpacing: 0,
@@ -289,9 +294,9 @@ class _AppleActiveCallState extends State<AppleActiveCall> {
                                 padding: const EdgeInsets.all(12),
                                 child: Text(
                                   message,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontFamily: 'CupertinoSystemText',
-                                    color: Colors.white,
+                                    color: onDarkCall,
                                     fontSize: 15,
                                     fontWeight: FontWeight.w400,
                                     letterSpacing: 0,
@@ -337,13 +342,13 @@ class _AppleActiveCallState extends State<AppleActiveCall> {
                                                           }),
                                                     child: Text(
                                                       digit,
-                                                      style: const TextStyle(
+                                                      style: TextStyle(
                                                         fontFamily:
                                                             'CupertinoSystemDisplay',
-                                                        fontFeatures: [
+                                                        fontFeatures: const [
                                                           FontFeature.tabularFigures(),
                                                         ],
-                                                        color: Colors.white,
+                                                        color: onDarkCall,
                                                         fontSize: 30,
                                                         fontWeight:
                                                             FontWeight.w400,

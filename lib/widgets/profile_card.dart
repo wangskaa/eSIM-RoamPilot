@@ -94,40 +94,27 @@ class ProfileCard extends StatelessWidget {
     final bottomData = PluginManager().getMergedProfileCardBottomData(profile);
     final hasBottomData = bottomData != null && !bottomData.isEmpty;
     final heroMode = isHero && !isCompact;
+    final isActiveCard = heroMode || profile.enabled;
     final radius = isCompact ? tokens.mediumRadius : tokens.cardRadius;
 
-    final decoration = heroMode
-        ? BoxDecoration(
-            gradient: tokens.heroCardGradient,
-            borderRadius: BorderRadius.circular(radius),
-            border: Border.all(color: tokens.borderActive, width: 1.5),
-            boxShadow: [
-              BoxShadow(
-                color: tokens.primarySolid.withValues(
-                  alpha: tokens.isDark ? 0.16 : 0.08,
-                ),
-                blurRadius: 16,
-                offset: const Offset(0, 6),
-              ),
-            ],
-          )
-        : BoxDecoration(
-            color: profile.enabled ? tokens.surfaceActive : tokens.surface,
-            borderRadius: BorderRadius.circular(radius),
-            border: Border.all(
-              color: profile.enabled ? tokens.borderActive : tokens.border,
-              width: profile.enabled ? 1.5 : 1.0,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(
-                  alpha: tokens.isDark ? 0.18 : 0.03,
-                ),
-                blurRadius: 8,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          );
+    final decoration = BoxDecoration(
+      gradient: heroMode ? tokens.heroCardGradient : null,
+      color: heroMode
+          ? null
+          : (isActiveCard ? tokens.surfaceActive : tokens.surface),
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(
+        color: isActiveCard ? tokens.borderActive : tokens.border,
+        width: isActiveCard ? 1.5 : 1.0,
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: tokens.cardShadow,
+          blurRadius: 8,
+          offset: const Offset(0, 2),
+        ),
+      ],
+    );
 
     return AnimatedScale(
       scale: isDeleting ? 0.96 : 1.0,
@@ -143,22 +130,6 @@ class ProfileCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(radius),
             child: Stack(
               children: [
-                if (heroMode || profile.enabled)
-                  Positioned(
-                    left: 0,
-                    top: 0,
-                    bottom: 0,
-                    width: 3.5,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [tokens.primarySolid, tokens.success],
-                        ),
-                      ),
-                    ),
-                  ),
                 Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -296,46 +267,51 @@ class ProfileCard extends StatelessWidget {
                                   .temporarySessionRevision,
                             ]),
                             builder: (context, _) {
+                              final l10n = AppLocalizations.of(context);
                               final tempSnap = RemoteGatewayService
                                   .instance
                                   .activeTemporarySession;
                               final isTempActive = tempSnap != null;
                               final tempWaiting =
                                   tempSnap?['state'] == 'waiting_for_service';
-                              final badgeTone = isTempActive && tempWaiting
+                              final dotTone = isTempActive && tempWaiting
                                   ? tokens.warning
                                   : tokens.success;
                               final badgeText = isTempActive
-                                  ? 'ACTIVE · 临时驻网'
-                                  : 'ACTIVE · 当前驻网';
+                                  ? (l10n?.profileTempActiveBadge ??
+                                        'Temp Active')
+                                  : (l10n?.profileActiveBadge ?? 'Active');
                               return Container(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2,
+                                  horizontal: 7.5,
+                                  vertical: 2.5,
                                 ),
-                                decoration: tokens.semanticPillDecoration(
-                                  badgeTone,
-                                  radius: 6,
+                                decoration: BoxDecoration(
+                                  color: tokens.surface,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: tokens.border,
+                                    width: 1,
+                                  ),
                                 ),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Container(
-                                      width: 5.5,
-                                      height: 5.5,
+                                      width: 6,
+                                      height: 6,
                                       decoration: BoxDecoration(
                                         shape: BoxShape.circle,
-                                        color: badgeTone,
+                                        color: dotTone,
                                       ),
                                     ),
-                                    const SizedBox(width: 4.5),
+                                    const SizedBox(width: 5),
                                     Text(
                                       badgeText,
-                                      style: tokens.tabularStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w800,
-                                        color: badgeTone,
-                                        letterSpacing: 0.3,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: tokens.textPrimary,
                                       ),
                                     ),
                                   ],
@@ -390,28 +366,16 @@ class ProfileCard extends StatelessWidget {
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
-                                    const SizedBox(width: 3),
-                                    Icon(
-                                      Icons.chevron_right_rounded,
-                                      size: 17,
-                                      color: tokens.textTertiary,
-                                    ),
                                   ],
                                 ),
                                 const SizedBox(height: 2.5),
-                                Text(
-                                  [
-                                    if (operatorSummary != null &&
-                                        operatorSummary.isNotEmpty)
-                                      operatorSummary,
-                                    IccidFormatter.forDisplay(displayIccid),
-                                  ].join(' · '),
-                                  style: tokens.tabularStyle(
-                                    fontSize: 11.5,
-                                    color: tokens.textSecondary,
+                                _buildOperatorAndIccidTail(
+                                  tokens,
+                                  operatorLabel: _dedupedOperatorLabel(
+                                    operatorSummary,
+                                    displayName,
                                   ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                  displayIccid: displayIccid,
                                 ),
                               ],
                             ),
@@ -445,6 +409,67 @@ class ProfileCard extends StatelessWidget {
     );
   }
 
+  static String _dedupedOperatorLabel(
+    String? rawSummary,
+    String displayName,
+  ) {
+    if (rawSummary == null || rawSummary.trim().isEmpty) return '';
+    final titleNorm = displayName.trim().toLowerCase();
+    final kept = <String>[];
+    for (final part in rawSummary.split(' / ')) {
+      final trimmed = part.trim();
+      if (trimmed.isEmpty) continue;
+      if (trimmed.toLowerCase() == titleNorm) continue;
+      if (!kept.any((k) => k.toLowerCase() == trimmed.toLowerCase())) {
+        kept.add(trimmed);
+      }
+    }
+    return kept.join(' / ');
+  }
+
+  Widget _buildOperatorAndIccidTail(
+    PilotThemeTokens tokens, {
+    required String operatorLabel,
+    required String displayIccid,
+  }) {
+    final cleaned = IccidFormatter.forDisplay(displayIccid).trim();
+    final tail = cleaned.length > 4
+        ? '…${cleaned.substring(cleaned.length - 4)}'
+        : cleaned;
+    return Row(
+      children: [
+        if (operatorLabel.isNotEmpty) ...[
+          Flexible(
+            child: Text(
+              operatorLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w400,
+                color: tokens.textSecondary,
+              ),
+            ),
+          ),
+          if (tail.isNotEmpty)
+            Text(
+              ' · ',
+              style: TextStyle(fontSize: 12, color: tokens.textTertiary),
+            ),
+        ],
+        if (tail.isNotEmpty)
+          Text(
+            tail,
+            style: tokens.tabularStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: tokens.textTertiary,
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _buildStandbyOrCompactFace(
     BuildContext context, {
     required ThemeData theme,
@@ -454,9 +479,11 @@ class ProfileCard extends StatelessWidget {
     required String? operatorSummary,
     required List<String> displayTags,
   }) {
+    final l10n = AppLocalizations.of(context);
     final pluginExtras = isCompact
         ? const <Widget>[]
         : PluginManager().buildProfileCardExtras(context, profile);
+    final operatorLabel = _dedupedOperatorLabel(operatorSummary, displayName);
 
     return Material(
       color: Colors.transparent,
@@ -464,7 +491,7 @@ class ProfileCard extends StatelessWidget {
         padding: EdgeInsets.fromLTRB(
           12,
           isCompact ? 6 : 10,
-          10,
+          8,
           isCompact ? 6 : 10,
         ),
         child: Row(
@@ -518,14 +545,18 @@ class ProfileCard extends StatelessWidget {
                                         const SizedBox(width: 5),
                                         Container(
                                           padding: const EdgeInsets.symmetric(
-                                            horizontal: 5.5,
+                                            horizontal: 6,
                                             vertical: 1.5,
                                           ),
-                                          decoration:
-                                              tokens.semanticPillDecoration(
-                                                tokens.success,
-                                                radius: 5,
-                                              ),
+                                          decoration: BoxDecoration(
+                                            color: tokens.surface,
+                                            borderRadius: BorderRadius.circular(
+                                              5,
+                                            ),
+                                            border: Border.all(
+                                              color: tokens.border,
+                                            ),
+                                          ),
                                           child: Row(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
@@ -537,13 +568,14 @@ class ProfileCard extends StatelessWidget {
                                                   color: tokens.success,
                                                 ),
                                               ),
-                                              const SizedBox(width: 3.5),
+                                              const SizedBox(width: 4),
                                               Text(
-                                                'ACTIVE',
-                                                style: tokens.tabularStyle(
-                                                  fontSize: 10,
-                                                  fontWeight: FontWeight.w800,
-                                                  color: tokens.success,
+                                                l10n?.profileActiveBadge ??
+                                                    'Active',
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: tokens.textPrimary,
                                                 ),
                                               ),
                                             ],
@@ -566,12 +598,6 @@ class ProfileCard extends StatelessWidget {
                                           tokens,
                                         ),
                                       ],
-                                      const SizedBox(width: 2),
-                                      Icon(
-                                        Icons.chevron_right_rounded,
-                                        size: 15,
-                                        color: tokens.textTertiary,
-                                      ),
                                     ],
                                   ),
                                 ),
@@ -585,24 +611,13 @@ class ProfileCard extends StatelessWidget {
                                 ],
                               ],
                             ),
-                            // Line 2: Full-width Tabular 20-digit ICCID + Operator Summary
+                            // Line 2: Proportional Carrier Summary + Tabular Tail-4 ICCID
                             if (!isCompact) ...[
                               const SizedBox(height: 3),
-                              Text(
-                                [
-                                  IccidFormatter.forDisplay(displayIccid),
-                                  if (operatorSummary != null &&
-                                      operatorSummary.isNotEmpty &&
-                                      operatorSummary != displayName)
-                                    operatorSummary,
-                                ].join(' · '),
-                                style: tokens.tabularStyle(
-                                  fontSize: 11,
-                                  color: tokens.textSecondary,
-                                  letterSpacing: -0.15,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                              _buildOperatorAndIccidTail(
+                                tokens,
+                                operatorLabel: operatorLabel,
+                                displayIccid: displayIccid,
                               ),
                             ],
                             if (!isCompact && displayTags.isNotEmpty) ...[
@@ -621,13 +636,13 @@ class ProfileCard extends StatelessWidget {
               ),
             ),
             // Physical 1px Anti-Mistap Switch Safety Divider
-            const SizedBox(width: 6),
+            const SizedBox(width: 5),
             Container(
               width: 1,
               height: isCompact ? 22 : 28,
               color: tokens.border,
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 4),
             _buildToggle(context, displayName),
           ],
         ),
@@ -821,7 +836,7 @@ class ProfileIcon extends StatelessWidget {
     final tokens = PilotThemeTokens.of(context);
     final settings = AppSettings();
     final size = isHero ? 44.0 : (isCompact ? 34.0 : 38.0);
-    final margin = EdgeInsets.only(right: isCompact ? 10 : 12);
+    final margin = EdgeInsets.only(right: isHero ? 12 : 10);
     final radius = isHero ? 12.0 : (isCompact ? 9.0 : 10.0);
 
     if (ProfileRedaction.hideIcon) {

@@ -151,7 +151,8 @@ class _ProfileTagManagerPageState extends State<ProfileTagManagerPage> {
         context: context,
         barrierDismissible: true,
         barrierLabel: l10n.note,
-        barrierColor: Colors.black.withValues(alpha: 0.6),
+        barrierColor: tokens.scrim,
+        transitionDuration: PilotThemeTokens.motionDuration(context),
         pageBuilder: (dialogCtx, anim1, anim2) {
           return SimpleDialogContainer(
             title: l10n.addNoteOptional,

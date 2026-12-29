@@ -20,7 +20,7 @@ class SwitchModeButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = PilotThemeTokens.of(context);
-    final isSmall = MediaQuery.of(context).size.width < 350;
+    final isSmall = MediaQuery.sizeOf(context).width < 350;
     final radius = tokens.smallRadius;
     final activeTone = tokens.secondary;
     final enabled = onPressed != null && !isLoading;

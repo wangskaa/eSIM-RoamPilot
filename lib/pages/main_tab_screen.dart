@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -37,14 +36,18 @@ class _MainTabScreenState extends State<MainTabScreen>
   bool _permissionsRequested = false;
   bool _lastVoWifiLive =
       VoWifiSessionOwner.instance.activeService?.registered == true;
+  Object? _lastMainTabSig;
 
   @override
   void initState() {
     super.initState();
+    _lastMainTabSig = AppSettings().mainTabSignature;
     WidgetsBinding.instance.addObserver(this);
     AppSettings().addListener(_onSettingsChanged);
     VoWifiSessionOwner.instance.addListener(_onVoWifiOwnerChanged);
-    RemoteGatewayService.instance.runningState.addListener(_onSettingsChanged);
+    RemoteGatewayService.instance.runningState.addListener(
+      _onGatewayRunningChanged,
+    );
     if (PlatformX.isAndroid) unawaited(_loadSmsRelayAvailability());
     unawaited(
       Future<void>.delayed(
@@ -60,7 +63,7 @@ class _MainTabScreenState extends State<MainTabScreen>
     AppSettings().removeListener(_onSettingsChanged);
     VoWifiSessionOwner.instance.removeListener(_onVoWifiOwnerChanged);
     RemoteGatewayService.instance.runningState.removeListener(
-      _onSettingsChanged,
+      _onGatewayRunningChanged,
     );
     super.dispose();
   }
@@ -78,6 +81,13 @@ class _MainTabScreenState extends State<MainTabScreen>
   }
 
   void _onSettingsChanged() {
+    final nextSig = AppSettings().mainTabSignature;
+    if (nextSig == _lastMainTabSig) return;
+    _lastMainTabSig = nextSig;
+    if (mounted) setState(() {});
+  }
+
+  void _onGatewayRunningChanged() {
     if (mounted) setState(() {});
   }
 
@@ -125,7 +135,6 @@ class _MainTabScreenState extends State<MainTabScreen>
     final l10n = AppLocalizations.of(context)!;
     final settings = AppSettings();
     final tokens = PilotThemeTokens.of(context);
-    final mq = MediaQuery.of(context);
 
     final pluginTabs = PluginManager().appTabs;
     final voWifiLive =
@@ -210,10 +219,9 @@ class _MainTabScreenState extends State<MainTabScreen>
     }, growable: false);
 
     final showNav = tabEntries.length > 1;
-    final screenWidth = mq.size.width;
+    final screenWidth = MediaQuery.sizeOf(context).width;
     final isDesktop = screenWidth >= 840;
     final isExpandedSidebar = screenWidth >= 1120;
-    final keyboardVisible = mq.viewInsets.bottom > 80;
 
     Widget workspace = IndexedStack(index: _currentIndex, children: pages);
 
@@ -246,49 +254,58 @@ class _MainTabScreenState extends State<MainTabScreen>
     }
 
     // Mobile & Foldable (< 840dp): Detached Floating Island Dock with automatic
-    // soft-keyboard avoidance and subtle bottom vignette scrim.
-    final showFloatingDock = showNav && !keyboardVisible;
-    Widget? floatingDock;
-    if (showFloatingDock) {
-      floatingDock = _buildFloatingIslandDock(
-        context,
-        tokens: tokens,
-        entries: tabEntries,
-        mq: mq,
-      );
-    }
+    // soft-keyboard avoidance and subtle bottom vignette scrim. Read viewInsets
+    // in a Builder *above* Scaffold (because Scaffold strips viewInsets.bottom
+    // from its body and bottomNavigationBar), while reusing the pre-built
+    // `workspace` IndexedStack instance so keyboard frames never rebuild tabs.
+    return Builder(
+      builder: (outerContext) {
+        final keyboardVisible =
+            MediaQuery.viewInsetsOf(outerContext).bottom > 80;
+        final showFloatingDock = showNav && !keyboardVisible;
+        final bottomPad = MediaQuery.paddingOf(outerContext).bottom;
 
-    return Scaffold(
-      backgroundColor: tokens.background,
-      extendBody: showFloatingDock,
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          workspace,
-          if (showFloatingDock)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: 36 + mq.padding.bottom,
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        tokens.background.withValues(alpha: 0.0),
-                        tokens.background.withValues(alpha: 0.86),
-                      ],
+        return Scaffold(
+          backgroundColor: tokens.background,
+          extendBody: showFloatingDock,
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              workspace,
+              if (showFloatingDock)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: 30 + bottomPad,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          stops: const [0.0, 0.28, 1.0],
+                          colors: [
+                            tokens.background.withValues(alpha: 0.0),
+                            tokens.background,
+                            tokens.background,
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ),
-        ],
-      ),
-      bottomNavigationBar: floatingDock,
+            ],
+          ),
+          bottomNavigationBar: showFloatingDock
+              ? _buildFloatingIslandDock(
+                  outerContext,
+                  tokens: tokens,
+                  entries: tabEntries,
+                )
+              : null,
+        );
+      },
     );
   }
 
@@ -296,12 +313,13 @@ class _MainTabScreenState extends State<MainTabScreen>
     BuildContext context, {
     required PilotThemeTokens tokens,
     required List<_MainTabEntry> entries,
-    required MediaQueryData mq,
   }) {
-    final isUltraCompact = mq.size.width < 340;
+    final isUltraCompact = MediaQuery.sizeOf(context).width < 340;
     final reduceMotion =
-        mq.disableAnimations || mq.accessibleNavigation || mq.highContrast;
-    final bottomInset = mq.padding.bottom;
+        MediaQuery.disableAnimationsOf(context) ||
+        MediaQuery.accessibleNavigationOf(context) ||
+        MediaQuery.highContrastOf(context);
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     final dockHeight = isUltraCompact ? 56.0 : 62.0;
 
     final Widget dockInner = Container(
@@ -309,11 +327,11 @@ class _MainTabScreenState extends State<MainTabScreen>
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 5),
       decoration: BoxDecoration(
         color: reduceMotion ? tokens.surface : tokens.floatingDockBg,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(26),
         border: Border.all(color: tokens.border, width: 1),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: tokens.isDark ? 0.42 : 0.10),
+            color: tokens.cardShadow,
             blurRadius: 24,
             offset: const Offset(0, 8),
           ),
@@ -335,16 +353,6 @@ class _MainTabScreenState extends State<MainTabScreen>
       ),
     );
 
-    final Widget clippedDock = reduceMotion
-        ? dockInner
-        : ClipRRect(
-            borderRadius: BorderRadius.circular(24),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-              child: dockInner,
-            ),
-          );
-
     return Padding(
       padding: EdgeInsets.fromLTRB(
         isUltraCompact ? 10 : 16,
@@ -356,7 +364,7 @@ class _MainTabScreenState extends State<MainTabScreen>
         heightFactor: 1.0,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 440),
-          child: clippedDock,
+          child: RepaintBoundary(child: dockInner),
         ),
       ),
     );

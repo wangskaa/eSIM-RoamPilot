@@ -121,8 +121,8 @@ class _PlainSimInspectorPageState extends State<PlainSimInspectorPage> {
       context: context,
       barrierDismissible: true,
       barrierLabel: '取消',
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      transitionDuration: const Duration(milliseconds: 180),
+      barrierColor: PilotThemeTokens.of(context).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context),
       pageBuilder: (ctx, anim1, anim2) {
         final tokens = PilotThemeTokens.of(ctx);
         return SimpleDialogContainer(

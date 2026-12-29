@@ -192,11 +192,11 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
         icon: Icons.account_balance_wallet_rounded,
         accent: tokens.gold,
         title: '保号账本与资费日历',
-        subtitle: '记录每张海外卡余额、单次保号成本与顺延周期，联动 TG /keepalive 自动切卡',
+        subtitle: '记录海外卡余额、单次保号成本与到期日历',
         badge: _urgentKeepAliveCount > 0
             ? '近期到期 $_urgentKeepAliveCount 张'
             : '双向同步',
-        badgeError: _urgentKeepAliveCount > 0,
+        badgeWarning: _urgentKeepAliveCount > 0,
         onTap: () => _pushAndRefresh(
           CardLedgerPage(
             connectedCards: effectiveConnectedCards,
@@ -211,7 +211,7 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
         icon: Icons.inventory_2_rounded,
         accent: tokens.primary,
         title: '未启用 LPA 卡片保险箱',
-        subtitle: '硬件加密囤卡托管、剪贴板自动识别 LPA 激活码、芯片剩余空间对比与一键写卡',
+        subtitle: '加密托管待写激活码，对比芯片容量一键写卡',
         badge: _dormantCount > 0 ? '待激活 $_dormantCount 张' : null,
         onTap: () => _pushAndRefresh(
           DormantVaultPage(
@@ -227,7 +227,7 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
         icon: Icons.verified_user_rounded,
         accent: tokens.rose,
         title: '服务绑定与防误删台账',
-        subtitle: '登记银行 / PayPal / Telegram / OpenAI 绑定号码与换绑历史，删卡前自动拦截警示',
+        subtitle: '登记重要账号绑卡关系，删卡前自动拦截警示',
         badge: _bindingCount > 0 ? '已登记 $_bindingCount 项' : null,
         onTap: () => _pushAndRefresh(
           CardLedgerPage(
@@ -243,7 +243,7 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
         icon: Icons.travel_explore_rounded,
         accent: tokens.secondary,
         title: '离线运营商与容量工具箱',
-        subtitle: '离线查询海外主流运营商 PLMN、APN、VoWiFi ePDG 域名、保号规则及多芯片 NVRAM 容量对比',
+        subtitle: '离线查询主流运营商 PLMN、APN 与 ePDG 配置',
         onTap: () => _pushAndRefresh(
           OfflineToolboxPage(
             currentEid: effectiveEid,
@@ -258,7 +258,7 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
         icon: Icons.wifi_calling_3_rounded,
         accent: tokens.success,
         title: '独立 Wi-Fi 通话控制台',
-        subtitle: '本机 OMAPI / USB CCID / 蓝牙读卡器拉起 VoWiFi、3GPP USSD、短信验证码与单卡配置隔离',
+        subtitle: '通过读卡器拉起 VoWiFi 短信、语音与 USSD',
         onTap: () {
           if (effectiveOnOpenVoWifi != null) {
             effectiveOnOpenVoWifi();
@@ -273,7 +273,7 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
         icon: Icons.palette_rounded,
         accent: tokens.violet,
         title: '外观模式与排版设置',
-        subtitle: '陶瓷白钛与黑曜暗钛明暗双模、高密度单行卡片视图、容量单位与显示偏好',
+        subtitle: '切换浅色/深色外观、卡片密度与显示偏好',
         badge: modeBadge,
         onTap: () => _pushAndRefresh(const DisplaySettingsPage()),
       ),
@@ -283,7 +283,7 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
         icon: Icons.terminal_rounded,
         accent: tokens.cyan,
         title: '硬件诊断与缓存维护',
-        subtitle: '查看 OMAPI / Telephony 排查报告、清理本地日志缓存、管理读卡器与安全脱敏选项',
+        subtitle: '查看读卡器排查报告与清理本地运行日志',
         onTap: () => _pushAndRefresh(const AppLogsPage()),
       ),
     ];
@@ -344,36 +344,17 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
                   child: Text(
                     '当前读卡器快捷操作',
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w700,
                       color: tokens.textSecondary,
                       letterSpacing: 0.4,
                     ),
                   ),
                 ),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  children: [
-                    if (effectiveOnInspectPlainSim != null)
-                      SizedBox(
-                        height: 44,
-                        child: FilledButton.tonalIcon(
-                          onPressed: effectiveOnInspectPlainSim,
-                          icon: const Icon(Icons.sim_card_outlined, size: 18),
-                          label: const Text('实体 SIM 诊断 & 芯片短信'),
-                        ),
-                      ),
-                    if (effectiveOnManageSimPin != null)
-                      SizedBox(
-                        height: 44,
-                        child: OutlinedButton.icon(
-                          onPressed: effectiveOnManageSimPin,
-                          icon: const Icon(Icons.pin_outlined, size: 18),
-                          label: const Text('SIM PIN / PUK 管理'),
-                        ),
-                      ),
-                  ],
+                _buildReaderQuickActions(
+                  tokens: tokens,
+                  onInspectPlainSim: effectiveOnInspectPlainSim,
+                  onManageSimPin: effectiveOnManageSimPin,
                 ),
                 const SizedBox(height: 14),
               ],
@@ -402,6 +383,115 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
     );
   }
 
+  Widget _buildReaderQuickActions({
+    required PilotThemeTokens tokens,
+    required VoidCallback? onInspectPlainSim,
+    required VoidCallback? onManageSimPin,
+  }) {
+    final items = <({IconData icon, Color tone, String label, VoidCallback onTap})>[
+      if (onInspectPlainSim != null)
+        (
+          icon: Icons.sim_card_outlined,
+          tone: tokens.secondary,
+          label: '实体 SIM 诊断 & 芯片短信',
+          onTap: onInspectPlainSim,
+        ),
+      if (onManageSimPin != null)
+        (
+          icon: Icons.pin_outlined,
+          tone: tokens.primary,
+          label: 'SIM PIN / PUK 管理',
+          onTap: onManageSimPin,
+        ),
+    ];
+
+    Widget buildCapsule(
+      ({IconData icon, Color tone, String label, VoidCallback onTap}) item, {
+      required bool showChevron,
+    }) {
+      return Container(
+        constraints: const BoxConstraints(minHeight: 46),
+        decoration: BoxDecoration(
+          color: tokens.surface,
+          borderRadius: BorderRadius.circular(tokens.mediumRadius),
+          border: Border.all(color: tokens.border),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(tokens.mediumRadius),
+            onTap: item.onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                mainAxisAlignment: showChevron
+                    ? MainAxisAlignment.start
+                    : MainAxisAlignment.center,
+                children: [
+                  PilotIconBox(
+                    icon: item.icon,
+                    tone: item.tone,
+                    size: 28,
+                    iconSize: 15,
+                  ),
+                  const SizedBox(width: 9),
+                  Flexible(
+                    child: Text(
+                      item.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                  ),
+                  if (showChevron) ...[
+                    const Spacer(),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: tokens.textTertiary,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (items.length == 1) {
+      return buildCapsule(items.single, showChevron: true);
+    }
+
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (box.maxWidth < 340) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < items.length; i++) ...[
+                if (i > 0) const SizedBox(height: 8),
+                buildCapsule(items[i], showChevron: true),
+              ],
+            ],
+          );
+        }
+        return Row(
+          children: [
+            for (var i = 0; i < items.length; i++) ...[
+              if (i > 0) const SizedBox(width: 10),
+              Expanded(child: buildCapsule(items[i], showChevron: false)),
+            ],
+          ],
+        );
+      },
+    );
+  }
+
   Widget _buildBentoOverviewStrip(
     BuildContext context,
     PilotThemeTokens tokens,
@@ -413,12 +503,9 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        gradient: tokens.heroCardGradient,
+        color: tokens.surface,
         borderRadius: BorderRadius.circular(tokens.cardRadius),
-        border: Border.all(
-          color: tokens.borderActive.withValues(alpha: tokens.isDark ? 0.55 : 0.35),
-          width: 1.2,
-        ),
+        border: Border.all(color: tokens.border),
       ),
       child: Column(
         children: [
@@ -429,7 +516,7 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
                   tokens,
                   label: '待激活囤卡',
                   value: '$_dormantCount',
-                  accent: _dormantCount > 0 ? tokens.primary : tokens.textPrimary,
+                  accent: tokens.textPrimary,
                   onTap: onTapDormant,
                 ),
               ),
@@ -440,7 +527,7 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
                   label: '近期需保号',
                   value: '$_urgentKeepAliveCount',
                   accent: _urgentKeepAliveCount > 0
-                      ? tokens.danger
+                      ? tokens.warning
                       : tokens.textPrimary,
                   onTap: onTapKeepAlive,
                 ),
@@ -451,7 +538,7 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
                   tokens,
                   label: '已绑重要服务',
                   value: '$_bindingCount',
-                  accent: _bindingCount > 0 ? tokens.rose : tokens.textPrimary,
+                  accent: tokens.textPrimary,
                   onTap: onTapBindings,
                 ),
               ),
@@ -538,10 +625,10 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
     required String title,
     required String subtitle,
     String? badge,
-    bool badgeError = false,
+    bool badgeWarning = false,
     required VoidCallback onTap,
   }) {
-    final badgeColor = badgeError ? tokens.danger : tokens.textSecondary;
+    final badgeColor = badgeWarning ? tokens.warning : tokens.textSecondary;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -556,11 +643,11 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
           borderRadius: BorderRadius.circular(tokens.cardRadius),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Row(
               children: [
-                PilotIconBox(icon: icon, tone: accent, size: 40, iconSize: 19),
-                const SizedBox(width: 13),
+                PilotIconBox(icon: icon, tone: accent, size: 38, iconSize: 18),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -587,7 +674,7 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
                                 horizontal: 7,
                                 vertical: 2,
                               ),
-                              decoration: badgeError
+                              decoration: badgeWarning
                                   ? tokens.semanticPillDecoration(
                                       badgeColor,
                                       radius: 6,
@@ -605,12 +692,14 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
                           ],
                         ],
                       ),
-                      const SizedBox(height: 3),
+                      const SizedBox(height: 2.5),
                       Text(
                         subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 12,
-                          height: 1.38,
+                          height: 1.35,
                           color: tokens.textSecondary,
                         ),
                       ),

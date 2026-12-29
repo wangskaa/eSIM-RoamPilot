@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,6 +15,7 @@ import '../services/rsp_proxy_config.dart';
 import '../services/secure_vault_service.dart';
 import '../utils/platform_adapter.dart';
 import '../utils/imei_codec.dart';
+import '../utils/swallowed_error.dart';
 import '../version.dart';
 import '../config.dart';
 import 'build_capabilities.dart';
@@ -335,16 +337,17 @@ class AppSettings extends ChangeNotifier {
     _lastUpdateCheckAtMillis = DateTime.now().millisecondsSinceEpoch;
     await _prefs?.setInt('lastUpdateCheckAtMillis', _lastUpdateCheckAtMillis!);
     await _prefs?.setInt('lastUpdateCheckBuild', build);
-    notifyListeners();
   }
 
   Future<void> recordUpdateNotified(int build) async {
+    if (_lastNotifiedUpdateBuild == build) return;
     _lastNotifiedUpdateBuild = build;
     await _prefs?.setInt('lastNotifiedUpdateBuild', build);
     notifyListeners();
   }
 
   Future<void> recordUpdateDismissed(int build) async {
+    if (_dismissedUpdateBuild == build) return;
     _dismissedUpdateBuild = build;
     await _prefs?.setInt('dismissedUpdateBuild', build);
     notifyListeners();
@@ -420,6 +423,7 @@ class AppSettings extends ChangeNotifier {
   bool get showProfileSearch => _showProfileSearch;
 
   Future<void> setShowProfileSearch(bool value) async {
+    if (_showProfileSearch == value) return;
     _showProfileSearch = value;
     await _prefs?.setBool('showProfileSearch', value);
     notifyListeners();
@@ -429,6 +433,7 @@ class AppSettings extends ChangeNotifier {
   bool get showHardwareTab => _showHardwareTab;
 
   Future<void> setShowHardwareTab(bool value) async {
+    if (_showHardwareTab == value) return;
     _showHardwareTab = value;
     await _prefs?.setBool('showHardwareTab', value);
     notifyListeners();
@@ -438,6 +443,7 @@ class AppSettings extends ChangeNotifier {
   bool get enableBrowser => _enableBrowser;
 
   Future<void> setEnableBrowser(bool value) async {
+    if (_enableBrowser == value) return;
     _enableBrowser = value;
     await _prefs?.setBool('enableBrowser', value);
     notifyListeners();
@@ -450,6 +456,7 @@ class AppSettings extends ChangeNotifier {
   bool get sortAscending => _sortAscending;
 
   Future<void> setProfileSortType(ProfileSortType value) async {
+    if (_profileSortType == value) return;
     _profileSortType = value;
     await _prefs?.setInt('profileSortType', value.index);
     notifyListeners();
@@ -459,12 +466,14 @@ class AppSettings extends ChangeNotifier {
   bool get useWaterfallLayout => _useWaterfallLayout;
 
   Future<void> setUseWaterfallLayout(bool value) async {
+    if (_useWaterfallLayout == value) return;
     _useWaterfallLayout = value;
     await _prefs?.setBool('useWaterfallLayout', value);
     notifyListeners();
   }
 
   Future<void> setSortAscending(bool value) async {
+    if (_sortAscending == value) return;
     _sortAscending = value;
     await _prefs?.setBool('sortAscending', value);
     notifyListeners();
@@ -669,7 +678,9 @@ class AppSettings extends ChangeNotifier {
   }
 
   Future<void> setProxyCustomRules(Map<String, String> rules) async {
-    _proxyCustomRules = Map<String, String>.from(rules);
+    final next = Map<String, String>.from(rules);
+    if (mapEquals(_proxyCustomRules, next)) return;
+    _proxyCustomRules = next;
     await _prefs?.setString('proxyCustomRules', jsonEncode(_proxyCustomRules));
     notifyListeners();
   }
@@ -705,25 +716,30 @@ class AppSettings extends ChangeNotifier {
   Map<String, String> get mockLocationCustomRules => Map.unmodifiable(_mockLocationCustomRules);
 
   Future<void> setMockLocationLinkageEnabled(bool value) async {
+    if (_mockLocationLinkageEnabled == value) return;
     _mockLocationLinkageEnabled = value;
     await _prefs?.setBool('mockLocationLinkageEnabled', value);
     notifyListeners();
   }
 
   Future<void> setMockLocationMode(String value) async {
+    if (_mockLocationMode == value) return;
     _mockLocationMode = value;
     await _prefs?.setString('mockLocationMode', value);
     notifyListeners();
   }
 
   Future<void> setMockLocationAutoRestore(bool value) async {
+    if (_mockLocationAutoRestore == value) return;
     _mockLocationAutoRestore = value;
     await _prefs?.setBool('mockLocationAutoRestore', value);
     notifyListeners();
   }
 
   Future<void> setMockLocationCustomRules(Map<String, String> rules) async {
-    _mockLocationCustomRules = Map<String, String>.from(rules);
+    final next = Map<String, String>.from(rules);
+    if (mapEquals(_mockLocationCustomRules, next)) return;
+    _mockLocationCustomRules = next;
     await _prefs?.setString('mockLocationCustomRules', jsonEncode(_mockLocationCustomRules));
     notifyListeners();
   }
@@ -736,13 +752,14 @@ class AppSettings extends ChangeNotifier {
 
   Future<void> setLastMockLocationRule(String? value) async {
     final clean = value?.trim();
-    _lastMockLocationRule = clean == null || clean.isEmpty ? null : clean;
+    final next = clean == null || clean.isEmpty ? null : clean;
+    if (_lastMockLocationRule == next) return;
+    _lastMockLocationRule = next;
     if (_lastMockLocationRule == null) {
       await _prefs?.remove('lastMockLocationRule');
     } else {
       await _prefs?.setString('lastMockLocationRule', _lastMockLocationRule!);
     }
-    notifyListeners();
   }
 
   String? mockLocationForIccid(String iccid) {
@@ -814,11 +831,9 @@ class AppSettings extends ChangeNotifier {
   List<String> get remoCardUrls => _remoCardUrls;
 
   Future<void> setRemoCardUrls(List<String> values) async {
-    _remoCardUrls = values.where((v) => v.isNotEmpty).toList();
-    // Sync to DB: For simplicity, we just save them all.
-    // Ideally we should remove ones not in list, but we lack bulk delete currently without clearing all.
-    // Assuming this is used for adding/reordering, saving all is safe for existence.
-    // If used for deletion, we rely on removeRemoCardUrl logic.
+    final next = values.where((v) => v.isNotEmpty).toList();
+    if (listEquals(_remoCardUrls, next)) return;
+    _remoCardUrls = next;
     for (final url in _remoCardUrls) {
       await DatabaseService().saveRemoteServer(url);
     }
@@ -839,23 +854,55 @@ class AppSettings extends ChangeNotifier {
     }
   }
 
+  Future<void>? _deferredInitFuture;
+  bool _needsDeferredInit = false;
+
+  /// Full initialization (stage 1 synchronous/prefs + stage 2 hardware/DB/vault).
   Future<void> init() async {
-    // Attempt to read flavor from asset first (injected by rebrand script)
-    try {
-      final String flavorJson = await rootBundle.loadString(
-        'assets/flavor.json',
-      );
-      final Map<String, dynamic> data = jsonDecode(flavorJson);
-      if (data.containsKey('flavor')) {
-        _flavorFileVariant = data['flavor'];
-      }
-    } catch (_) {
-      // Asset might not exist or be invalid, fallback to other detection methods
-      _flavorFileVariant = '';
-    }
+    await initEssential();
+    await ensureDeferredInit();
+  }
+
+  /// Stage 1 (pre-[runApp]): loads only flavor, package name, SharedPreferences,
+  /// and variant tabs in parallel so the first frame renders immediately with
+  /// the exact theme, locale, layout, and tabs without waiting on Keystore IPC,
+  /// root filesystem probes, OTBridge cross-process calls, or SQLite migrations.
+  Future<void> initEssential() async {
+    _deferredInitFuture = null;
+    _needsDeferredInit = true;
+
+    String? variantTabsYaml;
+    await Future.wait<void>([
+      () async {
+        try {
+          final flavorJson = await rootBundle.loadString('assets/flavor.json');
+          final Map<String, dynamic> data = jsonDecode(flavorJson);
+          _flavorFileVariant = data['flavor']?.toString() ?? '';
+        } catch (_) {
+          _flavorFileVariant = '';
+        }
+      }(),
+      () async {
+        _prefs = await SharedPreferences.getInstance();
+      }(),
+      () async {
+        try {
+          _packageName = (await PackageInfo.fromPlatform()).packageName;
+        } catch (_) {}
+      }(),
+      if (!PlatformX.isWindows && !PlatformX.isLinux)
+        () async {
+          try {
+            variantTabsYaml = await rootBundle.loadString(
+              'assets/variant_tabs.yaml',
+            );
+          } catch (e) {
+            _log.warning('Failed to load variant tabs: $e');
+          }
+        }(),
+    ]);
     _log.info('Detected variant from flavor.json: $_flavorFileVariant');
 
-    _prefs = await SharedPreferences.getInstance();
     final themeStr = _prefs?.getString('themeMode') ?? 'system';
     _themeMode = themeStr == 'dark'
         ? ThemeMode.dark
@@ -950,11 +997,6 @@ class AppSettings extends ChangeNotifier {
     _decodeAsn1 = _prefs?.getBool('decodeAsn1') ?? false;
     _enableApduLogging = _prefs?.getBool('enableApduLogging') ?? false;
     _lastSelectedReader = _prefs?.getString('lastSelectedReader');
-    final remoSeqBefore = _remoCardPasswordWriteSeq;
-    final loadedRemoPass = await _readProtectedSecret('remoCardPassword');
-    if (_remoCardPasswordWriteSeq == remoSeqBefore) {
-      _remoCardPassword = loadedRemoPass;
-    }
     _forceDeviceDropdown = _prefs?.getBool('forceDeviceDropdown') ?? false;
     _enableNekokoStats = _prefs?.getBool('enableNekokoStats') ?? false;
     _estimateProfileSize = _prefs?.getBool('estimateProfileSize') ?? true;
@@ -964,18 +1006,14 @@ class AppSettings extends ChangeNotifier {
         _prefs?.getBool('enableScheduledNotifications') ?? true;
     _enableBleConnector = _prefs?.getBool('enableBleConnector') ?? true;
     _enableCcidConnector = _prefs?.getBool('enableCcidConnector') ?? true;
-    // On a Qualcomm device the bus is there whether or not anything is
-    // plugged in, so it starts on there and off everywhere else.
-    _enableQrtrConnector =
-        _prefs?.getBool('enableQrtrConnector') ?? await QrtrHost.isSupported();
+    _enableQrtrConnector = _prefs?.getBool('enableQrtrConnector') ?? false;
     _enableSeHalConnector = _prefs?.getBool('enableSeHalConnector') ?? false;
     _enableGlassUi = false;
     final savedPreset = _prefs?.getString('themePreset');
     _themePreset = RoamThemePreset.fromName(savedPreset);
     _compactProfileCards = _prefs?.getBool('compactProfileCards') ?? false;
     _glassIntensity = _prefs?.getString('glassIntensity') ?? 'normal';
-    _glassDegradeOnScroll =
-        _prefs?.getBool('glassDegradeOnScroll') ?? true;
+    _glassDegradeOnScroll = _prefs?.getBool('glassDegradeOnScroll') ?? true;
     _halBorrowedSlots
       ..clear()
       ..addAll(
@@ -983,42 +1021,8 @@ class AppSettings extends ChangeNotifier {
             .where((s) => s == '1' || s == '2')
             .map(int.parse),
       );
-    try {
-      _packageName = (await PackageInfo.fromPlatform()).packageName;
-    } catch (_) {
-      // Keep the default package name when package metadata is unavailable.
-    }
-    final isNexusBuild = _packageName.endsWith('.nexus');
-
-    bool otbridgeHasOmapi = false;
-    bool otbridgeHasTmapi = false;
-
-    // Nexus uses only unprivileged reader paths; ignore any installed OTBridge module.
-    if (PlatformX.isAndroid && !isNexusBuild) {
-      _nbridgeProviderAvailable = await NBridgeService.isAvailable();
-      _rootDetected = await NBridgeService.isRooted();
-
-      if (_nbridgeProviderAvailable) {
-        try {
-          final slots = await NBridgeService.listSlots();
-          otbridgeHasOmapi = slots.any(
-            (s) => s['id']?.toString().startsWith('omapi:') == true,
-          );
-          otbridgeHasTmapi = slots.any(
-            (s) => s['id']?.toString().startsWith('tmapi:') == true,
-          );
-        } catch (error) {
-          // An installed but unavailable helper is not evidence that it can replace built-in readers.
-          _log.warning(
-            'OTBridge discovery failed; keeping built-in reader defaults: $error',
-          );
-        }
-      }
-    }
-    _enableOmapiConnector =
-        _prefs?.getBool('enableOmapiConnector') ?? !otbridgeHasOmapi;
-    _enableTmapiConnector =
-        _prefs?.getBool('enableTmapiConnector') ?? !otbridgeHasTmapi;
+    _enableOmapiConnector = _prefs?.getBool('enableOmapiConnector') ?? true;
+    _enableTmapiConnector = _prefs?.getBool('enableTmapiConnector') ?? true;
     _enableRemoteConnector = _prefs?.getBool('enableRemoteConnector') ?? false;
     _enableUpdateCheck = _prefs?.getBool('enableUpdateCheck') ?? true;
     _lastUpdateCheckAtMillis = _prefs?.getInt('lastUpdateCheckAtMillis');
@@ -1043,8 +1047,7 @@ class AppSettings extends ChangeNotifier {
     final savedAids = _prefs?.getStringList('aids');
     if (savedAids != null && savedAids.isNotEmpty) {
       if (savedAids.first.toUpperCase() == "A06573746B6D65FFFF4953442D522031") {
-        // Migrate legacy inverted default order where SE1 (...31) was ahead of ISD-R and SE0 (...30)
-        await _prefs?.setStringList('aids', _aids);
+        unawaited(_prefs?.setStringList('aids', _aids));
       } else {
         _aids = savedAids;
       }
@@ -1068,7 +1071,6 @@ class AppSettings extends ChangeNotifier {
     _sortAscending = _prefs?.getBool('sortAscending') ?? true;
     _useWaterfallLayout = _prefs?.getBool('useWaterfallLayout') ?? true;
 
-    // Default showProfileSearch based on platform
     final isDesktop = PlatformX.isDesktop;
     _showProfileSearch = _prefs?.getBool('showProfileSearch') ?? isDesktop;
     _showHardwareTab = _prefs?.getBool('showHardwareTab') ?? true;
@@ -1077,18 +1079,9 @@ class AppSettings extends ChangeNotifier {
         _prefs?.getBool('showVariantTabs') ??
         true;
 
-    // Always load configured remote servers
-    _remoCardUrls = await DatabaseService().getRemoteServers();
-
-    await BleManager().init();
-
     _proxyLinkageEnabled = _prefs?.getBool('proxyLinkageEnabled') ?? false;
-    _proxyControllerUrl = _prefs?.getString('proxyControllerUrl') ?? 'http://127.0.0.1:9090';
-    final proxySeqBefore = _proxySecretWriteSeq;
-    final loadedProxySecret = await _readProtectedSecret('proxySecret');
-    if (_proxySecretWriteSeq == proxySeqBefore) {
-      _proxySecret = loadedProxySecret;
-    }
+    _proxyControllerUrl =
+        _prefs?.getString('proxyControllerUrl') ?? 'http://127.0.0.1:9090';
     _proxyTargetGroup = _prefs?.getString('proxyTargetGroup') ?? 'PROXY';
     _proxyAutoRestore = _prefs?.getBool('proxyAutoRestore') ?? true;
     _dataGuardEnabled = _prefs?.getBool('dataGuardEnabled') ?? true;
@@ -1099,20 +1092,26 @@ class AppSettings extends ChangeNotifier {
       try {
         final decoded = jsonDecode(rulesJson);
         if (decoded is Map) {
-          _proxyCustomRules = decoded.map((k, v) => MapEntry(k.toString(), v.toString()));
+          _proxyCustomRules = decoded.map(
+            (k, v) => MapEntry(k.toString(), v.toString()),
+          );
         }
       } catch (_) {}
     }
-    _mockLocationLinkageEnabled = _prefs?.getBool('mockLocationLinkageEnabled') ?? false;
+    _mockLocationLinkageEnabled =
+        _prefs?.getBool('mockLocationLinkageEnabled') ?? false;
     _mockLocationMode = _prefs?.getString('mockLocationMode') ?? 'system';
-    _mockLocationAutoRestore = _prefs?.getBool('mockLocationAutoRestore') ?? true;
+    _mockLocationAutoRestore =
+        _prefs?.getBool('mockLocationAutoRestore') ?? true;
     _lastMockLocationRule = _prefs?.getString('lastMockLocationRule');
     final locRulesJson = _prefs?.getString('mockLocationCustomRules');
     if (locRulesJson != null) {
       try {
         final decoded = jsonDecode(locRulesJson);
         if (decoded is Map) {
-          _mockLocationCustomRules = decoded.map((k, v) => MapEntry(k.toString(), v.toString()));
+          _mockLocationCustomRules = decoded.map(
+            (k, v) => MapEntry(k.toString(), v.toString()),
+          );
         }
       } catch (_) {}
     }
@@ -1123,48 +1122,42 @@ class AppSettings extends ChangeNotifier {
         if (decoded is List) {
           _userLocationTemplates = decoded
               .whereType<Map>()
-              .map((m) => LocationTemplate.fromJson(Map<String, dynamic>.from(m)))
+              .map(
+                (m) => LocationTemplate.fromJson(Map<String, dynamic>.from(m)),
+              )
               .toList();
         }
       } catch (_) {}
     }
 
-
     if (!vowifiEnabled) {
       _vowifiEnabled = false;
-      await _prefs?.remove(_vowifiEnabledKey);
+      unawaited(_prefs?.remove(_vowifiEnabledKey));
       if (!vowifiAvailable ||
           _vowifiConsentVersion != BuildCapabilities.vowifiConsentVersion) {
         _vowifiConsentVersion = null;
-        await _prefs?.remove(_vowifiConsentVersionKey);
+        unawaited(_prefs?.remove(_vowifiConsentVersionKey));
       }
     }
 
-    // Load variant tabs configuration
-    if (!PlatformX.isWindows && !PlatformX.isLinux) {
+    if (!PlatformX.isWindows && !PlatformX.isLinux && variantTabsYaml != null) {
       try {
-        final String yamlString = await rootBundle.loadString(
-          'assets/variant_tabs.yaml',
-        );
-        final YamlMap doc = loadYaml(yamlString);
+        final YamlMap doc = loadYaml(variantTabsYaml!);
         if (doc['variants'] != null) {
           final v = variant.isEmpty ? 'std' : variant;
           final variantConfig = doc['variants'][v];
           if (variantConfig != null && variantConfig['tabs'] != null) {
             final YamlList tabs = variantConfig['tabs'];
             _variantTabs = [];
-            for (var t in tabs) {
+            for (final t in tabs) {
               final String url = t['url'];
               final bool defaultEnabled = t['enabledByDefault'] ?? true;
               final bool toggleAllowed = t['toggleAllowed'] ?? false;
-
-              // Determine if enabled
               bool isEnabled = defaultEnabled;
               if (toggleAllowed) {
                 isEnabled =
                     _prefs?.getBool('tab_enabled_$url') ?? defaultEnabled;
               }
-
               _variantTabs.add(
                 BrowserTabConfig(
                   title: t['title'],
@@ -1180,14 +1173,162 @@ class AppSettings extends ChangeNotifier {
           }
         }
       } catch (e) {
-        _log.warning('Failed to load variant tabs: $e');
+        _log.warning('Failed to parse variant tabs: $e');
       }
     } else {
-      _log.info('Variant tabs disabled for this platform');
       _variantTabs = [];
     }
 
-    notifyListeners();
+    await BleManager().init();
+  }
+
+  /// Stage 2 (post-first-frame, awaited before first reader scan): performs
+  /// Keystore secret decryption, Qualcomm QRTR probe, OTBridge / Root discovery,
+  /// and SQLite remote server loading in parallel off the startup critical path.
+  Future<void> ensureDeferredInit() {
+    if (!_needsDeferredInit) return Future<void>.value();
+    return _deferredInitFuture ??= _runDeferredInit();
+  }
+
+  Future<void> _runDeferredInit() async {
+    try {
+      final remoSeqBefore = _remoCardPasswordWriteSeq;
+      final proxySeqBefore = _proxySecretWriteSeq;
+      final hasExplicitQrtrPref = _prefs?.getBool('enableQrtrConnector') != null;
+      final hasExplicitOmapiPref =
+          _prefs?.getBool('enableOmapiConnector') != null;
+      final hasExplicitTmapiPref =
+          _prefs?.getBool('enableTmapiConnector') != null;
+      final isNexusBuild = _packageName.endsWith('.nexus');
+
+      String? loadedRemoPass;
+      String? loadedProxySecret;
+      bool qrtrSupported = _enableQrtrConnector;
+      bool nextNbridgeAvailable = _nbridgeProviderAvailable;
+      bool nextRootDetected = _rootDetected;
+      bool otbridgeHasOmapi = false;
+      bool otbridgeHasTmapi = false;
+      List<String> loadedRemoUrls = _remoCardUrls;
+
+      await Future.wait<void>([
+        () async {
+          try {
+            loadedRemoPass = await _readProtectedSecret('remoCardPassword');
+          } catch (e, st) {
+            logSwallowed(_log, 'decrypt remoCardPassword', e, st);
+          }
+        }(),
+        () async {
+          try {
+            loadedProxySecret = await _readProtectedSecret('proxySecret');
+          } catch (e, st) {
+            logSwallowed(_log, 'decrypt proxySecret', e, st);
+          }
+        }(),
+        if (!hasExplicitQrtrPref)
+          () async {
+            try {
+              qrtrSupported = await QrtrHost.isSupported();
+            } catch (e, st) {
+              logSwallowed(_log, 'QrtrHost.isSupported', e, st);
+            }
+          }(),
+        if (PlatformX.isAndroid && !isNexusBuild)
+          () async {
+            final probeResults = await Future.wait<bool>([
+              () async {
+                try {
+                  return await NBridgeService.isAvailable();
+                } catch (e, st) {
+                  logSwallowed(_log, 'NBridgeService.isAvailable', e, st);
+                  return false;
+                }
+              }(),
+              () async {
+                try {
+                  return await NBridgeService.isRooted();
+                } catch (e, st) {
+                  logSwallowed(_log, 'NBridgeService.isRooted', e, st);
+                  return false;
+                }
+              }(),
+            ]);
+            nextNbridgeAvailable = probeResults[0];
+            nextRootDetected = probeResults[1];
+            if (nextNbridgeAvailable &&
+                (!hasExplicitOmapiPref || !hasExplicitTmapiPref)) {
+              try {
+                final slots = await NBridgeService.listSlots();
+                otbridgeHasOmapi = slots.any(
+                  (s) => s['id']?.toString().startsWith('omapi:') == true,
+                );
+                otbridgeHasTmapi = slots.any(
+                  (s) => s['id']?.toString().startsWith('tmapi:') == true,
+                );
+              } catch (error) {
+                _log.warning(
+                  'OTBridge discovery failed; keeping built-in reader defaults: $error',
+                );
+              }
+            }
+          }(),
+        () async {
+          try {
+            loadedRemoUrls = await DatabaseService().getRemoteServers();
+          } catch (e, st) {
+            logSwallowed(_log, 'DatabaseService.getRemoteServers', e, st);
+          }
+        }(),
+      ]);
+
+      var changed = false;
+      if (_remoCardPasswordWriteSeq == remoSeqBefore &&
+          _remoCardPassword != loadedRemoPass) {
+        _remoCardPassword = loadedRemoPass;
+        changed = true;
+      }
+      if (_proxySecretWriteSeq == proxySeqBefore &&
+          _proxySecret != loadedProxySecret) {
+        _proxySecret = loadedProxySecret;
+        changed = true;
+      }
+      if (!hasExplicitQrtrPref && _enableQrtrConnector != qrtrSupported) {
+        _enableQrtrConnector = qrtrSupported;
+        changed = true;
+      }
+      if (_nbridgeProviderAvailable != nextNbridgeAvailable) {
+        _nbridgeProviderAvailable = nextNbridgeAvailable;
+        changed = true;
+      }
+      if (_rootDetected != nextRootDetected) {
+        _rootDetected = nextRootDetected;
+        changed = true;
+      }
+      if (!hasExplicitOmapiPref &&
+          _enableOmapiConnector != !otbridgeHasOmapi) {
+        _enableOmapiConnector = !otbridgeHasOmapi;
+        changed = true;
+      }
+      if (!hasExplicitTmapiPref &&
+          _enableTmapiConnector != !otbridgeHasTmapi) {
+        _enableTmapiConnector = !otbridgeHasTmapi;
+        changed = true;
+      }
+      if (!listEquals(_remoCardUrls, loadedRemoUrls)) {
+        _remoCardUrls = loadedRemoUrls;
+        changed = true;
+      }
+
+      _needsDeferredInit = false;
+      if (changed) {
+        notifyListeners();
+      }
+    } catch (e, st) {
+      logSwallowed(_log, 'AppSettings._runDeferredInit', e, st);
+      _needsDeferredInit = false;
+    } finally {
+      _deferredInitFuture = null;
+    }
   }
 
   String? getPreferredEstkAid(String readerId, String atr) {
@@ -1203,9 +1344,8 @@ class AppSettings extends ChangeNotifier {
   ) async {
     final key =
         'preferredEstkAid_v1_${readerId.toLowerCase()}|${atr.toUpperCase()}';
-    final changed = _prefs?.getString(key) != aid;
+    if (_prefs?.getString(key) == aid) return;
     await _prefs?.setString(key, aid);
-    if (changed) notifyListeners();
   }
 
   Future<void> clearPreferredEstkAid(String readerId, String atr) async {
@@ -1213,7 +1353,6 @@ class AppSettings extends ChangeNotifier {
         'preferredEstkAid_v1_${readerId.toLowerCase()}|${atr.toUpperCase()}';
     if (_prefs?.containsKey(key) != true) return;
     await _prefs?.remove(key);
-    notifyListeners();
   }
 
   String? getPersistedEid(String readerId) {
@@ -1239,40 +1378,47 @@ class AppSettings extends ChangeNotifier {
         persisted = jsonDecode(jsonStr);
       } catch (_) {}
     }
+    if (persisted[key] == eid) return;
     persisted[key] = eid;
     await _prefs?.setString('persisted_reader_eids_v2', jsonEncode(persisted));
   }
 
   Future<void> setMss(int value) async {
+    if (_mss == value) return;
     _mss = value;
     await _prefs?.setInt('mss', value);
     notifyListeners();
   }
 
   Future<void> setAids(List<String> value) async {
+    if (listEquals(_aids, value)) return;
     _aids = value;
     await _prefs?.setStringList('aids', value);
     notifyListeners();
   }
 
   Future<void> setString(String key, String value) async {
+    if (_prefs?.getString(key) == value) return;
     await _prefs?.setString(key, value);
     notifyListeners();
   }
 
   Future<void> setThemeMode(ThemeMode value) async {
+    if (_themeMode == value) return;
     _themeMode = value;
     await _prefs?.setString('themeMode', value.name);
     notifyListeners();
   }
 
   Future<void> setThemeType(AppThemeType value) async {
+    if (_themeType == value) return;
     _themeType = value;
     await _prefs?.setString('themeType', value.name);
     notifyListeners();
   }
 
   Future<void> setThemePreset(RoamThemePreset preset) async {
+    if (_themePreset == preset && !_enableGlassUi) return;
     _themePreset = preset;
     _enableGlassUi = false;
     await _prefs?.setString('themePreset', preset.name);
@@ -1298,12 +1444,14 @@ class AppSettings extends ChangeNotifier {
   }
 
   Future<void> setAutoLoadProfiles(bool value) async {
+    if (_autoLoadProfiles == value) return;
     _autoLoadProfiles = value;
     await _prefs?.setBool('autoLoadProfiles', value);
     notifyListeners();
   }
 
   Future<void> setAutoLoadRemoteDevices(bool value) async {
+    if (_autoLoadRemoteDevices == value) return;
     _autoLoadRemoteDevices = value;
     await _prefs?.setBool('autoLoadRemoteDevices', value);
     notifyListeners();
@@ -1311,121 +1459,150 @@ class AppSettings extends ChangeNotifier {
 
   // Notification Process Setters
   Future<void> setNotifAutoSendInstall(bool value) async {
+    if (_notifAutoSendInstall == value) return;
     _notifAutoSendInstall = value;
     await _prefs?.setBool('notifAutoSendInstall', value);
     notifyListeners();
   }
 
   Future<void> setNotifAutoRemoveInstall(bool value) async {
+    if (_notifAutoRemoveInstall == value) return;
     _notifAutoRemoveInstall = value;
     await _prefs?.setBool('notifAutoRemoveInstall', value);
     notifyListeners();
   }
 
   Future<void> setNotifDeleteWithoutSendingInstall(bool value) async {
+    if (_notifDeleteWithoutSendingInstall == value) return;
     _notifDeleteWithoutSendingInstall = value;
     await _prefs?.setBool('notifDeleteWithoutSendingInstall', value);
     notifyListeners();
   }
 
   Future<void> setNotifAutoSendEnable(bool value) async {
+    if (_notifAutoSendEnable == value) return;
     _notifAutoSendEnable = value;
     await _prefs?.setBool('notifAutoSendEnable', value);
     notifyListeners();
   }
 
   Future<void> setNotifAutoRemoveEnable(bool value) async {
+    if (_notifAutoRemoveEnable == value) return;
     _notifAutoRemoveEnable = value;
     await _prefs?.setBool('notifAutoRemoveEnable', value);
     notifyListeners();
   }
 
   Future<void> setNotifDeleteWithoutSendingEnable(bool value) async {
+    if (_notifDeleteWithoutSendingEnable == value) return;
     _notifDeleteWithoutSendingEnable = value;
     await _prefs?.setBool('notifDeleteWithoutSendingEnable', value);
     notifyListeners();
   }
 
   Future<void> setNotifAutoSendDisable(bool value) async {
+    if (_notifAutoSendDisable == value) return;
     _notifAutoSendDisable = value;
     await _prefs?.setBool('notifAutoSendDisable', value);
     notifyListeners();
   }
 
   Future<void> setNotifAutoRemoveDisable(bool value) async {
+    if (_notifAutoRemoveDisable == value) return;
     _notifAutoRemoveDisable = value;
     await _prefs?.setBool('notifAutoRemoveDisable', value);
     notifyListeners();
   }
 
   Future<void> setNotifDeleteWithoutSendingDisable(bool value) async {
+    if (_notifDeleteWithoutSendingDisable == value) return;
     _notifDeleteWithoutSendingDisable = value;
     await _prefs?.setBool('notifDeleteWithoutSendingDisable', value);
     notifyListeners();
   }
 
   Future<void> setNotifAutoSendDelete(bool value) async {
+    if (_notifAutoSendDelete == value) return;
     _notifAutoSendDelete = value;
     await _prefs?.setBool('notifAutoSendDelete', value);
     notifyListeners();
   }
 
   Future<void> setNotifAutoRemoveDelete(bool value) async {
+    if (_notifAutoRemoveDelete == value) return;
     _notifAutoRemoveDelete = value;
     await _prefs?.setBool('notifAutoRemoveDelete', value);
     notifyListeners();
   }
 
   Future<void> setNotifDeleteWithoutSendingDelete(bool value) async {
+    if (_notifDeleteWithoutSendingDelete == value) return;
     _notifDeleteWithoutSendingDelete = value;
     await _prefs?.setBool('notifDeleteWithoutSendingDelete', value);
     notifyListeners();
   }
 
   Future<void> setNotifProcessInitialLoad(bool value) async {
+    if (_notifProcessInitialLoad == value) return;
     _notifProcessInitialLoad = value;
     await _prefs?.setBool('notifProcessInitialLoad', value);
     notifyListeners();
   }
 
   Future<void> setNotifProcessAfterSwitch(bool value) async {
+    if (_notifProcessAfterSwitch == value) return;
     _notifProcessAfterSwitch = value;
     await _prefs?.setBool('notifProcessAfterSwitch', value);
     notifyListeners();
   }
 
   Future<void> setNotifProcessAfterDeletion(bool value) async {
+    if (_notifProcessAfterDeletion == value) return;
     _notifProcessAfterDeletion = value;
     await _prefs?.setBool('notifProcessAfterDeletion', value);
     notifyListeners();
   }
 
   Future<void> setNotifProcessBeforeDownload(bool value) async {
+    if (_notifProcessBeforeDownload == value) return;
     _notifProcessBeforeDownload = value;
     await _prefs?.setBool('notifProcessBeforeDownload', value);
     notifyListeners();
   }
 
   Future<void> setNotifProcessAfterInstall(bool value) async {
+    if (_notifProcessAfterInstall == value) return;
     _notifProcessAfterInstall = value;
     await _prefs?.setBool('notifProcessAfterInstall', value);
     notifyListeners();
   }
 
   Future<void> setEnableUpdateCheck(bool value) async {
+    if (_enableUpdateCheck == value) return;
     _enableUpdateCheck = value;
     await _prefs?.setBool('enableUpdateCheck', value);
     notifyListeners();
   }
 
   Future<void> setRspProxyConfig(RspProxyConfig value) async {
-    _rspProxyMode = value.mode;
-    _rspForwardProxyProtocol = RspProxyConfig.normalizeForwardProtocol(
+    final nextProtocol = RspProxyConfig.normalizeForwardProtocol(
       value.forwardProtocol,
     );
-    _rspForwardProxyHost = value.forwardHost.trim();
+    final nextHost = value.forwardHost.trim();
+    final nextReverse = value.reverseUrlPrefix.trim();
+    final changed =
+        _rspProxyMode != value.mode ||
+        _rspForwardProxyProtocol != nextProtocol ||
+        _rspForwardProxyHost != nextHost ||
+        _rspForwardProxyPort != value.forwardPort ||
+        _rspReverseProxyUrlPrefix != nextReverse;
+    if (!changed) return;
+
+    _rspProxyMode = value.mode;
+    _rspForwardProxyProtocol = nextProtocol;
+    _rspForwardProxyHost = nextHost;
     _rspForwardProxyPort = value.forwardPort;
-    _rspReverseProxyUrlPrefix = value.reverseUrlPrefix.trim();
+    _rspReverseProxyUrlPrefix = nextReverse;
 
     await _prefs?.setString('rspProxyMode', _rspProxyMode.name);
     await _prefs?.setString(
@@ -1446,24 +1623,28 @@ class AppSettings extends ChangeNotifier {
   }
 
   Future<void> setSizeUnit(String value) async {
+    if (_sizeUnit == value) return;
     _sizeUnit = value;
     await _prefs?.setString('sizeUnit', value);
     notifyListeners();
   }
 
   Future<void> setLoadProfileIcons(bool value) async {
+    if (_loadProfileIcons == value) return;
     _loadProfileIcons = value;
     await _prefs?.setBool('loadProfileIcons_v2', value);
     notifyListeners();
   }
 
   Future<void> setDisableRefreshFlags(bool value) async {
+    if (_disableRefreshFlags == value) return;
     _disableRefreshFlags = value;
     await _prefs?.setBool('disableRefreshFlags', value);
     notifyListeners();
   }
 
   Future<void> setDeveloperModeEnabled(bool value) async {
+    if (_developerModeEnabled == value) return;
     _developerModeEnabled = value;
     await _prefs?.setBool('developerModeEnabled', value);
     notifyListeners();
@@ -1473,6 +1654,7 @@ class AppSettings extends ChangeNotifier {
   bool get showLogConsole => _developerModeEnabled && _showLogConsole;
 
   Future<void> setShowLogConsole(bool value) async {
+    if (_showLogConsole == value) return;
     _showLogConsole = value;
     await _prefs?.setBool('showLogConsole', value);
     notifyListeners();
@@ -1481,6 +1663,7 @@ class AppSettings extends ChangeNotifier {
   bool _decodeAsn1 = false;
   bool get decodeAsn1 => _decodeAsn1; // kDebugMode ||
   Future<void> setDecodeAsn1(bool value) async {
+    if (_decodeAsn1 == value) return;
     _decodeAsn1 = value;
     await _prefs?.setBool('decodeAsn1', value);
     notifyListeners();
@@ -1489,106 +1672,122 @@ class AppSettings extends ChangeNotifier {
   bool _enableApduLogging = false;
   bool get enableApduLogging => kDebugMode || _enableApduLogging;
   Future<void> setEnableApduLogging(bool value) async {
+    if (_enableApduLogging == value) return;
     _enableApduLogging = value;
     await _prefs?.setBool('enableApduLogging', value);
     notifyListeners();
   }
 
   Future<void> setLastSelectedReader(String? value) async {
+    if (_lastSelectedReader == value) return;
     _lastSelectedReader = value;
     if (value == null) {
       await _prefs?.remove('lastSelectedReader');
     } else {
       await _prefs?.setString('lastSelectedReader', value);
     }
-    notifyListeners();
   }
 
   Future<void> setForceDeviceDropdown(bool value) async {
+    if (_forceDeviceDropdown == value) return;
     _forceDeviceDropdown = value;
     await _prefs?.setBool('forceDeviceDropdown', value);
     notifyListeners();
   }
 
   Future<void> setEnableNekokoStats(bool value) async {
+    if (_enableNekokoStats == value) return;
     _enableNekokoStats = value;
     await _prefs?.setBool('enableNekokoStats', value);
     notifyListeners();
   }
 
   Future<void> setEstimateProfileSize(bool value) async {
+    if (_estimateProfileSize == value) return;
     _estimateProfileSize = value;
     await _prefs?.setBool('estimateProfileSize', value);
     notifyListeners();
   }
 
   Future<void> setUseNekokoIcons(bool value) async {
+    if (_useNekokoIcons == value) return;
     _useNekokoIcons = value;
     await _prefs?.setBool('useNekokoIcons', value);
     notifyListeners();
   }
 
   Future<void> setRedactEidFirst(bool value) async {
+    if (_redactEidFirst == value) return;
     _redactEidFirst = value;
     await _prefs?.setBool('redactEidFirst', value);
     notifyListeners();
   }
 
   Future<void> setRedactEidMiddle(bool value) async {
+    if (_redactEidMiddle == value) return;
     _redactEidMiddle = value;
     await _prefs?.setBool('redactEidMiddle', value);
     notifyListeners();
   }
 
   Future<void> setRedactEidLast(bool value) async {
+    if (_redactEidLast == value) return;
     _redactEidLast = value;
     await _prefs?.setBool('redactEidLast', value);
     notifyListeners();
   }
 
   Future<void> setRedactIccidFirst(bool value) async {
+    if (_redactIccidFirst == value) return;
     _redactIccidFirst = value;
     await _prefs?.setBool('redactIccidFirst', value);
     notifyListeners();
   }
 
   Future<void> setRedactIccidMiddle(bool value) async {
+    if (_redactIccidMiddle == value) return;
     _redactIccidMiddle = value;
     await _prefs?.setBool('redactIccidMiddle', value);
     notifyListeners();
   }
 
   Future<void> setRedactIccidLast(bool value) async {
+    if (_redactIccidLast == value) return;
     _redactIccidLast = value;
     await _prefs?.setBool('redactIccidLast', value);
     notifyListeners();
   }
 
   Future<void> setNicknameRedactionMode(NicknameRedactionMode value) async {
+    if (_nicknameRedactionMode == value) return;
     _nicknameRedactionMode = value;
     await _prefs?.setInt('nicknameRedactionMode', value.index);
     notifyListeners();
   }
 
   Future<void> setOperatorRedactionMode(OperatorRedactionMode value) async {
+    if (_operatorRedactionMode == value) return;
     _operatorRedactionMode = value;
     await _prefs?.setInt('operatorRedactionMode', value.index);
     notifyListeners();
   }
 
   Future<void> setTagsRedactionMode(TagsRedactionMode value) async {
+    if (_tagsRedactionMode == value) return;
     _tagsRedactionMode = value;
     await _prefs?.setInt('tagsRedactionMode', value.index);
     notifyListeners();
   }
 
   Future<void> setIconRedactionMode(IconRedactionMode value) async {
+    if (_iconRedactionMode == value) return;
     _iconRedactionMode = value;
     await _prefs?.setInt('iconRedactionMode', value.index);
     notifyListeners();
   }
 
   Future<void> setFlagRedactionMode(FlagRedactionMode value) async {
+    if (_flagRedactionMode == value) return;
     _flagRedactionMode = value;
     await _prefs?.setInt('flagRedactionMode', value.index);
     notifyListeners();
@@ -1682,6 +1881,7 @@ class AppSettings extends ChangeNotifier {
   }
 
   Future<void> setEnableProfileStatusEnhancer(bool value) async {
+    if (_enableProfileStatusEnhancer == value) return;
     _enableProfileStatusEnhancer = value;
     await _prefs?.setBool('enableProfileStatusEnhancer', value);
     notifyListeners();
@@ -1691,6 +1891,7 @@ class AppSettings extends ChangeNotifier {
   bool get enableScheduledNotifications => _enableScheduledNotifications;
 
   Future<void> setEnableScheduledNotifications(bool value) async {
+    if (_enableScheduledNotifications == value) return;
     _enableScheduledNotifications = value;
     await _prefs?.setBool('enableScheduledNotifications', value);
     notifyListeners();
@@ -1702,6 +1903,7 @@ class AppSettings extends ChangeNotifier {
   PhoneFormatStrategy get phoneFormatStrategy => _phoneFormatStrategy;
 
   Future<void> setPhoneFormatStrategy(PhoneFormatStrategy value) async {
+    if (_phoneFormatStrategy == value) return;
     _phoneFormatStrategy = value;
     await _prefs?.setInt('phoneFormatStrategy', value.index);
     notifyListeners();
@@ -1714,6 +1916,7 @@ class AppSettings extends ChangeNotifier {
     final index = _variantTabs.indexWhere((t) => t.url == url);
     if (index != -1) {
       if (!_variantTabs[index].toggleAllowed) return; // Not allowed
+      if (_variantTabs[index].isEnabled == value) return;
       _variantTabs[index].isEnabled = value;
       await _prefs?.setBool('tab_enabled_$url', value);
       notifyListeners();
@@ -1732,6 +1935,7 @@ class AppSettings extends ChangeNotifier {
   }
 
   Future<void> setLocale(String? value) async {
+    if (_locale == value) return;
     _locale = value;
     if (value == null) {
       await _prefs?.remove('locale');
@@ -1742,6 +1946,7 @@ class AppSettings extends ChangeNotifier {
   }
 
   Future<void> setEnableBleConnector(bool value) async {
+    if (_enableBleConnector == value) return;
     _enableBleConnector = value;
     await _prefs?.setBool('enableBleConnector', value);
     notifyListeners();
@@ -1774,24 +1979,28 @@ class AppSettings extends ChangeNotifier {
   }
 
   Future<void> setEnableCcidConnector(bool value) async {
+    if (_enableCcidConnector == value) return;
     _enableCcidConnector = value;
     await _prefs?.setBool('enableCcidConnector', value);
     notifyListeners();
   }
 
   Future<void> setEnableQrtrConnector(bool value) async {
+    if (_enableQrtrConnector == value) return;
     _enableQrtrConnector = value;
     await _prefs?.setBool('enableQrtrConnector', value);
     notifyListeners();
   }
 
   Future<void> setEnableSeHalConnector(bool value) async {
+    if (_enableSeHalConnector == value) return;
     _enableSeHalConnector = value;
     await _prefs?.setBool('enableSeHalConnector', value);
     notifyListeners();
   }
 
   Future<void> setEnableGlassUi(bool value) async {
+    if (_enableGlassUi == value) return;
     _enableGlassUi = value;
     if (value && _themePreset != RoamThemePreset.aurora) {
       _themePreset = RoamThemePreset.aurora;
@@ -1808,12 +2017,14 @@ class AppSettings extends ChangeNotifier {
     if (!const {'soft', 'normal', 'strong'}.contains(value)) {
       throw ArgumentError('Unknown glass intensity: $value');
     }
+    if (_glassIntensity == value) return;
     _glassIntensity = value;
     await _prefs?.setString('glassIntensity', value);
     notifyListeners();
   }
 
   Future<void> setGlassDegradeOnScroll(bool value) async {
+    if (_glassDegradeOnScroll == value) return;
     _glassDegradeOnScroll = value;
     await _prefs?.setBool('glassDegradeOnScroll', value);
     notifyListeners();
@@ -1821,11 +2032,10 @@ class AppSettings extends ChangeNotifier {
 
   Future<void> setHalUseBorrowed(int slot, bool value) async {
     if (slot < 1 || slot > 2) throw ArgumentError('Invalid SIM slot');
-    if (value) {
-      _halBorrowedSlots.add(slot);
-    } else {
-      _halBorrowedSlots.remove(slot);
-    }
+    final changed = value
+        ? _halBorrowedSlots.add(slot)
+        : _halBorrowedSlots.remove(slot);
+    if (!changed) return;
     await _prefs?.setStringList(
       'halBorrowedSlots',
       _halBorrowedSlots.map((s) => '$s').toList(),
@@ -1834,12 +2044,14 @@ class AppSettings extends ChangeNotifier {
   }
 
   Future<void> setEnableOmapiConnector(bool value) async {
+    if (_enableOmapiConnector == value) return;
     _enableOmapiConnector = value;
     await _prefs?.setBool('enableOmapiConnector', value);
     notifyListeners();
   }
 
   Future<void> setEnableTmapiConnector(bool value) async {
+    if (_enableTmapiConnector == value) return;
     _enableTmapiConnector = value;
     await _prefs?.setBool('enableTmapiConnector', value);
     notifyListeners();
@@ -1849,6 +2061,7 @@ class AppSettings extends ChangeNotifier {
   bool get enableRemoteConnector => _enableRemoteConnector;
 
   Future<void> setEnableRemoteConnector(bool value) async {
+    if (_enableRemoteConnector == value) return;
     _enableRemoteConnector = value;
     await _prefs?.setBool('enableRemoteConnector', value);
     notifyListeners();
@@ -1982,4 +2195,67 @@ class AppSettings extends ChangeNotifier {
       notifyListeners();
     }
   }
+
+  /// Compact signature of fields that affect [ProfilesScreen] filtering,
+  /// sorting, and search text redaction.
+  Object get profileFilterSignature => Object.hash(
+    _profileSortType,
+    _sortAscending,
+    _revealSensitiveProfileData,
+    _redactIccidFirst,
+    _redactIccidMiddle,
+    _redactIccidLast,
+    _nicknameRedactionMode,
+    _operatorRedactionMode,
+    _tagsRedactionMode,
+  );
+
+  /// Compact signature of all fields rendered by [ProfilesScreen] so unrelated
+  /// settings changes never rebuild the 7,900-line home screen.
+  Object get profilesScreenUiSignature => Object.hashAll([
+    profileFilterSignature,
+    _redactEidFirst,
+    _redactEidMiddle,
+    _redactEidLast,
+    _iconRedactionMode,
+    _flagRedactionMode,
+    _compactProfileCards,
+    _useWaterfallLayout,
+    _showProfileSearch,
+    _forceDeviceDropdown,
+    _sizeUnit,
+    _estimateProfileSize,
+    _loadProfileIcons,
+    _useNekokoIcons,
+    _phoneFormatStrategy,
+    _developerModeEnabled,
+    showLogConsole,
+    _isOnline,
+    _enableGlassUi,
+    _enableBleConnector,
+    _enableCcidConnector,
+    _enableQrtrConnector,
+    _enableSeHalConnector,
+    _enableOmapiConnector,
+    _enableTmapiConnector,
+    _enableRemoteConnector,
+    _enableScheduledNotifications,
+    Object.hashAll(_remoCardUrls),
+    Object.hashAll(
+      _proxyCustomRules.entries.map((e) => Object.hash(e.key, e.value)),
+    ),
+    Object.hashAll(
+      _mockLocationCustomRules.entries.map((e) => Object.hash(e.key, e.value)),
+    ),
+    Object.hashAll(_estkMaxEids),
+  ]);
+
+  /// Compact signature of fields that affect [MainTabScreen] tab bar entries.
+  Object get mainTabSignature => Object.hash(
+    vowifiEnabled,
+    _enableBrowser,
+    _isOnline,
+    _showHardwareTab,
+    Object.hashAll(_variantTabs.map((t) => Object.hash(t.url, t.isEnabled))),
+  );
 }

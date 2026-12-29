@@ -357,6 +357,8 @@ class SmsRelayService {
   Future<void> clearGatewayToken() =>
       _channel.invokeMethod<void>('clearGatewayToken');
 
+  static const int maxHistoryEntries = 200;
+
   Future<List<SmsHistoryEntry>> loadHistory() async {
     final raw = await _channel.invokeMethod<Object?>('loadHistory');
     if (raw is! List) return const <SmsHistoryEntry>[];
@@ -364,6 +366,7 @@ class SmsRelayService {
         .whereType<Map>()
         .map((item) => SmsHistoryEntry.fromPlatform(Map<Object?, Object?>.from(item)))
         .where((item) => item.id.isNotEmpty && item.body.isNotEmpty)
+        .take(maxHistoryEntries)
         .toList(growable: false);
   }
 

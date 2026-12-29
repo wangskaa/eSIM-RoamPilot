@@ -156,12 +156,23 @@ type HubServer struct {
 }
 
 var (
-	otpKeywordRe     = regexp.MustCompile(`(?i)(?:验证码|驗證碼|动态码|校验码|安全码|认证码|確認コード|認証コード|\b(?:verification\s*code|security\s*code|auth(?:entication)?\s*code|confirmation\s*code|login\s*code|one-time\s*password|passcode|otp|pin|code)\b)[^\d\r\n]{0,20}?((?:(?-i:[A-Z])-)?[0-9]{4,8})\b`)
+	otpKeywordRe     = regexp.MustCompile(`(?i)(?:验证码|驗證碼|动态码|校验码|安全码|认证码|確認コード|認証コード|코드|\b(?:verification\s*code|security\s*code|auth(?:entication)?\s*code|confirmation\s*code|login\s*code|one-time\s*password|passcode|otp|pin|code)\b)[^\d\r\n]{0,20}?((?:(?-i:[A-Z])-)?[0-9]{4,8})\b`)
 	otpPrefixedRe    = regexp.MustCompile(`\b([A-Z]-[0-9]{4,8})\b`)
 	otpDigitsRe      = regexp.MustCompile(`(?:^|[^0-9+¥￥$€£₩#.-])([0-9]{4,8})`)
-	otpCurrencyPreRe = regexp.MustCompile(`(?i)(?:[¥￥$€£₩#]|\b(?:RMB|USD|CNY|HKD|GBP|EUR|TWD|JPY|SGD)|NT\$)\s*$`)
-	otpCurrencySufRe = regexp.MustCompile(`(?i)^(?:\.[0-9]|[0-9%元圆块]|\s*(?:元|圆|块|\b(?:RMB|USD|CNY|HKD|GBP|EUR|TWD|JPY|SGD)\b))`)
+	otpCurrencyPreRe = regexp.MustCompile(`(?i)(?:[¥￥$€£₩#]|尾号|尾號|ending\s+in|\b(?:RMB|USD|CNY|HKD|GBP|EUR|TWD|JPY|SGD)|NT\$)\s*$`)
+	otpCurrencySufRe = regexp.MustCompile(`(?i)^(?:\.[0-9]|[0-9%元圆块角分]|\s*(?:元|圆|块|角|分|\b(?:RMB|USD|CNY|HKD|GBP|EUR|TWD|JPY|SGD)\b))`)
 )
+
+func stripOTPPrefix(raw string) string {
+	clean := strings.TrimSpace(raw)
+	if len(clean) > 2 && clean[1] == '-' {
+		c := clean[0]
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') {
+			return clean[2:]
+		}
+	}
+	return clean
+}
 
 func extractOTP(body string) string {
 	body = strings.TrimSpace(body)
@@ -667,7 +678,7 @@ func (s *HubServer) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 		s.appendChat("event", chatText, nil)
 		if ev.OTP != "" && autoCopy {
-			go copyToWindowsClipboard(ev.OTP)
+			go copyToWindowsClipboard(stripOTPPrefix(ev.OTP))
 		}
 		if desktopNotify {
 			title := fmt.Sprintf("📩 短信: %s", nonEmpty(ev.Sender, "未知"))

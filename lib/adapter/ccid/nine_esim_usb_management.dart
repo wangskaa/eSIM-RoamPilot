@@ -17,8 +17,8 @@ class NineEsimUsbManagement {
       context: context,
       barrierDismissible: true,
       barrierLabel: isZh ? '关闭' : 'Close',
-      barrierColor: Colors.black.withValues(alpha: 0.62),
-      transitionDuration: const Duration(milliseconds: 180),
+      barrierColor: PilotThemeTokens.of(context).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context),
       pageBuilder: (_, anim1, anim2) => _NineEsimUsbDialog(adapter: adapter),
     );
   }
@@ -73,8 +73,8 @@ class _NineEsimUsbDialogState extends State<_NineEsimUsbDialog> {
         context: context,
         barrierDismissible: true,
         barrierLabel: AppLocalizations.of(context)!.ok,
-        barrierColor: Colors.black.withValues(alpha: 0.62),
-        transitionDuration: const Duration(milliseconds: 180),
+        barrierColor: PilotThemeTokens.of(context).scrim,
+        transitionDuration: PilotThemeTokens.motionDuration(context),
         pageBuilder: (dialogCtx, anim1, anim2) {
           final tokens = PilotThemeTokens.of(dialogCtx);
           return SimpleDialogContainer(

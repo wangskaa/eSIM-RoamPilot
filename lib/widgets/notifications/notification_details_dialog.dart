@@ -45,8 +45,8 @@ class NotificationDetailsDialog extends StatelessWidget {
       context: context,
       barrierDismissible: true,
       barrierLabel: AppLocalizations.of(context)!.dismiss,
-      barrierColor: Colors.black.withValues(alpha: 0.6),
-      transitionDuration: const Duration(milliseconds: 180),
+      barrierColor: PilotThemeTokens.of(context).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context),
       pageBuilder: (context, anim1, anim2) {
         return NotificationDetailsDialog(
           notification: notification,

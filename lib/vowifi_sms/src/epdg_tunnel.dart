@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -213,7 +214,12 @@ class VowifiEpdgTunnel {
     final inbox = _DatagramInbox(outer);
     try {
       final local = outer.address;
-      final state = _buildSaInit(config, local, target.address, target.port);
+      final state = await _buildSaInit(
+        config,
+        local,
+        target.address,
+        target.port,
+      );
       onInfo?.call(
         'IKE_SA_INIT send spi_i=${_hex(state.spiI)} local=${local.address}:0 remote=${target.address.address}:${target.port}',
       );
@@ -226,7 +232,7 @@ class VowifiEpdgTunnel {
         ike: true,
       );
       final rawSa = await inbox.readIkeMessage(const Duration(seconds: 10));
-      final sa = _parseSaInitResponse(rawSa, state);
+      final sa = await _parseSaInitResponse(rawSa, state);
       final natt = sa.natDetected || target.port == 4500;
       final remotePort = natt ? 4500 : target.port;
       onInfo?.call(
@@ -1135,15 +1141,15 @@ Future<List<_UdpTarget>> _resolveTargets(VowifiSmsConfig config) async {
   return out;
 }
 
-_InitState _buildSaInit(
+Future<_InitState> _buildSaInit(
   VowifiSmsConfig config,
   InternetAddress localAddress,
   InternetAddress remoteAddress,
   int remotePort,
-) {
+) async {
   final spiI = _randomBytes(8);
   final nonceI = _randomBytes(16);
-  final dh = _dhKeyPair(_dhGroup2);
+  final dh = await _dhKeyPairAsync(_dhGroup2);
   final payloads = <_Payload>[
     _encodeSaPayload(_dhGroup2),
     _Payload(
@@ -1187,7 +1193,10 @@ _InitState _buildSaInit(
   );
 }
 
-_BootstrapState _parseSaInitResponse(Uint8List raw, _InitState state) {
+Future<_BootstrapState> _parseSaInitResponse(
+  Uint8List raw,
+  _InitState state,
+) async {
   if (raw.length < 28) {
     throw StateError('Short IKE_SA_INIT response');
   }
@@ -1230,7 +1239,8 @@ _BootstrapState _parseSaInitResponse(Uint8List raw, _InitState state) {
   if (nonceR == null || keR == null) {
     throw StateError('Incomplete IKE_SA_INIT response');
   }
-  final shared = _dhShared(state.group, state.privateKey, keR);
+  final peerKey = keR;
+  final shared = await _dhSharedAsync(state.group, state.privateKey, peerKey);
   final algs = _selectAlgorithms(selected);
   final keys = _deriveIkeKeys(
     shared: shared,
@@ -3064,12 +3074,28 @@ _DhKeyPair _dhKeyPair(int group) {
   return _DhKeyPair(secret, publicKey);
 }
 
+Future<_DhKeyPair> _dhKeyPairAsync(int group) async {
+  final (secret, publicKey) = await Isolate.run<(BigInt, Uint8List)>(() {
+    final pair = _dhKeyPair(group);
+    return (pair.privateKey, pair.publicKey);
+  });
+  return _DhKeyPair(secret, publicKey);
+}
+
 Uint8List _dhShared(int group, BigInt privateKey, Uint8List peer) {
   final prime = group == _dhGroup2 ? _modp2Prime : _modp14Prime;
   final width = group == _dhGroup2 ? 128 : 256;
   final peerValue = BigInt.parse(_hex(peer), radix: 16);
   final shared = peerValue.modPow(privateKey, prime);
   return _leftPad(_bigIntToBytes(shared), width);
+}
+
+Future<Uint8List> _dhSharedAsync(
+  int group,
+  BigInt privateKey,
+  Uint8List peer,
+) {
+  return Isolate.run<Uint8List>(() => _dhShared(group, privateKey, peer));
 }
 
 BigInt _randomBigInt(BigInt maxExclusive) {

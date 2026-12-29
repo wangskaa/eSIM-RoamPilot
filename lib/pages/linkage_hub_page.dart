@@ -179,11 +179,6 @@ class _LinkageHubPageState extends State<LinkageHubPage> {
                               PilotSegmentItem(
                                 label: entry.label,
                                 icon: entry.icon,
-                                accentColor: switch (entry.id) {
-                                  'proxy' => tokens.cyan,
-                                  'location' => tokens.secondary,
-                                  _ => tokens.primary,
-                                },
                                 showLiveDot:
                                     (entry.id == 'proxy' && proxyLive) ||
                                     (entry.id == 'location' && gnssLive),

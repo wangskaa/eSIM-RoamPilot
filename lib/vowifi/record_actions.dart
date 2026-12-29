@@ -142,50 +142,61 @@ Widget recordToolbar(
   Set<int> ids,
   Future<void> Function(Set<int>) remove,
 ) {
+  if (ids.isEmpty && !selection.editing) {
+    return const SizedBox.shrink();
+  }
   final visibleSelected = selection.selected.intersection(ids);
-  return Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 16),
-    child: Wrap(
-      spacing: 12,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        TextButton(
-          onPressed: selection.busy ? null : selection.toggleMode,
-          child: Text(
-            selection.editing
-                ? voWifiL10n(context).voWifiDone
-                : voWifiL10n(context).voWifiEdit,
-          ),
-        ),
-        if (selection.editing) ...[
-          Text(
-            voWifiL10n(
-              context,
-            ).voWifiSelectedRecordCount(visibleSelected.length),
-          ),
-          TextButton(
-            onPressed: selection.busy || ids.isEmpty
-                ? null
-                : () => selection.toggle(ids),
-            child: Text(
-              ids.isNotEmpty && selection.selected.containsAll(ids)
-                  ? voWifiL10n(context).voWifiDeselectAll
-                  : voWifiL10n(context).voWifiSelectAll,
+  return SizedBox(
+    width: double.infinity,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+      child: Align(
+        alignment: selection.editing
+            ? AlignmentDirectional.centerStart
+            : AlignmentDirectional.centerEnd,
+        child: Wrap(
+          spacing: 12,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            TextButton(
+              onPressed: selection.busy ? null : selection.toggleMode,
+              child: Text(
+                selection.editing
+                    ? voWifiL10n(context).voWifiDone
+                    : voWifiL10n(context).voWifiEdit,
+              ),
             ),
-          ),
-          TextButton(
-            onPressed: selection.busy || visibleSelected.isEmpty
-                ? null
-                : () => selection.perform(
-                    context,
-                    visibleSelected,
-                    remove,
-                    deleting: true,
-                  ),
-            child: Text(voWifiL10n(context).voWifiDeleteSelected),
-          ),
-        ],
-      ],
+            if (selection.editing) ...[
+              Text(
+                voWifiL10n(
+                  context,
+                ).voWifiSelectedRecordCount(visibleSelected.length),
+              ),
+              TextButton(
+                onPressed: selection.busy || ids.isEmpty
+                    ? null
+                    : () => selection.toggle(ids),
+                child: Text(
+                  ids.isNotEmpty && selection.selected.containsAll(ids)
+                      ? voWifiL10n(context).voWifiDeselectAll
+                      : voWifiL10n(context).voWifiSelectAll,
+                ),
+              ),
+              TextButton(
+                onPressed: selection.busy || visibleSelected.isEmpty
+                    ? null
+                    : () => selection.perform(
+                        context,
+                        visibleSelected,
+                        remove,
+                        deleting: true,
+                      ),
+                child: Text(voWifiL10n(context).voWifiDeleteSelected),
+              ),
+            ],
+          ],
+        ),
+      ),
     ),
   );
 }
@@ -213,8 +224,8 @@ Widget recordSwipe(
       padding: const EdgeInsets.all(20),
       child: Text(
         voWifiL10n(context).voWifiDelete,
-        style: const TextStyle(
-          color: Colors.white,
+        style: TextStyle(
+          color: tokens.switchThumbOn,
           fontWeight: FontWeight.w700,
         ),
       ),
@@ -225,8 +236,8 @@ Widget recordSwipe(
       padding: const EdgeInsets.all(20),
       child: Text(
         voWifiL10n(context).voWifiRead,
-        style: const TextStyle(
-          color: Colors.white,
+        style: TextStyle(
+          color: tokens.switchThumbOn,
           fontWeight: FontWeight.w700,
         ),
       ),

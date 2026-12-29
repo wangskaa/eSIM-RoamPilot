@@ -30,6 +30,7 @@ import 'vowifi/vowifi_console_page.dart';
 
 import 'utils/migration_helper.dart';
 import 'utils/locale_utils.dart';
+import 'utils/swallowed_error.dart';
 
 import 'utils/platform_adapter.dart';
 
@@ -48,17 +49,19 @@ final double _sentryTracesSampleRate =
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Package metadata is only used to gate the candidate-only Sentry startup.
-  // A platform without the package_info handler must still reach the UI
-  // instead of dying here, before runApp.
-  var version = '';
-  try {
-    version = (await PackageInfo.fromPlatform()).version;
-  } catch (error) {
-    Logger.root.info('package info unavailable: $error');
+  // Only query PackageInfo before startup when a Sentry DSN is actually wired;
+  // standard builds skip this synchronous platform channel round-trip.
+  var isCandidate = false;
+  if (_sentryDsn.isNotEmpty) {
+    var version = '';
+    try {
+      version = (await PackageInfo.fromPlatform()).version;
+    } catch (error) {
+      Logger.root.info('package info unavailable: $error');
+    }
+    final versionParts = version.split('.');
+    isCandidate = versionParts.length >= 3 && versionParts[2] != '0';
   }
-  final versionParts = version.split('.');
-  final isCandidate = versionParts.length >= 3 && versionParts[2] != '0';
 
   if (isCandidate && _sentryDsn.isNotEmpty) {
     await SentryFlutter.init((options) {
@@ -67,11 +70,11 @@ void main() async {
       SentryScrubber.configure(options);
     }, appRunner: () => _runMain());
   } else {
-    _runMain();
+    await _runMain();
   }
 }
 
-void _runMain() async {
+Future<void> _runMain() async {
   // Initialize synchronous services up-front so logs from later async work are captured.
   Logger.root.level = kDebugMode ? Level.ALL : Level.INFO;
   LogBuffer().init(); // Start buffering logs
@@ -83,21 +86,73 @@ void _runMain() async {
       );
     }
   });
-  // DB must be ready before AppSettings (which queries DatabaseService).
-  await initDb();
 
-  // Run the two heavy async inits in parallel — they are independent.
-  await Future.wait([AppSettings().init(), LocalNotificationService().init()]);
+  // Stage 1: hydrate only essential prefs, flavor, package identity, and tabs
+  // in parallel so runApp renders the first frame without waiting on Keystore
+  // decryption, OTBridge/Root probes, or SQLite/notification startup.
+  await AppSettings().initEssential();
 
   // Plugin availability depends on the resolved build flavor.
   PluginManager();
-
-  // Cheap follow-ups — no need to block startup further.
   DeepLinkService().init();
-  unawaited(MigrationHelper.performMigration());
-  unawaited(RemoteGatewayService.instance.resumeIfEnabled());
 
   runApp(const MyApp());
+
+  // Stage 2: schedule on the event loop via Timer.run (NOT addPostFrameCallback!)
+  // so headless background FlutterEngine boots (e.g. BOOT_COMPLETED / watchdog
+  // RemoteGatewayForegroundService without an attached Activity surface) still
+  // run DB init, Keystore decryption, migrations, and gateway auto-resume.
+  Timer.run(() {
+    unawaited(runPostStartupServices());
+  });
+}
+
+@visibleForTesting
+Future<void> runPostStartupServices({
+  Future<Object?> Function()? initDatabase,
+  Future<void> Function()? deferredSettingsInit,
+  Future<void> Function()? notificationInit,
+  Future<void> Function()? runMigration,
+  Future<void> Function()? resumeGateway,
+}) async {
+  final startupLog = Logger('Startup');
+  try {
+    try {
+      await (initDatabase ?? initDb)();
+    } catch (e, st) {
+      logSwallowed(startupLog, 'initDb', e, st);
+    }
+
+    await Future.wait<void>([
+      () async {
+        try {
+          await (deferredSettingsInit ?? AppSettings().ensureDeferredInit)();
+        } catch (e, st) {
+          logSwallowed(startupLog, 'AppSettings.ensureDeferredInit', e, st);
+        }
+      }(),
+      () async {
+        try {
+          await (notificationInit ?? LocalNotificationService().init)();
+        } catch (e, st) {
+          logSwallowed(startupLog, 'LocalNotificationService.init', e, st);
+        }
+      }(),
+      () async {
+        try {
+          await (runMigration ?? MigrationHelper.performMigration)();
+        } catch (e, st) {
+          logSwallowed(startupLog, 'MigrationHelper.performMigration', e, st);
+        }
+      }(),
+    ]);
+  } finally {
+    try {
+      await (resumeGateway ?? RemoteGatewayService.instance.resumeIfEnabled)();
+    } catch (e, st) {
+      logSwallowed(startupLog, 'RemoteGatewayService.resumeIfEnabled', e, st);
+    }
+  }
 }
 
 class MyApp extends StatefulWidget {
@@ -321,6 +376,7 @@ class _AppSettingsScopeState extends State<_AppSettingsScope> {
   late AppThemeType _themeType;
   late RoamThemePreset _themePreset;
   late bool _enableGlassUi;
+  late bool _developerModeEnabled;
   String? _locale;
 
   @override
@@ -331,6 +387,7 @@ class _AppSettingsScopeState extends State<_AppSettingsScope> {
     _themeType = s.themeType;
     _themePreset = s.themePreset;
     _enableGlassUi = s.enableGlassUi;
+    _developerModeEnabled = s.developerModeEnabled;
     _locale = s.locale;
     s.addListener(_onChange);
   }
@@ -347,12 +404,14 @@ class _AppSettingsScopeState extends State<_AppSettingsScope> {
         s.themeType != _themeType ||
         s.themePreset != _themePreset ||
         s.enableGlassUi != _enableGlassUi ||
+        s.developerModeEnabled != _developerModeEnabled ||
         s.locale != _locale) {
       setState(() {
         _themeMode = s.themeMode;
         _themeType = s.themeType;
         _themePreset = s.themePreset;
         _enableGlassUi = s.enableGlassUi;
+        _developerModeEnabled = s.developerModeEnabled;
         _locale = s.locale;
       });
     }
@@ -369,9 +428,10 @@ class _AppSettingsScopeState extends State<_AppSettingsScope> {
       darkTheme: AppTheme.theme(true),
       themeMode: _themeMode,
       locale: resolvedLocale,
-      // `--dart-define=GLASS_PREVIEW=1` boots straight into the glass
-      // sample. It is a build-time switch, so a normal build has no such path.
-      home: const bool.fromEnvironment('GLASS_PREVIEW')
+      // `--dart-define=GLASS_PREVIEW=1` is additionally gated on Developer Mode
+      // so production users never land on the legacy un-tokenized preview page.
+      home: (const bool.fromEnvironment('GLASS_PREVIEW') &&
+              _developerModeEnabled)
           ? const GlassPreviewPage()
           : const MainTabScreen(),
       routes: PluginManager().allRoutes,
@@ -380,14 +440,9 @@ class _AppSettingsScopeState extends State<_AppSettingsScope> {
       // so AppBars, tabs, chips, and two-column buttons stay readable without
       // clipping while still respecting larger accessibility font preferences.
       builder: (context, child) {
-        final mq = MediaQuery.of(context);
-        return MediaQuery(
-          data: mq.copyWith(
-            textScaler: mq.textScaler.clamp(
-              minScaleFactor: 0.85,
-              maxScaleFactor: 1.20,
-            ),
-          ),
+        return MediaQuery.withClampedTextScaling(
+          minScaleFactor: 0.85,
+          maxScaleFactor: 1.20,
           child: child ?? const SizedBox.shrink(),
         );
       },

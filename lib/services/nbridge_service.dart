@@ -1,9 +1,16 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../utils/error_codes.dart';
 
 class NBridgeService {
   NBridgeService._();
+
+  @visibleForTesting
+  static void resetCachesForTesting() {
+    _availabilityCache = null;
+    _rootedCache = null;
+  }
 
   static const String authority = 'ee.nekoko.nbridge.provider';
   static const MethodChannel _channel = MethodChannel(
