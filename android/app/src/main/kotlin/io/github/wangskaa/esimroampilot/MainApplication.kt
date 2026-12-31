@@ -53,6 +53,7 @@ class MainApplication : Application() {
                 engine.plugins.add(AdbBridgePlugin())
                 engine.plugins.add(ShizukuInstallerPlugin())
                 engine.plugins.add(MockLocationPlugin())
+                engine.plugins.add(PhysicalSimSlotPlugin())
                 engine.plugins.add(VowifiPlugin())
                 engine.plugins.add(SecureVaultPlugin())
                 FlutterEngineCache.getInstance().put(FLUTTER_ENGINE_ID, engine)

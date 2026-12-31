@@ -59,7 +59,9 @@ import '../services/profile_enhancer_service.dart';
 import '../services/card_status_cache.dart';
 import '../utils/iccid_formatter.dart';
 import '../services/operator_icon_service.dart';
+import '../services/physical_sim_slot_service.dart';
 import '../services/smds_discovery_service.dart';
+import '../widgets/profiles_screen/built_in_physical_sim_panel.dart';
 import 'package:logging/logging.dart';
 
 import 'download_profile_page.dart';
@@ -408,6 +410,17 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       // Special handling for ERROR_CARD_NOT_PRESENT - use dedicated state
       if (e.code == AppErrorCode.ERROR_CARD_NOT_PRESENT) {
         if (reader != null) {
+          unawaited(
+            PhysicalSimSlotService.instance.markReaderEuiccState(
+              reader.id,
+              isEuicc: false,
+            ),
+          );
+          final physSlot = PhysicalSimSlotService.instance.slotForReaderId(reader.id);
+          if (physSlot != null && physSlot.cardPresent) {
+            reader.name =
+                "${reader.name.split('|')[0]}|${physSlot.effectiveCarrierTitle}${physSlot.enabled ? '' : ' (已停用)'}";
+          }
           _updateReaderSession(reader.id, (s) {
             s.isNoCard = true;
             s.error = null;
@@ -514,6 +527,18 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     bool isRemoteError,
   ) {
     if (reader == null) return;
+
+    if (error is AppException &&
+        (error.code == AppErrorCode.ERROR_CARD_UNSUPPORTED ||
+            error.code == AppErrorCode.ERROR_APPLICATION_NOT_FOUND ||
+            error.code == AppErrorCode.ERROR_OMAPI_SECURITYEXCEPTION)) {
+      unawaited(
+        PhysicalSimSlotService.instance.markReaderEuiccState(
+          reader.id,
+          isEuicc: false,
+        ),
+      );
+    }
 
     ReaderStatus status = ReaderStatus.error;
     if (isBleError) {
@@ -810,6 +835,37 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       for (final p in _profiles ?? <EuiccProfile>[])
         ConnectedCardRef(iccid: p.iccid, label: p.displayName),
     ];
+    for (final s in PhysicalSimSlotService.instance.slots) {
+      if (!s.cardPresent || s.isEuicc) continue;
+      if (PhysicalSimSlotService.instance.isKnownEuiccSlot(s.slotIndex)) {
+        continue;
+      }
+      final hasLiveEuiccSession = _readers.any((r) {
+        if (PhysicalSimSlotService.parseOmapiSlotIndex(r.id) != s.slotIndex) {
+          return false;
+        }
+        if (r.id == _selectedReader?.id && (_eid?.isNotEmpty ?? false)) {
+          return true;
+        }
+        final st = _readerStates[r.id];
+        return (st?.eid?.isNotEmpty ?? false) ||
+            (st?.profiles?.isNotEmpty ?? false);
+      });
+      if (hasLiveEuiccSession) continue;
+      final key = s.ledgerKey;
+      final canon = CardLedgerService.canonicalIccidKey(key);
+      if (!connected.any(
+        (c) => CardLedgerService.canonicalIccidKey(c.iccid) == canon,
+      )) {
+        connected.add(
+          ConnectedCardRef(
+            iccid: key,
+            label: '${s.slotLabel} · ${s.effectiveCarrierTitle}',
+            phoneNumber: s.phoneNumber,
+          ),
+        );
+      }
+    }
 
     return CardToolsLiveContext(
       connectedCards: connected,
@@ -895,6 +951,8 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     CardLedgerService.revision.addListener(_onLedgerRevisionChanged);
     BleManager().addListener(_onBleManagerChanged);
     NotificationService().isProcessing.addListener(_onProcessingChanged);
+    PhysicalSimSlotService.instance.addListener(_onPhysicalSimSlotsChanged);
+    unawaited(PhysicalSimSlotService.instance.ensureInitialized());
     _remoteSyncCoordinator = RemoteCardStateSyncCoordinator(
       readLatestEvent: () => RemoteGatewayService.instance.cardStateChange.value,
       isMounted: () => mounted,
@@ -1044,6 +1102,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     CardLedgerService.revision.removeListener(_onLedgerRevisionChanged);
     AppSettings().removeListener(_onSettingsChanged);
     NotificationService().isProcessing.removeListener(_onProcessingChanged);
+    PhysicalSimSlotService.instance.removeListener(_onPhysicalSimSlotsChanged);
     _readerEids.dispose();
     super.dispose();
   }
@@ -1051,6 +1110,44 @@ class _ProfilesScreenState extends State<ProfilesScreen>
   final ValueNotifier<Map<String, String>> _readerEids = ValueNotifier({});
 
   bool _lastIsProcessing = false;
+  void _onPhysicalSimSlotsChanged() {
+    if (!mounted) return;
+    var changed = false;
+    for (final r in _readers) {
+      final slot = PhysicalSimSlotService.instance.slotForReaderId(r.id);
+      if (slot == null || !slot.cardPresent) continue;
+      final hasPersistedEuiccEid =
+          PhysicalSimSlotService.instance.isKnownEuiccSlot(slot.slotIndex) ||
+          (AppSettings().getPersistedEid(r.id) ?? '').isNotEmpty;
+      final rState = _readerStates[r.id]?.status;
+      final isSelectedNonEuicc = r.id == _selectedReader?.id &&
+          (_status == ReaderStatus.noCard ||
+              _status == ReaderStatus.araMFailed ||
+              _status == ReaderStatus.unsupported);
+      final isCachedNonEuicc = rState == ReaderStatus.noCard ||
+          rState == ReaderStatus.araMFailed ||
+          rState == ReaderStatus.unsupported;
+      final isUnloadedPlainSlot = !slot.isEuicc &&
+          !hasPersistedEuiccEid &&
+          (_readerStates[r.id]?.profiles == null ||
+              _readerStates[r.id]!.profiles!.isEmpty);
+      if (isSelectedNonEuicc || isCachedNonEuicc || isUnloadedPlainSlot) {
+        final nextName =
+            "${r.name.split('|')[0]}|${slot.effectiveCarrierTitle}${slot.enabled ? '' : ' (已停用)'}";
+        if (r.name != nextName) {
+          r.name = nextName;
+          changed = true;
+        }
+      }
+    }
+    if (changed ||
+        (_selectedReader != null &&
+            PhysicalSimSlotService.parseOmapiSlotIndex(_selectedReader!.id) !=
+                null)) {
+      setState(() {});
+    }
+  }
+
   void _onLedgerRevisionChanged() {
     if (!mounted) return;
     if (AppSettings().profileSortType == ProfileSortType.keepAlive) {
@@ -2135,7 +2232,6 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     String? preferredWorkingAid,
     bool userInitiated = false,
   }) async {
-    if (_rejectVoWifiConflict()) return;
     if (userInitiated) {
       unawaited(
         RemoteGatewayService.instance
@@ -2144,6 +2240,14 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     }
     _restoredReaders.remove(reader.id);
     if (_selectedReader?.id == reader.id) {
+      if (_voWifiOwnsReader) {
+        if (_voWifiLocksSelectedReader) {
+          _rejectVoWifiConflict();
+        } else {
+          unawaited(PhysicalSimSlotService.instance.refresh());
+        }
+        return;
+      }
       // Picking the reader that is already selected is how a user retries one
       // that is showing as disconnected, so treat it as a connect request
       // rather than as a no-op.
@@ -2217,6 +2321,11 @@ class _ProfilesScreenState extends State<ProfilesScreen>
           _tabController!.index != idx) {
         _tabController!.animateTo(idx);
       }
+    }
+
+    if (_voWifiOwnsReader) {
+      unawaited(PhysicalSimSlotService.instance.refresh(silent: true));
+      return;
     }
 
     if (shouldLoadProfilesOnReaderSelection(
@@ -2712,15 +2821,24 @@ class _ProfilesScreenState extends State<ProfilesScreen>
               (e.sw1 == 0x6A && e.sw2 == 0x82) ||
               (e.sw1 == 0x6A && e.sw2 == 0x88);
         }
-        if (isAraMFailed) {
+        final l10n = AppLocalizations.of(context)!;
+        await PhysicalSimSlotService.instance.refresh(silent: true);
+        if (!mounted || _selectedReader == null) return;
+        final physSlot = PhysicalSimSlotService.instance.slotForReaderId(
+          _selectedReader!.id,
+        );
+        if (physSlot != null && physSlot.cardPresent) {
           _selectedReader!.name =
-              "${_selectedReader!.name.split('|')[0]}|${AppLocalizations.of(context)!.accessDenied}";
+              "${_selectedReader!.name.split('|')[0]}|${physSlot.effectiveCarrierTitle}${physSlot.enabled ? '' : ' (已停用)'}";
+        } else if (isAraMFailed) {
+          _selectedReader!.name =
+              "${_selectedReader!.name.split('|')[0]}|${l10n.accessDenied}";
         } else if (isNoCard) {
           _selectedReader!.name =
-              "${_selectedReader!.name.split('|')[0]}|${AppLocalizations.of(context)!.noCardDetected}";
+              "${_selectedReader!.name.split('|')[0]}|${l10n.noCardDetected}";
         } else if (isUnsupported) {
           _selectedReader!.name =
-              "${_selectedReader!.name.split('|')[0]}|${AppLocalizations.of(context)!.cardUnsupported}";
+              "${_selectedReader!.name.split('|')[0]}|${l10n.cardUnsupported}";
         }
         _UnsupportedCardProbe? unsupportedProbe;
         if (isUnsupported) {
@@ -2877,6 +2995,14 @@ class _ProfilesScreenState extends State<ProfilesScreen>
 
       _updateReaderState(reader, eid: eid, aid: aid, isEstkMax: isEstkMax);
       unawaited(AppSettings().savePersistedEid(reader.id, eid));
+      if (eid.isNotEmpty) {
+        unawaited(
+          PhysicalSimSlotService.instance.markReaderEuiccState(
+            reader.id,
+            isEuicc: true,
+          ),
+        );
+      }
     } catch (e) {
       _log.warning("Failed to get EID/Info2: $e");
       if (e is ConditionOfUseNotSatisfiedException) {
@@ -7340,6 +7466,33 @@ class _ProfilesScreenState extends State<ProfilesScreen>
 
     switch (_status) {
       case ReaderStatus.unsupported:
+      case ReaderStatus.araMFailed:
+      case ReaderStatus.noCard:
+        final builtInSlot = PhysicalSimSlotService.instance.slotForReaderId(
+          reader?.id,
+        );
+        if (builtInSlot != null && builtInSlot.cardPresent) {
+          return BuiltInPhysicalSimPanel(
+            slotIndex: builtInSlot.slotIndex,
+            onRetryEuicc: _listProfiles,
+            onAboutAram: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (context) => const AramInfoPage()),
+            ),
+          );
+        }
+        if (_status == ReaderStatus.araMFailed) {
+          return AramFailedState(
+            onRetry: _listProfiles,
+            onAboutAram: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (context) => const AramInfoPage()),
+            ),
+          );
+        }
+        if (_status == ReaderStatus.noCard) {
+          return NoCardDetectedState(onRefresh: _listProfiles);
+        }
         return UnsupportedCardState(
           isTelephony: reader != null && _isTelephony(reader),
           isOmapi: reader != null && _isOmapi(reader),
@@ -7364,16 +7517,6 @@ class _ProfilesScreenState extends State<ProfilesScreen>
             MaterialPageRoute(builder: (context) => const AramInfoPage()),
           ),
         );
-      case ReaderStatus.araMFailed:
-        return AramFailedState(
-          onRetry: _listProfiles,
-          onAboutAram: () => Navigator.push(
-            context,
-            MaterialPageRoute(builder: (context) => const AramInfoPage()),
-          ),
-        );
-      case ReaderStatus.noCard:
-        return NoCardDetectedState(onRefresh: _listProfiles);
       case ReaderStatus.bleError:
         return BluetoothConnectionErrorState(
           error: _error?.toString(),
@@ -7440,6 +7583,27 @@ class _ProfilesScreenState extends State<ProfilesScreen>
               ),
             ),
           ],
+        );
+      }
+      final unloadedBuiltInSlot =
+          PhysicalSimSlotService.instance.slotForReaderId(reader?.id);
+      final hasPersistedEuiccEid = reader != null &&
+          ((unloadedBuiltInSlot != null &&
+                  PhysicalSimSlotService.instance.isKnownEuiccSlot(
+                    unloadedBuiltInSlot.slotIndex,
+                  )) ||
+              (AppSettings().getPersistedEid(reader.id) ?? '').isNotEmpty);
+      if (unloadedBuiltInSlot != null &&
+          unloadedBuiltInSlot.cardPresent &&
+          !unloadedBuiltInSlot.isEuicc &&
+          !hasPersistedEuiccEid) {
+        return BuiltInPhysicalSimPanel(
+          slotIndex: unloadedBuiltInSlot.slotIndex,
+          onRetryEuicc: _listProfiles,
+          onAboutAram: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (context) => const AramInfoPage()),
+          ),
         );
       }
       return NotLoadedState(onLoad: _listProfiles);
@@ -7949,11 +8113,18 @@ class _ProfilesScreenState extends State<ProfilesScreen>
                     selectedReader: _selectedReader,
                     tabController: _tabController,
                     eid: _eid,
-                    status: _isUnsupported
-                        ? AppLocalizations.of(context)!.cardUnsupported
-                        : (_isAraMFailed
-                              ? AppLocalizations.of(context)!.accessDenied
-                              : null),
+                    status: () {
+                      final physSlot = PhysicalSimSlotService.instance
+                          .slotForReaderId(_selectedReader?.id);
+                      if (physSlot != null && physSlot.cardPresent) {
+                        return null;
+                      }
+                      return _isUnsupported
+                          ? AppLocalizations.of(context)!.cardUnsupported
+                          : (_isAraMFailed
+                                ? AppLocalizations.of(context)!.accessDenied
+                                : null);
+                    }(),
                     info2: _info2,
                     showFullEid:
                         AppSettings().revealSensitiveProfileData ||

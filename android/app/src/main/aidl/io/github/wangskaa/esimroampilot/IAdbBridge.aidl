@@ -55,4 +55,15 @@ interface IAdbBridge {
 
     /** Close a channel opened by [openLogicalChannel]. */
     String closeLogicalChannel(String connectionId) = 6;
+
+    /** Inspect built-in physical SIM slots using `shell` telephony privileges. */
+    String inspectPhysicalSlots() = 7;
+
+    /** Enable or disable a built-in physical SIM slot using `shell` telephony privileges. */
+    String setPhysicalSlotEnabled(
+        int slotIndex,
+        int subscriptionId,
+        boolean enabled,
+        boolean lockRoamingData
+    ) = 8;
 }

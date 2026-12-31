@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:logging/logging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../utils/mcc_mapper.dart';
 import '../utils/otp.dart';
 import '../utils/swallowed_error.dart';
 import '../utils/zxing_decoder.dart'
@@ -29,6 +30,7 @@ import 'proxy_linkage_service.dart';
 import 'proxy_mapping_resolver.dart';
 import 'mock_location_service.dart';
 import 'location_mapping_resolver.dart';
+import 'physical_sim_slot_service.dart';
 import 'card_ledger_service.dart';
 import 'card_vault_service.dart';
 import '../adapter/composite_adapter.dart';
@@ -909,10 +911,8 @@ class RemoteGatewayService {
         }
       });
 
-  static String _normalizeKeepAliveIccid(String iccid) {
-    final norm = iccid.replaceAll(RegExp(r'[\s-]'), '').toUpperCase();
-    return norm.endsWith('F') ? norm.substring(0, norm.length - 1) : norm;
-  }
+  static String _normalizeKeepAliveIccid(String iccid) =>
+      CardLedgerService.canonicalIccidKey(iccid);
 
   /// Loads all persisted auto-switch Cron Keep-Alive rules (even when the
   /// gateway server is stopped) so the App Keep-Alive Ledger stays unified.
@@ -1201,6 +1201,65 @@ class RemoteGatewayService {
       _serialize(() async {
         if (!_running) throw const RemoteGatewayException('gateway_stopped');
         final rules = await _loadKeepAliveRules();
+
+        // Built-in plain physical SIM slot keep-alive path (`PHYS_SLOT_<idx>_...`):
+        // power-cycle via PhysicalSimSlotService without touching eUICC SE0/SE1.
+        final physMatch = RegExp(
+          r'^PHYS_SLOT_(\d+)_',
+          caseSensitive: false,
+        ).firstMatch(selector.trim());
+        if (physMatch != null) {
+          final slotIdx = int.tryParse(physMatch.group(1) ?? '');
+          if (slotIdx != null) {
+            await PhysicalSimSlotService.instance.refresh(silent: true);
+            final slot = PhysicalSimSlotService.instance.slotAt(slotIdx);
+            final targetNorm = _normalizeKeepAliveIccid(selector);
+            final ruleIdx = rules.indexWhere(
+              (r) => _normalizeKeepAliveIccid(r.iccid) == targetNorm,
+            );
+            final alias = slot != null
+                ? '${slot.slotLabel} · ${slot.effectiveCarrierTitle}'
+                : (ruleIdx >= 0 ? rules[ruleIdx].alias : 'SIM ${slotIdx + 1}');
+            String state = 'already_active';
+            int dwell = 300;
+            if (slot == null || !slot.enabled) {
+              if (!PhysicalSimSlotService.instance.capabilities.canDirectToggle) {
+                throw const RemoteGatewayException(
+                  'physical_slot_requires_shizuku',
+                );
+              }
+              final toggle = await PhysicalSimSlotService.instance
+                  .startTemporaryEnable(slotIdx);
+              if (!toggle.ok) {
+                throw RemoteGatewayException(
+                  toggle.errorCode ?? 'physical_slot_toggle_failed',
+                );
+              }
+              state = 'switching';
+            }
+            if (ruleIdx >= 0) {
+              rules[ruleIdx] = rules[ruleIdx].copyWith(
+                alias: alias,
+                lastRunEpochMillis: DateTime.now().millisecondsSinceEpoch,
+              );
+              await _saveKeepAliveRules(rules);
+              await _syncLedgerFromCronRule(rules[ruleIdx]);
+            } else {
+              await _syncLedgerAfterManualCronRun(
+                iccid: selector.trim().toUpperCase(),
+                alias: alias,
+              );
+            }
+            return {
+              'ok': true,
+              'state': state,
+              'keepAlive': true,
+              'dwellSeconds': dwell,
+              'physicalSlot': slotIdx + 1,
+            };
+          }
+        }
+
         var profiles = await _profiles.listProfiles();
         final existingPendingRestore = await _loadPendingKeepAliveRestore();
         final liveReaderAtStart = _profiles.selectedReaderId;
@@ -3410,7 +3469,8 @@ class RemoteGatewayService {
     final summary = CardLedgerService.summarize(ledgers, bindings, now: now);
     final bindingCounts = <String, int>{};
     for (final b in bindings) {
-      bindingCounts[b.iccid] = (bindingCounts[b.iccid] ?? 0) + 1;
+      final canon = CardLedgerService.canonicalIccidKey(b.iccid);
+      bindingCounts[canon] = (bindingCounts[canon] ?? 0) + 1;
     }
     return {
       'summary': {
@@ -3437,7 +3497,9 @@ class RemoteGatewayService {
               'nextExpiryMs': e.nextExpiryMs,
               'daysUntilExpiry': e.daysUntilExpiry(now: now),
               'keepaliveMethod': e.keepaliveMethod,
-              'boundServiceCount': bindingCounts[e.iccid] ?? 0,
+              'boundServiceCount':
+                  bindingCounts[CardLedgerService.canonicalIccidKey(e.iccid)] ??
+                  0,
             },
           )
           .toList(growable: false),
@@ -3856,6 +3918,10 @@ class RemoteGatewayService {
       toast = '正在读取自动保号计划...';
     } else if (data == 'cmd:readers') {
       toast = '正在读取物理卡槽与双芯片...';
+    } else if (data.startsWith('pslot_on:') ||
+        data.startsWith('pslot_off:') ||
+        data.startsWith('pslot_tmp:')) {
+      toast = '正在切换内置物理卡槽状态...';
     } else if (data == 'cmd:retry_sms') {
       toast = '正在补发未送达短信...';
     } else if (data == 'cmd:sms_recent') {
@@ -4043,6 +4109,40 @@ class RemoteGatewayService {
       reply = await _executeTelegramCommand('keepalive_chip', data.substring(8));
     } else if (data.startsWith('reader:')) {
       reply = await _executeTelegramCommand('reader', data.substring(7));
+    } else if (data.startsWith('pslot_on:') ||
+        data.startsWith('pslot_off:') ||
+        data.startsWith('pslot_tmp:')) {
+      final sep = data.indexOf(':');
+      final cmdKind = data.substring(0, sep);
+      final slotIdx = int.tryParse(data.substring(sep + 1).trim());
+      if (slotIdx != null && slotIdx >= 0 && slotIdx <= 3) {
+        await PhysicalSimSlotService.instance.refresh(silent: true);
+        final targetSlot = PhysicalSimSlotService.instance.slotAt(slotIdx);
+        if ((targetSlot?.isEuicc ?? false) ||
+            PhysicalSimSlotService.instance.isKnownEuiccSlot(slotIdx)) {
+          reply = await _buildReadersReply(
+            prefixHeader:
+                '⚠️ <b>SIM ${slotIdx + 1} 为可插拔 eUICC 芯片卡槽，请通过卡片矩阵切卡管理。</b>',
+          );
+        } else {
+          final res = cmdKind == 'pslot_tmp'
+              ? await PhysicalSimSlotService.instance.startTemporaryEnable(
+                  slotIdx,
+                )
+              : await PhysicalSimSlotService.instance.setSlotEnabled(
+                  slotIdx,
+                  enabled: cmdKind == 'pslot_on',
+                );
+          final header = res.ok
+              ? (cmdKind == 'pslot_tmp'
+                  ? '⚡ <b>已临时开启 SIM ${slotIdx + 1}（5 分钟到期自动关卡省电）</b>'
+                  : (cmdKind == 'pslot_on'
+                      ? '🟢 <b>已开启内置物理卡槽 SIM ${slotIdx + 1}</b>'
+                      : '⚪ <b>已关闭内置物理卡槽 SIM ${slotIdx + 1}（省电断电）</b>'))
+              : '⚠️ <b>切换 SIM ${slotIdx + 1} 失败：</b><code>${_escapeHtml(res.errorMessage ?? res.errorCode ?? 'unknown')}</code>';
+          reply = await _buildReadersReply(prefixHeader: header);
+        }
+      }
     } else if (data.startsWith('ren_hint:')) {
       final rawSlot = data.substring(9).trim();
       final slot = _escapeHtml(rawSlot);
@@ -4439,6 +4539,20 @@ class RemoteGatewayService {
   /// accurately to `EE` -> `🇪🇪`).
   static String _isoForProfile(String alias, String iccid) {
     final id = iccid.trim();
+    final physMatch = RegExp(
+      r'^PHYS_SLOT_\d+_(\d{3})(\d{2,3})(?:_|$)',
+      caseSensitive: false,
+    ).firstMatch(id);
+    if (physMatch != null) {
+      final physMcc = physMatch.group(1);
+      final physMnc = physMatch.group(2);
+      if (physMcc != null && physMcc != '000') {
+        final mapped = MccMapper.mccToCountryCode(physMcc, mnc: physMnc);
+        if (mapped.length == 2 && mapped != 'UN' && mapped != 'GL') {
+          return mapped;
+        }
+      }
+    }
     if (id.startsWith('89852')) return 'HK';
     if (id.startsWith('89853')) return 'MO';
     if (id.startsWith('89886')) return 'TW';
@@ -4496,8 +4610,11 @@ class RemoteGatewayService {
     if (RegExp(r'docomo|softbank|povo|rakuten|日本|日卡|\+81\b|(?<![a-z])jp(?![a-z])').hasMatch(a)) {
       return 'JP';
     }
-    if (RegExp(r't-mobile|verizon|at&t|saily|tello|ultra|美国|美卡|\+1(?![0-9])|(?<![a-z])(us|usa)(?![a-z])').hasMatch(a)) {
+    if (RegExp(r't-mobile|verizon|at&t|saily|tello|ultra|google\s*voice|谷歌\s*voice|美国|美卡|\+1(?![0-9])|(?<![a-z])(us|usa)(?![a-z])').hasMatch(a)) {
       return 'US';
+    }
+    if (RegExp(r'skinny|spark|one\s*nz|2degrees|新西兰|\+64\b|(?<![a-z])nz(?![a-z])').hasMatch(a)) {
+      return 'NZ';
     }
     if (RegExp(r'中华|中華|台湾|台卡|\+886\b|(?<![a-z])tw(?![a-z])').hasMatch(a)) {
       return 'TW';
@@ -4627,6 +4744,12 @@ class RemoteGatewayService {
     }
     if (RegExp(r'澳洲|澳大利亚|悉尼|墨尔本|australia|sydney|(?<![a-z])au(?![a-z])').hasMatch(lower)) {
       return '🇦🇺';
+    }
+    if (RegExp(r'新西兰|奥克兰|new\s*zealand|auckland|(?<![a-z])(nz|akl)(?![a-z])').hasMatch(lower)) {
+      return '🇳🇿';
+    }
+    if (RegExp(r'菲律宾|马尼拉|philippines|manila|(?<![a-z])(ph|mnl)(?![a-z])').hasMatch(lower)) {
+      return '🇵🇭';
     }
     return _flagForProfile(nodeName, '');
   }
@@ -5387,6 +5510,16 @@ class RemoteGatewayService {
         labelByIccid.putIfAbsent(_normalizeKeepAliveIccid(p.iccid), () => p.alias);
       }
     } catch (_) {}
+    for (final s in PhysicalSimSlotService.instance.slots) {
+      if (!s.cardPresent || s.isEuicc) continue;
+      if (PhysicalSimSlotService.instance.isKnownEuiccSlot(s.slotIndex)) {
+        continue;
+      }
+      labelByIccid.putIfAbsent(
+        _normalizeKeepAliveIccid(s.ledgerKey),
+        () => '${s.slotLabel} · ${s.effectiveCarrierTitle}',
+      );
+    }
 
     final buf = StringBuffer()
       ..writeln('🔗 <b>SimPilot · 绑定台账</b>  <code>${bindings.length} 项绑定</code>')
@@ -6448,6 +6581,49 @@ class RemoteGatewayService {
               'reader:$selector',
             ),
           ]);
+        }
+      }
+      buffer.write('</blockquote>');
+    }
+    await PhysicalSimSlotService.instance.refresh(silent: true);
+    final physSlots = PhysicalSimSlotService.instance.slots.where((s) {
+      if (!s.cardPresent || s.isEuicc) return false;
+      if (PhysicalSimSlotService.instance.isKnownEuiccSlot(s.slotIndex)) {
+        return false;
+      }
+      final omapiReaderId = 'omapi:SIM${s.slotIndex + 1}';
+      final persistedEid = AppSettings().getPersistedEid(omapiReaderId);
+      return persistedEid == null || persistedEid.isEmpty;
+    }).toList();
+    final physCaps = PhysicalSimSlotService.instance.capabilities;
+    final tempPhys = PhysicalSimSlotService.instance.tempSession;
+    if (physSlots.isNotEmpty) {
+      buffer.writeln();
+      buffer.writeln('<blockquote>📱 <b>内置普通实体 SIM 卡槽</b>');
+      for (final s in physSlots) {
+        final stateTag = (tempPhys != null && tempPhys.slotIndex == s.slotIndex)
+            ? '⏳5分接码'
+            : (!s.enabled
+                ? '⚪已停用'
+                : (s.isInService ? '🟢驻网中' : '🟡搜网中'));
+        final plmnPart = s.plmnLabel != null
+            ? '${s.resolvedCountryIso}·${s.plmnLabel}'
+            : s.resolvedCountryIso;
+        buffer.writeln(
+          '• <code>${_escapeHtml(s.slotLabel)}</code> <b>${_escapeHtml(_clipDisplay(s.effectiveCarrierTitle, maxUnits: 14))}</b> <code>${_escapeHtml(plmnPart)}</code> $stateTag',
+        );
+        if (physCaps.canDirectToggle) {
+          final n = s.slotIndex + 1;
+          if (!s.enabled) {
+            rows.add([
+              _TelegramButton('⚡ SIM$n 接码', 'pslot_tmp:${s.slotIndex}'),
+              _TelegramButton('🔌 开启 SIM$n', 'pslot_on:${s.slotIndex}'),
+            ]);
+          } else {
+            rows.add([
+              _TelegramButton('⏹️ 关闭 SIM$n', 'pslot_off:${s.slotIndex}'),
+            ]);
+          }
         }
       }
       buffer.write('</blockquote>');

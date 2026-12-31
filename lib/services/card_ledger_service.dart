@@ -301,14 +301,14 @@ class CardLedgerService {
   static CardLedgerBadgeSnapshot badgeForIccid(String iccid) {
     final norm = normalizeIccid(iccid);
     if (norm.isEmpty) return const CardLedgerBadgeSnapshot();
-    final strippedF = norm.endsWith('F')
-        ? norm.substring(0, norm.length - 1)
-        : norm;
+    final strippedF = canonicalIccidKey(norm);
+    final withF = '${strippedF}F';
     final ledger =
-        _ledgerCache[norm] ?? _ledgerCache[strippedF] ?? _ledgerCache['${strippedF}F'];
-    final bindings =
-        (_bindingCountCache[norm] ?? 0) +
-        (strippedF != norm ? (_bindingCountCache[strippedF] ?? 0) : 0);
+        _ledgerCache[norm] ?? _ledgerCache[strippedF] ?? _ledgerCache[withF];
+    var bindings = 0;
+    for (final k in <String>{norm, strippedF, withF}) {
+      bindings += _bindingCountCache[k] ?? 0;
+    }
     return CardLedgerBadgeSnapshot(
       daysUntilExpiry: ledger?.daysUntilExpiry(),
       boundServiceCount: bindings,
@@ -570,10 +570,14 @@ class CardLedgerService {
     return changed;
   }
 
+  static final RegExp _numericTrailingFPattern = RegExp(r'^\d+F$');
+
   /// Normalizes an ICCID and strips any trailing GSM 'F' nibble for cross-system matching.
   static String canonicalIccidKey(String iccid) {
     final norm = normalizeIccid(iccid);
-    return norm.endsWith('F') ? norm.substring(0, norm.length - 1) : norm;
+    return _numericTrailingFPattern.hasMatch(norm)
+        ? norm.substring(0, norm.length - 1)
+        : norm;
   }
 
   /// Pushes the latest Keep-Alive ledger summary to the Android Home Screen Widget.
@@ -939,9 +943,7 @@ class CardLedgerService {
   Future<List<BoundServiceEntry>> listBindingsForIccid(String iccid) async {
     final norm = normalizeIccid(iccid);
     if (norm.isEmpty) return const [];
-    final strippedF = norm.endsWith('F')
-        ? norm.substring(0, norm.length - 1)
-        : norm;
+    final strippedF = canonicalIccidKey(norm);
     final db = await _db();
     final rows = await db.query(
       'bound_services',
@@ -950,6 +952,109 @@ class CardLedgerService {
       orderBy: 'service_name COLLATE NOCASE ASC',
     );
     return rows.map(BoundServiceEntry.fromRow).toList();
+  }
+
+  /// Seamlessly upgrades synthetic unprivileged physical-SIM ledger & service-binding
+  /// keys (`PHYS_SLOT_<slot>_<plmn>_<sub>`) to [realIccid] once Shizuku / ADB Bridge
+  /// exposes the real 18-20 digit ICCID, preventing duplicate cards or orphaned bindings.
+  Future<bool> upgradeSyntheticPhysicalSlotKey({
+    required int slotIndex,
+    String? mcc,
+    String? mnc,
+    required String realIccid,
+  }) async {
+    final targetNorm = normalizeIccid(realIccid);
+    final targetCanon = canonicalIccidKey(targetNorm);
+    if (targetCanon.length < 15 || targetNorm.startsWith('PHYS_SLOT_')) {
+      return false;
+    }
+    final plmn = '${mcc ?? '000'}${mnc ?? '00'}';
+    final prefix = 'PHYS_SLOT_${slotIndex}_${plmn}_';
+    final fallbackAnyPlmnPrefix = 'PHYS_SLOT_${slotIndex}_00000_';
+    final db = await _db();
+    var migrated = false;
+
+    await db.transaction((tx) async {
+      final syntheticLedgerRows = await tx.query(
+        'profile_ledger',
+        where: 'iccid LIKE ? OR iccid LIKE ?',
+        whereArgs: ['$prefix%', '$fallbackAnyPlmnPrefix%'],
+      );
+      final targetRows = await tx.query(
+        'profile_ledger',
+        where: 'iccid = ? OR iccid = ? OR iccid = ?',
+        whereArgs: [targetNorm, targetCanon, '${targetCanon}F'],
+        limit: 1,
+      );
+      Map<String, Object?>? currentTargetRow =
+          targetRows.isNotEmpty ? targetRows.first : null;
+
+      for (final raw in syntheticLedgerRows) {
+        final oldEntry = ProfileLedgerEntry.fromRow(raw);
+        if (currentTargetRow == null) {
+          final upgraded = oldEntry.copyWith(iccid: targetNorm);
+          await tx.insert(
+            'profile_ledger',
+            upgraded.toRow(),
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+          currentTargetRow = upgraded.toRow();
+        } else {
+          final existingTarget = ProfileLedgerEntry.fromRow(currentTargetRow);
+          final merged = existingTarget.copyWith(
+            displayLabel: existingTarget.displayLabel ?? oldEntry.displayLabel,
+            phoneNumber: existingTarget.phoneNumber ?? oldEntry.phoneNumber,
+            balance: existingTarget.balance ?? oldEntry.balance,
+            cycleCost: existingTarget.cycleCost ?? oldEntry.cycleCost,
+            cycleDays: existingTarget.cycleDays ?? oldEntry.cycleDays,
+            lastKeepaliveMs:
+                existingTarget.lastKeepaliveMs ?? oldEntry.lastKeepaliveMs,
+            nextExpiryMs: existingTarget.nextExpiryMs ?? oldEntry.nextExpiryMs,
+            keepaliveMethod:
+                existingTarget.keepaliveMethod ?? oldEntry.keepaliveMethod,
+            notes: existingTarget.notes ?? oldEntry.notes,
+          );
+          await tx.insert(
+            'profile_ledger',
+            merged.toRow(),
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+          currentTargetRow = merged.toRow();
+        }
+        await tx.delete(
+          'profile_ledger',
+          where: 'iccid = ?',
+          whereArgs: [oldEntry.iccid],
+        );
+        migrated = true;
+      }
+
+      final updatedBindings = await tx.update(
+        'bound_services',
+        {'iccid': targetNorm},
+        where: 'iccid LIKE ? OR iccid LIKE ?',
+        whereArgs: ['$prefix%', '$fallbackAnyPlmnPrefix%'],
+      );
+      if (updatedBindings > 0) migrated = true;
+
+      await tx.update(
+        'binding_history',
+        {'from_iccid': targetNorm},
+        where: 'from_iccid LIKE ? OR from_iccid LIKE ?',
+        whereArgs: ['$prefix%', '$fallbackAnyPlmnPrefix%'],
+      );
+      await tx.update(
+        'binding_history',
+        {'to_iccid': targetNorm},
+        where: 'to_iccid LIKE ? OR to_iccid LIKE ?',
+        whereArgs: ['$prefix%', '$fallbackAnyPlmnPrefix%'],
+      );
+    });
+
+    if (migrated && _useGlobalCache) {
+      await warmCache();
+    }
+    return migrated;
   }
 
   Future<BoundServiceEntry> addBinding(BoundServiceEntry entry) async {
@@ -1013,11 +1118,15 @@ class CardLedgerService {
       );
       if (rows.isEmpty) return;
       final current = BoundServiceEntry.fromRow(rows.first);
+      final cleanPhone =
+          (toPhoneNumber != null && toPhoneNumber.trim().isNotEmpty)
+              ? toPhoneNumber.trim()
+              : null;
       await tx.update(
         'bound_services',
         {
           'iccid': targetIccid,
-          'phone_number': ?toPhoneNumber,
+          'phone_number': cleanPhone,
           'updated_at_ms': now,
         },
         where: 'id = ?',

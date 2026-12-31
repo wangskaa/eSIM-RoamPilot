@@ -1,7 +1,12 @@
+import 'package:flutter/material.dart';
+import 'package:nlpa2/l10n/app_localizations.dart';
+import 'package:nlpa2/pages/card_ledger_page.dart';
 import 'package:nlpa2/services/card_ledger_service.dart';
 import 'package:nlpa2/services/card_vault_service.dart';
 import 'package:nlpa2/services/profile_metadata_service.dart';
 import 'package:nlpa2/services/remote_gateway_service.dart';
+import 'package:nlpa2/theme/app_theme.dart';
+import 'package:nlpa2/widgets/common/pilot_visuals.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -440,5 +445,374 @@ void main() {
       expect(preserved.phoneNumber, '+447700900888');
       expect(preserved.balance, 20.0);
     });
+
+    test('migrateBinding and updateBinding clear previous phone_number when set to null', () async {
+      final now = DateTime(2026, 12, 31).millisecondsSinceEpoch;
+      final added = await ledger.addBinding(
+        BoundServiceEntry(
+          iccid: '89492026266006531057',
+          phoneNumber: '+4915229516006',
+          serviceName: 'Telegram',
+          category: 'social',
+          createdAtMs: now,
+          updatedAtMs: now,
+        ),
+      );
+
+      await ledger.migrateBinding(
+        bindingId: added.id!,
+        toIccid: '89995010000000000543',
+        toPhoneNumber: null,
+        note: '切至无号码卡',
+      );
+
+      final migrated = await ledger.listBindingsForIccid(
+        '89995010000000000543',
+      );
+      expect(migrated, hasLength(1));
+      expect(migrated.first.phoneNumber, isNull);
+
+      final second = await ledger.addBinding(
+        BoundServiceEntry(
+          iccid: '89995010000000000543',
+          phoneNumber: '+4915229516006',
+          serviceName: 'Wise',
+          category: 'finance',
+          createdAtMs: now,
+          updatedAtMs: now,
+        ),
+      );
+      await ledger.updateBinding(
+        BoundServiceEntry(
+          id: second.id,
+          iccid: second.iccid,
+          phoneNumber: null,
+          serviceName: second.serviceName,
+          category: second.category,
+          createdAtMs: second.createdAtMs,
+          updatedAtMs: now + 1,
+        ),
+      );
+      final afterEdit = (await ledger.listAllBindings()).firstWhere(
+        (b) => b.id == second.id,
+      );
+      expect(afterEdit.phoneNumber, isNull);
+    });
+
+    test('upgradeSyntheticPhysicalSlotKey seamlessly migrates ledger, bound services, and history to real ICCID', () async {
+      final now = DateTime(2026, 12, 31).millisecondsSinceEpoch;
+      await ledger.upsertLedger(
+        ProfileLedgerEntry(
+          iccid: 'phys_slot_1_53005_0',
+          displayLabel: 'SIM 2 · Skinny',
+          balance: 15.0,
+          currency: 'NZD',
+          cycleDays: 365,
+          nextExpiryMs: DateTime(2027, 7, 28).millisecondsSinceEpoch,
+          updatedAtMs: now,
+        ),
+      );
+      final bound = await ledger.addBinding(
+        BoundServiceEntry(
+          iccid: 'phys_slot_1_53005_0',
+          serviceName: 'ANZ Bank NZ',
+          category: 'finance',
+          createdAtMs: now,
+          updatedAtMs: now,
+        ),
+      );
+      expect(bound.iccid, 'PHYS_SLOT_1_53005_0');
+
+      final migrated = await ledger.upgradeSyntheticPhysicalSlotKey(
+        slotIndex: 1,
+        mcc: '530',
+        mnc: '05',
+        realIccid: '8964050000001234567F',
+      );
+      expect(migrated, isTrue);
+
+      expect(await ledger.getLedger('phys_slot_1_53005_0'), isNull);
+      final upgradedLedger = await ledger.getLedger('8964050000001234567');
+      expect(upgradedLedger, isNotNull);
+      expect(upgradedLedger!.displayLabel, 'SIM 2 · Skinny');
+      expect(upgradedLedger.balance, closeTo(15.0, 0.001));
+
+      final upgradedBindings = await ledger.listBindingsForIccid(
+        '8964050000001234567',
+      );
+      expect(upgradedBindings, hasLength(1));
+      expect(upgradedBindings.first.serviceName, 'ANZ Bank NZ');
+      expect(
+        await ledger.listBindingsForIccid('phys_slot_1_53005_0'),
+        isEmpty,
+      );
+    });
   });
+
+  group('CardLedgerPage Service Bindings UI', () {
+    test('IsoCountryBadge resolves physical SIM slot PLMN keys and carrier hints accurately', () {
+      expect(
+        IsoCountryBadge.resolveIso(
+          iccid: 'phys_slot_1_53005_0',
+          carrierHint: 'SIM 2 · Skinny',
+        ),
+        'NZ',
+      );
+      expect(
+        IsoCountryBadge.resolveIso(
+          iccid: 'PHYS_SLOT_0_46001_2',
+          carrierHint: '中国联通',
+        ),
+        'CN',
+      );
+      expect(
+        IsoCountryBadge.resolveIso(
+          iccid: '89630000000000008838',
+          carrierHint: 'Dito8838',
+        ),
+        'PH',
+      );
+      expect(
+        IsoCountryBadge.resolveIso(
+          iccid: 'custom_gv_1',
+          carrierHint: '谷歌 voice',
+        ),
+        'US',
+      );
+    });
+
+    testWidgets(
+      'CardLedgerPage service bindings dialog clears phone when switching cards, supports 1-tap phone clear on edit, and migrates cleanly',
+      (tester) async {
+        tester.view.physicalSize = const Size(1200, 2670);
+        tester.view.devicePixelRatio = 3.0;
+        addTearDown(tester.view.reset);
+
+        SharedPreferences.setMockInitialValues({});
+        final now = DateTime(2026, 12, 31).millisecondsSinceEpoch;
+        final fakeLedger = _InMemoryBindingLedgerService(
+          initialLedgers: [
+            ProfileLedgerEntry(
+              iccid: '89492026266006531057',
+              displayLabel: 'De6006',
+              phoneNumber: '+4915229516006',
+              cycleDays: 180,
+              nextExpiryMs: DateTime(2027, 1, 18).millisecondsSinceEpoch,
+              updatedAtMs: now,
+            ),
+            ProfileLedgerEntry(
+              iccid: '89995010000000000543',
+              displayLabel: 'GEO543',
+              phoneNumber: null,
+              cycleDays: 180,
+              nextExpiryMs: DateTime(2027, 1, 30).millisecondsSinceEpoch,
+              updatedAtMs: now,
+            ),
+          ],
+          initialBindings: [
+            BoundServiceEntry(
+              id: 1,
+              iccid: '89995010000000000543',
+              phoneNumber: '+4915229516006',
+              serviceName: 'Wise',
+              category: 'finance',
+              createdAtMs: now,
+              updatedAtMs: now,
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('zh'),
+            theme: AppTheme.theme(false),
+            home: CardLedgerPage(
+              service: fakeLedger,
+              initialTab: 2,
+              connectedCards: const [
+                ConnectedCardRef(
+                  iccid: 'phys_slot_1_53005_0',
+                  label: 'SIM 2 · Skinny',
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Create new binding: default card is De6006 (+4915229516006), switch to GEO543 (no phone)
+        await tester.tap(find.text('新绑定'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('当前：De6006'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('binding-preset-Telegram')));
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(const ValueKey('binding-card-89995010000000000543')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('当前：GEO543'), findsOneWidget);
+
+        await tester.tap(find.text('保存'));
+        await tester.pumpAndSettle();
+
+        final allAfterCreate = await fakeLedger.listAllBindings();
+        final createdTg = allAfterCreate.firstWhere(
+          (b) => b.serviceName == 'Telegram',
+        );
+        expect(createdTg.iccid, '89995010000000000543');
+        expect(createdTg.category, 'social');
+        // Must NOT inherit De6006's +4915229516006!
+        expect(createdTg.phoneNumber, isNull);
+
+        // 2. Tap existing 'Wise' card directly to edit & 1-tap clear its stray phone number
+        await tester.tap(find.byKey(const ValueKey('binding-item-1')));
+        await tester.pumpAndSettle();
+        expect(find.text('编辑服务绑定'), findsOneWidget);
+        final clearPhoneFinder = find.byTooltip('清空绑定号码');
+        await tester.ensureVisible(clearPhoneFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(clearPhoneFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('保存'));
+        await tester.pumpAndSettle();
+
+        final updatedWise = (await fakeLedger.listAllBindings()).firstWhere(
+          (b) => b.id == 1,
+        );
+        expect(updatedWise.phoneNumber, isNull);
+
+        // 3. Migrate 'Telegram' to connected physical card 'SIM 2 · Skinny'
+        final tgMenuFinder = find.descendant(
+          of: find.byKey(ValueKey('binding-item-${createdTg.id}')),
+          matching: find.byTooltip('绑定操作'),
+        );
+        await tester.tap(tgMenuFinder);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('换绑到另一张卡'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(const ValueKey('migrate-card-PHYS_SLOT_1_53005_0')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('迁往：SIM 2 · Skinny'), findsOneWidget);
+        await tester.tap(find.text('确认换绑'));
+        await tester.pumpAndSettle();
+
+        final skinnyBindings = await fakeLedger.listBindingsForIccid(
+          'phys_slot_1_53005_0',
+        );
+        expect(skinnyBindings, hasLength(1));
+        expect(skinnyBindings.first.serviceName, 'Telegram');
+        expect(skinnyBindings.first.phoneNumber, isNull);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+}
+
+class _InMemoryBindingLedgerService extends CardLedgerService {
+  _InMemoryBindingLedgerService({
+    required List<ProfileLedgerEntry> initialLedgers,
+    required List<BoundServiceEntry> initialBindings,
+  }) : _ledgers = List<ProfileLedgerEntry>.of(initialLedgers),
+       _bindings = List<BoundServiceEntry>.of(initialBindings),
+       super.withDatabase(() => throw UnimplementedError());
+
+  final List<ProfileLedgerEntry> _ledgers;
+  final List<BoundServiceEntry> _bindings;
+  final List<BindingHistoryEntry> _history = [];
+  int _nextId = 100;
+
+  @override
+  Future<int> syncFromCronRules(List<KeepAliveCronRule> rules) async => 0;
+
+  @override
+  Future<List<ProfileLedgerEntry>> listLedgers() async =>
+      List<ProfileLedgerEntry>.unmodifiable(_ledgers);
+
+  @override
+  Future<List<BoundServiceEntry>> listAllBindings() async =>
+      List<BoundServiceEntry>.unmodifiable(_bindings);
+
+  @override
+  Future<List<BoundServiceEntry>> listBindingsForIccid(String iccid) async {
+    final canon = CardLedgerService.canonicalIccidKey(iccid);
+    return _bindings
+        .where((b) => CardLedgerService.canonicalIccidKey(b.iccid) == canon)
+        .toList();
+  }
+
+  @override
+  Future<BoundServiceEntry> addBinding(BoundServiceEntry entry) async {
+    final saved = BoundServiceEntry(
+      id: _nextId++,
+      iccid: CardLedgerService.normalizeIccid(entry.iccid),
+      phoneNumber: entry.phoneNumber,
+      serviceName: entry.serviceName,
+      accountHint: entry.accountHint,
+      category: entry.category,
+      notes: entry.notes,
+      createdAtMs: entry.createdAtMs,
+      updatedAtMs: entry.updatedAtMs,
+    );
+    _bindings.add(saved);
+    return saved;
+  }
+
+  @override
+  Future<void> updateBinding(BoundServiceEntry entry) async {
+    final idx = _bindings.indexWhere((b) => b.id == entry.id);
+    if (idx >= 0) {
+      _bindings[idx] = entry;
+    }
+  }
+
+  @override
+  Future<void> migrateBinding({
+    required int bindingId,
+    required String toIccid,
+    String? toPhoneNumber,
+    String? note,
+  }) async {
+    final idx = _bindings.indexWhere((b) => b.id == bindingId);
+    if (idx < 0) return;
+    final old = _bindings[idx];
+    final normTo = CardLedgerService.normalizeIccid(toIccid);
+    final cleanPhone =
+        (toPhoneNumber != null && toPhoneNumber.trim().isNotEmpty)
+            ? toPhoneNumber.trim()
+            : null;
+    _bindings[idx] = BoundServiceEntry(
+      id: old.id,
+      iccid: normTo,
+      phoneNumber: cleanPhone,
+      serviceName: old.serviceName,
+      accountHint: old.accountHint,
+      category: old.category,
+      notes: old.notes,
+      createdAtMs: old.createdAtMs,
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    _history.insert(
+      0,
+      BindingHistoryEntry(
+        id: _nextId++,
+        boundServiceId: bindingId,
+        serviceName: old.serviceName,
+        fromIccid: old.iccid,
+        toIccid: normTo,
+        note: note,
+        changedAtMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+  }
+
+  @override
+  Future<List<BindingHistoryEntry>> listBindingHistory({int limit = 50}) async =>
+      List<BindingHistoryEntry>.unmodifiable(_history);
 }

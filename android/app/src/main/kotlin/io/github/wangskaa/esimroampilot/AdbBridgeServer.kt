@@ -25,13 +25,17 @@ import org.json.JSONObject
  * A connection id is `slotIndex:channel`, so routing a transmit or a close
  * needs no state kept across calls.
  */
-class AdbBridgeServer(context: Context) : IAdbBridge.Stub() {
+class AdbBridgeServer(private val baseContext: Context) : IAdbBridge.Stub() {
     private val telephony =
-        context.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
+        baseContext.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
     private val telephonyClass: Class<*> = telephony.javaClass
 
     /** The package the platform attributes these calls to: the real caller. */
     private val callingPackage = "com.android.shell"
+
+    private val shellContext: Context by lazy {
+        PrivilegedSimSlotHelper.buildShellContext(baseContext)
+    }
 
     override fun shutdown() {
         Log.i(TAG, "shutdown")
@@ -103,6 +107,25 @@ class AdbBridgeServer(context: Context) : IAdbBridge.Stub() {
         val (slot, channel) = parseConnection(connectionId)
         closeOnSlot(slot, channel)
         ok {}
+    }
+
+    override fun inspectPhysicalSlots(): String = guarded {
+        PrivilegedSimSlotHelper.inspectSlotsJson(shellContext, "adb_bridge")
+    }
+
+    override fun setPhysicalSlotEnabled(
+        slotIndex: Int,
+        subscriptionId: Int,
+        enabled: Boolean,
+        lockRoamingData: Boolean,
+    ): String = guarded {
+        PrivilegedSimSlotHelper.setSlotEnabledJson(
+            context = shellContext,
+            slotIndex = slotIndex,
+            subscriptionId = subscriptionId,
+            enabled = enabled,
+            lockRoamingData = lockRoamingData,
+        )
     }
 
     // --- platform calls, resolved against the signatures a release might carry -

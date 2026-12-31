@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:logging/logging.dart';
 
@@ -10,6 +12,7 @@ import '../models/euicc_profile.dart';
 import '../plugins/build_plugin_registry.dart';
 import '../services/network_status_service.dart';
 import '../services/notification_service.dart';
+import '../services/physical_sim_slot_service.dart';
 import '../services/profile_metadata_service.dart';
 import '../services/vowifi_platform_service.dart';
 import '../settings/app_settings.dart';
@@ -207,6 +210,12 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
   Future<List<RemoteProfileEntry>> listProfiles() async {
     final reader = await _selectedReader();
     final profiles = await _readProfiles(reader);
+    unawaited(
+      PhysicalSimSlotService.instance.markReaderEuiccState(
+        reader.id,
+        isEuicc: true,
+      ),
+    );
     _cachedProfiles = profiles;
     _cachedReaderId = reader.id;
     _cachedWorkingAid = _manager.getWorkingAid(reader.id)?.toUpperCase();

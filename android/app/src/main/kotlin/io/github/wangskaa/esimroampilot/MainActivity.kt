@@ -24,6 +24,7 @@ class MainActivity : FlutterActivity() {
         flutterEngine.plugins.add(AdbBridgePlugin())
         flutterEngine.plugins.add(ShizukuInstallerPlugin())
         flutterEngine.plugins.add(MockLocationPlugin())
+        flutterEngine.plugins.add(PhysicalSimSlotPlugin())
         flutterEngine.plugins.add(SecureVaultPlugin())
     }
 }

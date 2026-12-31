@@ -351,7 +351,168 @@ class CarrierDirectory {
       brands: ['Telia EE', 'Super'],
       apn: 'internet.emt.ee',
     ),
+    CarrierReferenceEntry(
+      country: 'New Zealand',
+      countryCode: 'NZ',
+      mcc: '530',
+      mnc: '05',
+      carrierName: 'Spark NZ / Skinny',
+      brands: ['Skinny', 'Skinny Mobile', 'Spark', 'Spark NZ'],
+      apn: 'wapaccess.co.nz',
+      epdgOverride: 'epdg.epc.mnc005.mcc530.pub.3gppnetwork.spark.co.nz',
+      vowifiNotes: '内置卡槽支持基带漫游免费收短信；外置读卡器可配合新西兰 UDP 代理尝试拉起软 VoWiFi。',
+      keepaliveHint: 'Skinny 预付费余额有效期通常为充值后 365 天（建议每 12 个月至少充值一次最低额度保号）。',
+    ),
+    CarrierReferenceEntry(
+      country: 'New Zealand',
+      countryCode: 'NZ',
+      mcc: '530',
+      mnc: '01',
+      carrierName: 'One NZ (Vodafone NZ)',
+      brands: ['One NZ', 'Vodafone NZ', 'Kogan Mobile NZ'],
+      apn: 'vodafone.net.nz',
+      keepaliveHint: '预付费卡通常每 365 天充值一次延续号码有效期。',
+    ),
+    CarrierReferenceEntry(
+      country: 'New Zealand',
+      countryCode: 'NZ',
+      mcc: '530',
+      mnc: '24',
+      carrierName: '2degrees NZ',
+      brands: ['2degrees', 'Warehouse Mobile'],
+      apn: 'internet',
+      keepaliveHint: '预付费卡按充值周期（常见 90–365 天）延续号码。',
+    ),
+    CarrierReferenceEntry(
+      country: 'Philippines',
+      countryCode: 'PH',
+      mcc: '515',
+      mnc: '66',
+      carrierName: 'DITO Telecommunity',
+      brands: ['DITO'],
+      apn: 'internet.dito.ph',
+      keepaliveHint: '预付费余额有效期通常为充值后 365 天。',
+    ),
+    CarrierReferenceEntry(
+      country: 'Philippines',
+      countryCode: 'PH',
+      mcc: '515',
+      mnc: '02',
+      carrierName: 'Globe Telecom',
+      brands: ['Globe', 'GOMO PH', 'TM'],
+      apn: 'internet.globe.com.ph',
+    ),
+    CarrierReferenceEntry(
+      country: 'Philippines',
+      countryCode: 'PH',
+      mcc: '515',
+      mnc: '03',
+      carrierName: 'Smart Communications',
+      brands: ['Smart', 'TNT'],
+      apn: 'internet',
+    ),
+    CarrierReferenceEntry(
+      country: 'Netherlands',
+      countryCode: 'NL',
+      mcc: '204',
+      mnc: '04',
+      carrierName: 'Vodafone Netherlands',
+      brands: ['Vodafone NL', 'hollandsnieuwe'],
+      apn: 'live.vodafone.com',
+      keepaliveHint: '预付费卡建议每 180 天产生一次计费通信或充值。',
+    ),
+    CarrierReferenceEntry(
+      country: 'China',
+      countryCode: 'CN',
+      mcc: '460',
+      mnc: '00',
+      carrierName: '中国移动 (China Mobile)',
+      brands: ['中国移动', 'CMCC', 'China Mobile'],
+      apn: 'cmnet',
+      keepaliveHint: '按月租套餐（如 8 元保号套餐）扣费在网。',
+    ),
+    CarrierReferenceEntry(
+      country: 'China',
+      countryCode: 'CN',
+      mcc: '460',
+      mnc: '01',
+      carrierName: '中国联通 (China Unicom)',
+      brands: ['中国联通', 'CUCC', 'China Unicom'],
+      apn: '3gnet',
+      keepaliveHint: '按月租套餐扣费在网。',
+    ),
+    CarrierReferenceEntry(
+      country: 'China',
+      countryCode: 'CN',
+      mcc: '460',
+      mnc: '11',
+      carrierName: '中国电信 (China Telecom)',
+      brands: ['中国电信', 'CTCC', 'China Telecom'],
+      apn: 'ctnet',
+      keepaliveHint: '按月租套餐（如 5 元无忧卡）扣费在网。',
+    ),
   ];
+
+  /// Matches the best offline carrier reference entry by PLMN (`mcc` + `mnc`)
+  /// and/or brand name (e.g. `530` + `05` or `"Skinny"`).
+  static CarrierReferenceEntry? findMatch({
+    String? mcc,
+    String? mnc,
+    String? carrierName,
+  }) {
+    final cleanMcc = mcc?.trim() ?? '';
+    final cleanMnc = mnc?.trim() ?? '';
+    final cleanName = carrierName?.trim().toLowerCase() ?? '';
+
+    if (cleanMcc.isNotEmpty && cleanMnc.isNotEmpty) {
+      final padded2 = cleanMnc.padLeft(2, '0');
+      final padded3 = cleanMnc.padLeft(3, '0');
+      final exactPlmn = entries.where((e) {
+        if (e.mcc != cleanMcc) return false;
+        return e.mnc == cleanMnc ||
+            e.mnc.padLeft(2, '0') == padded2 ||
+            e.mnc.padLeft(3, '0') == padded3;
+      }).toList();
+      if (exactPlmn.length == 1) return exactPlmn.first;
+      if (exactPlmn.length > 1 && cleanName.isNotEmpty) {
+        for (final item in exactPlmn) {
+          if (item.carrierName.toLowerCase().contains(cleanName) ||
+              item.brands.any((b) =>
+                  cleanName.contains(b.toLowerCase()) ||
+                  b.toLowerCase().contains(cleanName))) {
+            return item;
+          }
+        }
+        return exactPlmn.first;
+      }
+      if (exactPlmn.isNotEmpty) return exactPlmn.first;
+    }
+
+    if (cleanName.isNotEmpty) {
+      for (final item in entries) {
+        if (cleanMcc.isNotEmpty && item.mcc != cleanMcc) continue;
+        if (item.carrierName.toLowerCase() == cleanName ||
+            item.brands.any((b) =>
+                b.toLowerCase() == cleanName ||
+                cleanName.contains(b.toLowerCase()))) {
+          return item;
+        }
+      }
+    }
+
+    if (cleanMcc == '460') {
+      if (cleanMnc == '02' || cleanMnc == '07' || cleanMnc == '08') {
+        return entries.firstWhere((e) => e.mcc == '460' && e.mnc == '00');
+      }
+      if (cleanMnc == '06' || cleanMnc == '09') {
+        return entries.firstWhere((e) => e.mcc == '460' && e.mnc == '01');
+      }
+      if (cleanMnc == '03' || cleanMnc == '05') {
+        return entries.firstWhere((e) => e.mcc == '460' && e.mnc == '11');
+      }
+    }
+    return null;
+  }
 
   static List<CarrierReferenceEntry> search(String query) {
     final q = query.trim().toLowerCase();

@@ -81,6 +81,10 @@ class ProxyMappingResolver {
       r'(?<![a-z])au(?![a-z])|australia|澳大利亚|澳洲|悉尼|墨尔本|布里斯班',
       caseSensitive: false,
     ),
+    'NZ': RegExp(
+      r'(?<![a-z])nz(?![a-z])|new\s*zealand|新西兰|新西蘭|奥克兰|奧克蘭|惠灵顿|基督城',
+      caseSensitive: false,
+    ),
     'FR': RegExp(
       r'(?<![a-z])fr(?![a-z])|france|法国|法國|巴黎',
       caseSensitive: false,
@@ -187,6 +191,7 @@ class ProxyMappingResolver {
     if (RegExp(r'(?:^|[^\d+])\+886\b').hasMatch(searchTarget)) return 'TW';
     if (RegExp(r'(?:^|[^\d+])\+49\b').hasMatch(searchTarget)) return 'DE';
     if (RegExp(r'(?:^|[^\d+])\+61\b').hasMatch(searchTarget)) return 'AU';
+    if (RegExp(r'(?:^|[^\d+])\+64\b').hasMatch(searchTarget)) return 'NZ';
     if (RegExp(r'(?:^|[^\d+])\+33\b').hasMatch(searchTarget)) return 'FR';
     if (RegExp(r'(?:^|[^\d+])\+82\b').hasMatch(searchTarget)) return 'KR';
     if (RegExp(r'(?:^|[^\d+])\+66\b').hasMatch(searchTarget)) return 'TH';
@@ -205,6 +210,7 @@ class ProxyMappingResolver {
     if (RegExp(r'\b(DE|Germany|Telekom|O2\s*DE)\b|德国', caseSensitive: false).hasMatch(searchTarget)) return 'DE';
     if (RegExp(r'\b(CA|Canada|Rogers|Bell|Telus)\b|加拿大', caseSensitive: false).hasMatch(searchTarget)) return 'CA';
     if (RegExp(r'\b(AU|Australia|Telstra|Optus)\b|澳大利亚|澳洲', caseSensitive: false).hasMatch(searchTarget)) return 'AU';
+    if (RegExp(r'\b(NZ|New\s*Zealand|Skinny|Spark\s*NZ|2degrees|One\s*NZ)\b|新西兰|新西蘭', caseSensitive: false).hasMatch(searchTarget)) return 'NZ';
     if (RegExp(r'\b(FR|France|Orange|SFR|Free)\b|法国', caseSensitive: false).hasMatch(searchTarget)) return 'FR';
 
     return null;

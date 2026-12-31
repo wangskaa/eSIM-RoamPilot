@@ -224,6 +224,41 @@ class LocationMappingResolver {
       longitude: -79.3832,
       countryCode: 'CA',
     ),
+    LocationTemplate(
+      id: 'nz_auckland',
+      name: '新西兰 · 奥克兰皇后街 CBD',
+      latitude: -36.8485,
+      longitude: 174.7633,
+      countryCode: 'NZ',
+    ),
+    LocationTemplate(
+      id: 'ph_manila',
+      name: '菲律宾 · 马尼拉马卡蒂金融区',
+      latitude: 14.5547,
+      longitude: 121.0244,
+      countryCode: 'PH',
+    ),
+    LocationTemplate(
+      id: 'th_bangkok',
+      name: '泰国 · 曼谷暹罗广场',
+      latitude: 13.7456,
+      longitude: 100.5341,
+      countryCode: 'TH',
+    ),
+    LocationTemplate(
+      id: 'my_kl',
+      name: '马来西亚 · 吉隆坡双子塔',
+      latitude: 3.1579,
+      longitude: 101.7116,
+      countryCode: 'MY',
+    ),
+    LocationTemplate(
+      id: 'kr_seoul',
+      name: '韩国 · 首尔江南驿三洞',
+      latitude: 37.5006,
+      longitude: 127.0364,
+      countryCode: 'KR',
+    ),
   ];
 
   static const Map<String, LocationCoordinate> standardCoordinates = {
@@ -305,6 +340,36 @@ class LocationMappingResolver {
       cityName: 'Toronto, Canada',
       countryCode: 'CA',
     ),
+    'NZ': LocationCoordinate(
+      latitude: -36.8485,
+      longitude: 174.7633,
+      cityName: 'Auckland, New Zealand',
+      countryCode: 'NZ',
+    ),
+    'PH': LocationCoordinate(
+      latitude: 14.5547,
+      longitude: 121.0244,
+      cityName: 'Manila, Philippines',
+      countryCode: 'PH',
+    ),
+    'TH': LocationCoordinate(
+      latitude: 13.7456,
+      longitude: 100.5341,
+      cityName: 'Bangkok, Thailand',
+      countryCode: 'TH',
+    ),
+    'MY': LocationCoordinate(
+      latitude: 3.1579,
+      longitude: 101.7116,
+      cityName: 'Kuala Lumpur, Malaysia',
+      countryCode: 'MY',
+    ),
+    'KR': LocationCoordinate(
+      latitude: 37.5006,
+      longitude: 127.0364,
+      cityName: 'Seoul, South Korea',
+      countryCode: 'KR',
+    ),
   };
 
   static const Map<String, String> mccToCountry = {
@@ -322,7 +387,12 @@ class LocationMappingResolver {
     '235': 'GB',
     '440': 'JP',
     '441': 'JP',
+    '450': 'KR',
+    '502': 'MY',
+    '515': 'PH',
+    '520': 'TH',
     '525': 'SG',
+    '530': 'NZ',
     '262': 'DE',
     '204': 'NL',
     '208': 'FR',
@@ -370,6 +440,9 @@ class LocationMappingResolver {
     ],
     'AU': [
       RegExp(r'澳大利亚|澳洲|🇦🇺|australia|sydney|\+61\b', caseSensitive: false),
+    ],
+    'NZ': [
+      RegExp(r'新西兰|新西蘭|🇳🇿|new\s*zealand|auckland|skinny|spark\s*nz|2degrees|\+64\b', caseSensitive: false),
     ],
   };
 

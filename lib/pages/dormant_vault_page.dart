@@ -324,7 +324,8 @@ class _DormantVaultPageState extends State<DormantVaultPage> {
                 );
               } else {
                 await _vault.updateEntry(
-                  existing.copyWith(
+                  DormantEsimEntry(
+                    id: existing.id,
                     nickname: nickname,
                     lpaCode: valid.canonical,
                     smdpAddress: valid.smdpAddress,
@@ -341,16 +342,19 @@ class _DormantVaultPageState extends State<DormantVaultPage> {
                         ? null
                         : sourceController.text.trim(),
                     purchasePrice: price,
-                    clearPurchasePrice: price == null,
                     currency: currencyController.text.trim().isEmpty
                         ? 'USD'
                         : currencyController.text.trim().toUpperCase(),
                     activateByMs: activateBy?.millisecondsSinceEpoch,
-                    clearActivateBy: activateBy == null,
-                    predictedSizeBytes: size ?? existing.predictedSizeBytes,
+                    predictedSizeBytes: size,
+                    status: existing.status,
+                    installedIccid: existing.installedIccid,
+                    installedAtMs: existing.installedAtMs,
                     notes: notesController.text.trim().isEmpty
                         ? null
                         : notesController.text.trim(),
+                    createdAtMs: existing.createdAtMs,
+                    updatedAtMs: now,
                   ),
                 );
               }

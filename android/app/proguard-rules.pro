@@ -19,10 +19,13 @@
 -keep class io.github.wangskaa.esimroampilot.IAdbBridge { *; }
 -keep class io.github.wangskaa.esimroampilot.IAdbBridge$* { *; }
 
-# Shizuku instantiates QrtrUserService reflectively and Rust binds its JNI methods by name.
+# Shizuku instantiates QrtrUserService & SimSlotShizukuService reflectively and Rust binds JNI methods by name.
 -keep class io.github.wangskaa.esimroampilot.QrtrUserService { *; }
 -keep class io.github.wangskaa.esimroampilot.IQrtrService { *; }
 -keep class io.github.wangskaa.esimroampilot.IQrtrService$* { *; }
+-keep class io.github.wangskaa.esimroampilot.SimSlotShizukuService { *; }
+-keep class io.github.wangskaa.esimroampilot.ISimSlotShizukuService { *; }
+-keep class io.github.wangskaa.esimroampilot.ISimSlotShizukuService$* { *; }
 -keep class rikka.shizuku.** { *; }
 -keep class moe.shizuku.server.** { *; }
 -dontwarn rikka.shizuku.**

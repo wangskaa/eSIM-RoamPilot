@@ -126,6 +126,10 @@ class IsoCountryBadge extends StatelessWidget {
   final bool compact;
 
   static final RegExp _nonDigitPattern = RegExp(r'[^0-9]');
+  static final RegExp _physSlotPlmnPattern = RegExp(
+    r'^PHYS_SLOT_\d+_(\d{3})(\d{2,3})(?:_|$)',
+    caseSensitive: false,
+  );
 
   static String resolveIso({
     String? isoCode,
@@ -135,12 +139,27 @@ class IsoCountryBadge extends StatelessWidget {
     String? carrierHint,
   }) {
     final direct = isoCode?.trim().toUpperCase() ?? '';
-    if (direct.length == 2 && direct != 'UN') return direct;
+    if (direct.length == 2 && direct != 'UN' && direct != 'GL') return direct;
 
     final fromMcc = MccMapper.mccToCountryCode(mcc, mnc: mnc, iccid: iccid);
-    if (fromMcc.length == 2 && fromMcc != 'UN') return fromMcc;
+    if (fromMcc.length == 2 && fromMcc != 'UN' && fromMcc != 'GL') {
+      return fromMcc;
+    }
 
-    final digits = (iccid ?? '').replaceAll(_nonDigitPattern, '');
+    final rawIccid = (iccid ?? '').trim();
+    final physMatch = _physSlotPlmnPattern.firstMatch(rawIccid);
+    if (physMatch != null) {
+      final physMcc = physMatch.group(1);
+      final physMnc = physMatch.group(2);
+      if (physMcc != null && physMcc != '000') {
+        final physIso = MccMapper.mccToCountryCode(physMcc, mnc: physMnc);
+        if (physIso.length == 2 && physIso != 'UN' && physIso != 'GL') {
+          return physIso;
+        }
+      }
+    }
+
+    final digits = rawIccid.replaceAll(_nonDigitPattern, '');
     if (digits.startsWith('89852')) return 'HK';
     if (digits.startsWith('89853')) return 'MO';
     if (digits.startsWith('89886')) return 'TW';
@@ -193,9 +212,28 @@ class IsoCountryBadge extends StatelessWidget {
     if (hint.contains('CLUB') || hint.contains('CSL') || hint.contains('3HK')) {
       return 'HK';
     }
+    if (hint.contains('SKINNY') ||
+        hint.contains('SPARK') ||
+        hint.contains('ONE NZ') ||
+        hint.contains('2DEGREES')) {
+      return 'NZ';
+    }
+    if (hint.contains('DITO') ||
+        hint.contains('GLOBE PH') ||
+        hint.contains('SMART PH')) {
+      return 'PH';
+    }
+    if (hint.contains('VODAFONE DE') ||
+        hint.contains('TELEKOM DE') ||
+        hint.contains('O2 DE')) {
+      return 'DE';
+    }
     if (hint.contains('T-MOBILE') ||
         hint.contains('VERIZON') ||
-        hint.contains('AT&T')) {
+        hint.contains('AT&T') ||
+        hint.contains('GOOGLE VOICE') ||
+        hint.contains('谷歌 VOICE') ||
+        hint.contains('谷歌VOICE')) {
       return 'US';
     }
     return 'GLB';

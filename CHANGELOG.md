@@ -2,6 +2,18 @@
 
 All notable changes to **eSIM-RoamPilot** are documented in this file.
 
+## [v1.1.7] - 2026-12-31
+
+### English
+
+1. **100% Rootless Built-In Physical SIM Slot Recognition & Direct Power Control (`SIM 1 / SIM 2`)**: Added universal multi-tier probing (`gsm.sim.*` radio properties + Android Telephony/Subscription APIs + rootless Shizuku `UserService` & `AdbBridge` UID-verified IPC) that automatically detects and displays non-eUICC physical SIM cards across global carriers (including powered-off slots such as New Zealand Spark / Skinny `530-05`, One NZ `530-01`, 2degrees `530-24`, Philippines, Netherlands, and domestic CN SIMs); supports direct in-app slot power enable/disable, 5-minute temporary OTP reception (automatically locks data roaming off and powers down on expiry), per-slot SMS OTP viewer with pure-digit 3D keycap copy, Keep-Alive Ledger & 3D Proxy/GNSS environment linkage (including Auckland `NZ` and additional Asia-Pacific presets), seamless single-transaction SQLite migration from unprivileged synthetic slot keys (`PHYS_SLOT_*`) to real 20-digit `ICCID`s once Shizuku is enabled, and remote physical slot toggling in Telegram `/readers` (with removable eUICC slot deduplication and protection).
+2. **Service Binding Registry, Modal IME Focus & Validation Overhaul**: Fixed cross-card phone-number leakage when switching or migrating bindings to cards without a saved MSISDN and fixed nullable field clearing (`phoneNumber` / `accountHint` / `notes`) on edit and migration in `CardLedgerPage` and `DormantVaultPage`; redesigned `登记/编辑服务绑定` and `换绑` dialogs with compact 2-row horizontal Titanium pills featuring `IsoCountryBadge` country badges, live `✓` active highlights, 1-tap category pills (eliminating keyboard-colliding dropdown overlays), 1-tap `×` field clear buttons, and field-specific validation that smoothly auto-scrolls to `0px` and highlights the missing input; fixed `SimpleDialogContainer` root widget-tree invariance so soft-keyboard animations never unmount `EditableText` or drop input focus; unified `PHYS_SLOT_*` PLMN country badge and flag resolution across `CardLedgerPage`, `BuiltInPhysicalSimPanel`, Telegram Bot, and `:8787` Web snapshots.
+
+### 简体中文
+
+1. **100% 免 Root 内置实体 SIM 卡槽识别与直控开关（`SIM 1 / SIM 2`）**：新增多级免 Root 物理卡槽探测与控制引擎（`gsm.sim.*` 基带属性 + 系统订阅接口 + 免 Root Shizuku `UserService` 与 `AdbBridge` 调用方 UID 鉴权桥接），即使实体卡槽在系统设置中处于停用断电状态，也能自动识别各国运营商实体卡（补齐新西兰 Spark / Skinny `530-05`、One NZ `530-01`、2degrees `530-24`、菲律宾、荷兰及国内运营商离线字典与奥克兰 `NZ` 等代理/定位映射）；配合免 Root Shizuku / ADB 可在应用内直接一键开关物理卡槽、开启 5 分钟临时开卡接码（自动关闭数据漫游防偷跑流量、到期自动断电省电）、按卡槽隔离查看历史验证码短信并一键复制纯数字、联动保号账本专属 `5分临时开卡` 动作与首页全局脱敏眼睛开关；支持开启 Shizuku 后将无特权合成键（`PHYS_SLOT_*`）下的账本余额、周期与服务绑定单事务无损自动升级至真实 20 位 `ICCID`，并同步支持 Telegram `/readers` 远程开关内置普通实体卡槽（含可插拔 eUICC 卡槽自动去重与防误关保护）。
+2. **服务绑定台账防串号重构、弹窗输入法保焦与缺项回滚交互升级**：彻底修复在「服务绑定 / 换绑」中切换无号码卡片时残留上一张卡手机号导致跨卡串号的问题，并修复编辑服务绑定、换绑与未启用 LPA 保险箱中清空手机号/备注无法落盘写 `NULL` 的缺陷；将「登记/编辑服务绑定」与「换绑」重构为带国家徽章、`✓` 高亮选中态与实时已选指示的双排横向钛金胶囊，将服务分类升级为无键盘遮挡的一键 6 宫格图标胶囊，补齐输入框一键 `×` 清空按钮，并将必填校验拆分为单项精准提示且点击保存自动平滑滚回 `0px` 顶部标红定位；修复 `SimpleDialogContainer` 软键盘弹出时根组件树结构跳变导致输入框丢焦收起键盘的问题，并全量打通 App、Telegram 机器人国旗与 `:8787` Web 快照对内置实体卡 `PLMN` 国家徽章的统一解析。
+
 ## [v1.1.6] - 2026-12-31
 
 ### English

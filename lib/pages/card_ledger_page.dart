@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:logging/logging.dart';
 
 import '../l10n/app_localizations.dart';
 import '../services/card_ledger_service.dart';
 import '../services/database_service.dart';
+import '../services/physical_sim_slot_service.dart';
 import '../services/remote_gateway_service.dart';
 import '../theme/pilot_theme_tokens.dart';
 import '../utils/swallowed_error.dart';
@@ -15,10 +19,29 @@ import '../widgets/styled_header_scaffold.dart';
 /// Lightweight descriptor passed from ProfilesScreen so the ledger can offer
 /// 1-tap selection of currently connected SIM/eSIM profiles.
 class ConnectedCardRef {
-  const ConnectedCardRef({required this.iccid, required this.label});
+  const ConnectedCardRef({
+    required this.iccid,
+    required this.label,
+    this.phoneNumber,
+  });
 
   final String iccid;
   final String label;
+  final String? phoneNumber;
+}
+
+class _SelectableCardOption {
+  const _SelectableCardOption({
+    required this.iccid,
+    required this.canonicalKey,
+    required this.label,
+    this.phoneNumber,
+  });
+
+  final String iccid;
+  final String canonicalKey;
+  final String label;
+  final String? phoneNumber;
 }
 
 /// Unified page for:
@@ -187,8 +210,99 @@ class _CardLedgerPageState extends State<CardLedgerPage>
     );
   }
 
+  static final RegExp _physSlotKeyPattern = RegExp(
+    r'^PHYS_SLOT_(\d+)_',
+    caseSensitive: false,
+  );
+
+  int? _resolveBuiltInPhysicalSlotIndex(String iccid) {
+    final norm = CardLedgerService.normalizeIccid(iccid);
+    final m = _physSlotKeyPattern.firstMatch(norm);
+    if (m != null) {
+      return int.tryParse(m.group(1) ?? '');
+    }
+    final canon = CardLedgerService.canonicalIccidKey(norm);
+    if (canon.isEmpty) return null;
+    for (final s in PhysicalSimSlotService.instance.slots) {
+      if (!s.cardPresent || s.isEuicc) continue;
+      if (PhysicalSimSlotService.instance.isKnownEuiccSlot(s.slotIndex)) {
+        continue;
+      }
+      final slotIccid = s.normalizedIccid;
+      if (slotIccid != null &&
+          CardLedgerService.canonicalIccidKey(slotIccid) == canon) {
+        return s.slotIndex;
+      }
+    }
+    return null;
+  }
+
   Future<void> _runCronKeepAliveNow(ProfileLedgerEntry entry) async {
     if (_runningKeepAliveNow) return;
+    final physSlotIdx = _resolveBuiltInPhysicalSlotIndex(entry.iccid);
+    if (physSlotIdx != null) {
+      setState(() => _runningKeepAliveNow = true);
+      try {
+        await PhysicalSimSlotService.instance.refresh(silent: true);
+        final slot = PhysicalSimSlotService.instance.slotAt(physSlotIdx);
+        final caps = PhysicalSimSlotService.instance.capabilities;
+        if (slot != null && slot.enabled) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                '「${entry.displayLabel ?? entry.iccid}」当前已开启在网，可直接点击「标记已保号」更新周期。',
+              ),
+            ),
+          );
+          return;
+        }
+        if (!caps.canDirectToggle) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                caps.shizukuRunning
+                    ? '请先在首页切至 SIM ${physSlotIdx + 1} 授权 Shizuku，即可一键 5 分钟临时开卡驻网保号。'
+                    : '内置普通实体卡免 Root 自动开关需开启 Shizuku 服务，或跳转系统双卡设置手动开启。',
+              ),
+              action: SnackBarAction(
+                label: '系统双卡',
+                onPressed: () => unawaited(
+                  PhysicalSimSlotService.instance.openSystemSimSettings(),
+                ),
+              ),
+            ),
+          );
+          return;
+        }
+        final res = await PhysicalSimSlotService.instance.startTemporaryEnable(
+          physSlotIdx,
+        );
+        if (!mounted) return;
+        if (res.ok) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                '已临时开启「${entry.displayLabel ?? entry.iccid}」驻网 5 分钟（已关漫游流量，到期自动关回省电）',
+              ),
+            ),
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                '开启实体卡槽失败：${res.errorMessage ?? res.errorCode ?? '未知错误'}',
+              ),
+            ),
+          );
+        }
+      } finally {
+        if (mounted) setState(() => _runningKeepAliveNow = false);
+      }
+      return;
+    }
+
     if (!RemoteGatewayService.instance.isRunning) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -225,21 +339,199 @@ class _CardLedgerPageState extends State<CardLedgerPage>
   }
 
   String _labelForIccid(String iccid) {
+    final canon = CardLedgerService.canonicalIccidKey(iccid);
     final norm = CardLedgerService.normalizeIccid(iccid);
     for (final l in _ledgers) {
-      if (l.iccid == norm && (l.displayLabel?.isNotEmpty ?? false)) {
-        return l.displayLabel!;
+      if (CardLedgerService.canonicalIccidKey(l.iccid) == canon &&
+          (l.displayLabel?.trim().isNotEmpty ?? false)) {
+        return l.displayLabel!.trim();
       }
     }
     for (final c in widget.connectedCards) {
-      if (CardLedgerService.normalizeIccid(c.iccid) == norm) {
-        return c.label;
+      if (CardLedgerService.canonicalIccidKey(c.iccid) == canon &&
+          c.label.trim().isNotEmpty) {
+        return c.label.trim();
       }
+    }
+    final physMatch = RegExp(
+      r'^PHYS_SLOT_(\d+)_',
+      caseSensitive: false,
+    ).firstMatch(norm);
+    if (physMatch != null) {
+      final slotNum = (int.tryParse(physMatch.group(1) ?? '') ?? 0) + 1;
+      return '内置 SIM $slotNum';
     }
     if (norm.length > 10) {
       return '${norm.substring(0, 6)}…${norm.substring(norm.length - 4)}';
     }
     return norm;
+  }
+
+  List<_SelectableCardOption> _collectCardOptions({String? prioritizeIccid}) {
+    final byCanon = <String, _SelectableCardOption>{};
+    for (final l in _ledgers) {
+      final canon = CardLedgerService.canonicalIccidKey(l.iccid);
+      if (canon.isEmpty) continue;
+      final label = (l.displayLabel?.trim().isNotEmpty ?? false)
+          ? l.displayLabel!.trim()
+          : l.iccid;
+      final phone = (l.phoneNumber?.trim().isNotEmpty ?? false)
+          ? l.phoneNumber!.trim()
+          : null;
+      byCanon[canon] = _SelectableCardOption(
+        iccid: l.iccid,
+        canonicalKey: canon,
+        label: label,
+        phoneNumber: phone,
+      );
+    }
+    for (final c in widget.connectedCards) {
+      final norm = CardLedgerService.normalizeIccid(c.iccid);
+      final canon = CardLedgerService.canonicalIccidKey(norm);
+      if (canon.isEmpty) continue;
+      final existing = byCanon[canon];
+      final cleanPhone = (c.phoneNumber?.trim().isNotEmpty ?? false)
+          ? c.phoneNumber!.trim()
+          : null;
+      if (existing == null) {
+        byCanon[canon] = _SelectableCardOption(
+          iccid: norm,
+          canonicalKey: canon,
+          label: c.label.trim().isNotEmpty ? c.label.trim() : norm,
+          phoneNumber: cleanPhone,
+        );
+      } else if (existing.phoneNumber == null && cleanPhone != null) {
+        byCanon[canon] = _SelectableCardOption(
+          iccid: existing.iccid,
+          canonicalKey: canon,
+          label: existing.label,
+          phoneNumber: cleanPhone,
+        );
+      }
+    }
+    final list = byCanon.values.toList();
+    if (prioritizeIccid != null && prioritizeIccid.trim().isNotEmpty) {
+      final targetCanon = CardLedgerService.canonicalIccidKey(prioritizeIccid);
+      final idx = list.indexWhere((o) => o.canonicalKey == targetCanon);
+      if (idx > 0) {
+        final item = list.removeAt(idx);
+        list.insert(0, item);
+      }
+    }
+    return list;
+  }
+
+  (Color, IconData) _categoryStyle(String category, PilotThemeTokens tokens) =>
+      switch (category) {
+        'social' => (tokens.cyan, Icons.forum_rounded),
+        'finance' => (tokens.gold, Icons.account_balance_rounded),
+        'ai' => (tokens.violet, Icons.auto_awesome_rounded),
+        'cloud' => (tokens.primary, Icons.cloud_done_rounded),
+        'shopping' => (tokens.rose, Icons.shopping_bag_rounded),
+        _ => (tokens.secondary, Icons.verified_user_rounded),
+      };
+
+  Widget _buildSelectablePill({
+    required PilotThemeTokens tokens,
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+    Widget? leading,
+    Color? activeTone,
+    Key? pillKey,
+  }) {
+    final tone = activeTone ?? tokens.primary;
+    final bg = selected
+        ? (activeTone == null
+              ? tokens.surfaceActive
+              : tone.withValues(alpha: tokens.isDark ? 0.18 : 0.11))
+        : tokens.surfaceElevated;
+    final borderColor = selected
+        ? (activeTone == null
+              ? tokens.borderActive
+              : tone.withValues(alpha: 0.65))
+        : tokens.border;
+    return Material(
+      key: pillKey,
+      color: bg,
+      borderRadius: BorderRadius.circular(tokens.smallRadius),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(tokens.smallRadius),
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 38),
+          padding: const EdgeInsets.symmetric(horizontal: 10.5, vertical: 7),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(tokens.smallRadius),
+            border: Border.all(
+              color: borderColor,
+              width: selected ? 1.45 : 1.0,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (leading != null) ...[
+                leading,
+                const SizedBox(width: 6),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    color: selected ? tone : tokens.textPrimary,
+                  ),
+                ),
+              ),
+              if (selected) ...[
+                const SizedBox(width: 5),
+                Icon(Icons.check_rounded, size: 15, color: tone),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTwoRowHorizontalPills(List<Widget> pills) {
+    if (pills.length <= 4) {
+      return Wrap(spacing: 8, runSpacing: 8, children: pills);
+    }
+    final split = (pills.length + 1) ~/ 2;
+    final row1 = pills.sublist(0, split);
+    final row2 = pills.sublist(split);
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              for (var i = 0; i < row1.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                row1[i],
+              ],
+            ],
+          ),
+          if (row2.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                for (var i = 0; i < row2.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  row2[i],
+                ],
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   Future<void> _openLedgerDialog({ProfileLedgerEntry? existing}) async {
@@ -385,32 +677,79 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                       ),
                     ),
                     const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final c in widget.connectedCards)
-                          ActionChip(
-                            label: Text(c.label),
-                            onPressed: () async {
-                              iccidCtrl.text = c.iccid;
-                              if (labelCtrl.text.isEmpty) {
-                                labelCtrl.text = c.label;
-                              }
-                              if (phoneCtrl.text.isEmpty) {
-                                try {
-                                  final msisdn = await DatabaseService()
-                                      .getMsisdn(c.iccid);
-                                  if (msisdn != null && msisdn.isNotEmpty) {
-                                    phoneCtrl.text = msisdn;
-                                  }
-                                } catch (_) {}
-                              }
-                              setModal(() {});
-                            },
+                    _buildTwoRowHorizontalPills([
+                      for (final c in widget.connectedCards)
+                        _buildSelectablePill(
+                          tokens: tokens,
+                          label: c.label,
+                          selected:
+                              CardLedgerService.canonicalIccidKey(
+                                iccidCtrl.text,
+                              ) ==
+                              CardLedgerService.canonicalIccidKey(c.iccid),
+                          leading: IsoCountryBadge(
+                            iccid: c.iccid,
+                            carrierHint: c.label,
+                            compact: true,
                           ),
-                      ],
-                    ),
+                          onTap: () async {
+                            FocusManager.instance.primaryFocus?.unfocus();
+                            unawaited(HapticFeedback.selectionClick());
+                            final prevMatched = widget.connectedCards.where(
+                              (x) =>
+                                  CardLedgerService.canonicalIccidKey(
+                                    x.iccid,
+                                  ) ==
+                                  CardLedgerService.canonicalIccidKey(
+                                    iccidCtrl.text,
+                                  ),
+                            );
+                            final prevAutoLabel = prevMatched.isNotEmpty
+                                ? prevMatched.first.label
+                                : null;
+                            iccidCtrl.text = c.iccid;
+                            if (labelCtrl.text.trim().isEmpty ||
+                                labelCtrl.text.trim() == prevAutoLabel) {
+                              labelCtrl.text = c.label;
+                            }
+                            final directPhone =
+                                (c.phoneNumber?.trim().isNotEmpty ?? false)
+                                    ? c.phoneNumber!.trim()
+                                    : '';
+                            phoneCtrl.text = directPhone;
+                            if (_resolveBuiltInPhysicalSlotIndex(c.iccid) !=
+                                    null &&
+                                methodCtrl.text.trim() == 'VoWiFi 发一条短信') {
+                              methodCtrl.text = '基带漫游收码 / 充值续期保号';
+                            }
+                            setModal(() {});
+                            if (directPhone.isEmpty) {
+                              try {
+                                final msisdn = await DatabaseService()
+                                    .getMsisdn(c.iccid);
+                                if (msisdn != null &&
+                                    msisdn.trim().isNotEmpty &&
+                                    CardLedgerService.canonicalIccidKey(
+                                          iccidCtrl.text,
+                                        ) ==
+                                        CardLedgerService.canonicalIccidKey(
+                                          c.iccid,
+                                        )) {
+                                  phoneCtrl.text = msisdn.trim();
+                                  if (dialogCtx.mounted) setModal(() {});
+                                }
+                              } catch (e, st) {
+                                logSwallowed(
+                                  _log,
+                                  'getMsisdn_ledgerQuickPick',
+                                  e,
+                                  st,
+                                );
+                              }
+                            }
+                          },
+                        ),
+                    ]),
                     const SizedBox(height: 10),
                   ],
                   PilotLabeledField(
@@ -1044,32 +1383,107 @@ class _CardLedgerPageState extends State<CardLedgerPage>
     BoundServiceEntry? existing,
     String? presetIccid,
   }) async {
+    final cardOptions = _collectCardOptions(
+      prioritizeIccid: existing?.iccid ?? presetIccid,
+    );
+    final initialIccid =
+        existing?.iccid ??
+        (presetIccid != null && presetIccid.trim().isNotEmpty
+            ? CardLedgerService.normalizeIccid(presetIccid)
+            : (cardOptions.isNotEmpty ? cardOptions.first.iccid : ''));
+    final initialCanon = CardLedgerService.canonicalIccidKey(initialIccid);
+    _SelectableCardOption? findOptionByCanon(String canon) {
+      if (canon.isEmpty) return null;
+      for (final opt in cardOptions) {
+        if (opt.canonicalKey == canon) return opt;
+      }
+      return null;
+    }
+
+    final initialMatchedOption = findOptionByCanon(initialCanon);
+    final initialPhone = existing != null
+        ? (existing.phoneNumber ?? '')
+        : (initialMatchedOption?.phoneNumber ?? '');
+
     final serviceCtrl = TextEditingController(
       text: existing?.serviceName ?? '',
     );
     final accountCtrl = TextEditingController(
       text: existing?.accountHint ?? '',
     );
-    final iccidCtrl = TextEditingController(
-      text:
-          existing?.iccid ??
-          presetIccid ??
-          (_ledgers.isNotEmpty
-              ? _ledgers.first.iccid
-              : (widget.connectedCards.isNotEmpty
-                    ? widget.connectedCards.first.iccid
-                    : '')),
-    );
-    final phoneCtrl = TextEditingController(
-      text:
-          existing?.phoneNumber ??
-          (_ledgers.isNotEmpty ? (_ledgers.first.phoneNumber ?? '') : ''),
-    );
+    final iccidCtrl = TextEditingController(text: initialIccid);
+    final phoneCtrl = TextEditingController(text: initialPhone);
     final notesCtrl = TextEditingController(text: existing?.notes ?? '');
     var category = existing?.category ?? 'other';
+    String? autoFilledPhone = existing == null ? initialPhone : null;
+    var phoneLookupSeq = 0;
     String? error;
+    String? serviceFieldError;
+    String? iccidFieldError;
+    final serviceSectionKey = GlobalKey();
+    final iccidSectionKey = GlobalKey();
+
+    void scrollSectionIntoView(
+      GlobalKey key,
+      BuildContext fallbackCtx, {
+      bool scrollToTop = false,
+    }) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = key.currentContext;
+        if (ctx == null || !ctx.mounted) return;
+        if (scrollToTop) {
+          final scrollable = Scrollable.maybeOf(ctx);
+          if (scrollable != null) {
+            unawaited(
+              scrollable.position.animateTo(
+                0.0,
+                duration: PilotThemeTokens.motionDuration(fallbackCtx),
+                curve: Curves.easeOutCubic,
+              ),
+            );
+            return;
+          }
+        }
+        unawaited(
+          Scrollable.ensureVisible(
+            ctx,
+            duration: PilotThemeTokens.motionDuration(fallbackCtx),
+            curve: Curves.easeOutCubic,
+            alignment: 0.05,
+          ),
+        );
+      });
+    }
+
+    const dialogFieldScrollPadding = EdgeInsets.fromLTRB(20, 24, 20, 108);
 
     Animation<double>? bindRouteAnim;
+    StateSetter? activeModalSetter;
+
+    Future<void> tryLookupMsisdnFor(String targetIccid, int seq) async {
+      final targetCanon = CardLedgerService.canonicalIccidKey(targetIccid);
+      if (targetCanon.isEmpty) return;
+      try {
+        final msisdn = await DatabaseService().getMsisdn(targetIccid);
+        final clean = msisdn?.trim() ?? '';
+        if (clean.isEmpty || seq != phoneLookupSeq) return;
+        if (CardLedgerService.canonicalIccidKey(iccidCtrl.text) !=
+            targetCanon) {
+          return;
+        }
+        if (phoneCtrl.text.trim().isNotEmpty) return;
+        phoneCtrl.text = clean;
+        autoFilledPhone = clean;
+        activeModalSetter?.call(() {});
+      } catch (e, st) {
+        logSwallowed(_log, 'getMsisdn_bindingPick', e, st);
+      }
+    }
+
+    if (existing == null && initialPhone.isEmpty && initialIccid.isNotEmpty) {
+      unawaited(tryLookupMsisdnFor(initialIccid, ++phoneLookupSeq));
+    }
+
     final saved = await showGeneralDialog<bool>(
       context: context,
       barrierDismissible: true,
@@ -1080,203 +1494,434 @@ class _CardLedgerPageState extends State<CardLedgerPage>
         bindRouteAnim = anim1;
         return StatefulBuilder(
           builder: (context, setModal) {
-          final tokens = PilotThemeTokens.of(context);
-          return SimpleDialogContainer(
-            title: existing == null ? '登记服务绑定' : '编辑服务绑定',
-            maxWidth: 460,
-            secondaryActionLabel: '取消',
-            onSecondaryAction: () => Navigator.of(dialogCtx).pop(false),
-            primaryActionLabel: '保存',
-            onPrimaryAction: () async {
-              final svc = serviceCtrl.text.trim();
-              final iccid = CardLedgerService.normalizeIccid(iccidCtrl.text);
-              if (svc.isEmpty || iccid.isEmpty) {
-                setModal(() => error = '请填写服务名称和绑定卡 ICCID');
-                return;
-              }
-              final now = DateTime.now().millisecondsSinceEpoch;
-              if (existing == null) {
-                await _ledger.addBinding(
-                  BoundServiceEntry(
-                    iccid: iccid,
-                    phoneNumber: phoneCtrl.text.trim().isEmpty
-                        ? null
-                        : phoneCtrl.text.trim(),
-                    serviceName: svc,
-                    accountHint: accountCtrl.text.trim().isEmpty
-                        ? null
-                        : accountCtrl.text.trim(),
-                    category: category,
-                    notes: notesCtrl.text.trim().isEmpty
-                        ? null
-                        : notesCtrl.text.trim(),
-                    createdAtMs: now,
-                    updatedAtMs: now,
-                  ),
-                );
-              } else {
-                await _ledger.updateBinding(
-                  existing.copyWith(
-                    iccid: iccid,
-                    phoneNumber: phoneCtrl.text.trim().isEmpty
-                        ? null
-                        : phoneCtrl.text.trim(),
-                    serviceName: svc,
-                    accountHint: accountCtrl.text.trim().isEmpty
-                        ? null
-                        : accountCtrl.text.trim(),
-                    category: category,
-                    notes: notesCtrl.text.trim().isEmpty
-                        ? null
-                        : notesCtrl.text.trim(),
-                  ),
-                );
-              }
-              if (dialogCtx.mounted) Navigator.of(dialogCtx).pop(true);
-            },
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (existing == null) ...[
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
+            activeModalSetter = setModal;
+            final tokens = PilotThemeTokens.of(context);
+            final currentCanon = CardLedgerService.canonicalIccidKey(
+              iccidCtrl.text,
+            );
+            final selectedOption = findOptionByCanon(currentCanon);
+            final normalizedSvc = serviceCtrl.text.trim().toLowerCase();
+
+            return SimpleDialogContainer(
+              title: existing == null ? '登记服务绑定' : '编辑服务绑定',
+              maxWidth: 460,
+              secondaryActionLabel: '取消',
+              onSecondaryAction: () => Navigator.of(dialogCtx).pop(false),
+              primaryActionLabel: '保存',
+              onPrimaryAction: () async {
+                FocusManager.instance.primaryFocus?.unfocus();
+                final svc = serviceCtrl.text.trim();
+                final iccid = CardLedgerService.normalizeIccid(iccidCtrl.text);
+                if (svc.isEmpty || iccid.isEmpty) {
+                  setModal(() {
+                    if (svc.isEmpty && iccid.isEmpty) {
+                      serviceFieldError = '请选择或输入要绑定的服务名称';
+                      iccidFieldError = '请选择要绑定的卡片或输入 ICCID';
+                      error = '请先填写服务名称并选择一张绑定卡片';
+                    } else if (svc.isEmpty) {
+                      serviceFieldError = '请点选上方常用服务（如 Telegram）或输入应用名称';
+                      iccidFieldError = null;
+                      error = '还差一步：请在顶部选择或输入要绑定的服务名称';
+                    } else {
+                      serviceFieldError = null;
+                      iccidFieldError = '请点选上方一张卡片，或手动输入卡片 ICCID';
+                      error = '还差一步：请选择要绑定的卡片';
+                    }
+                  });
+                  scrollSectionIntoView(
+                    svc.isEmpty ? serviceSectionKey : iccidSectionKey,
+                    dialogCtx,
+                    scrollToTop: svc.isEmpty,
+                  );
+                  return;
+                }
+                final cleanPhone = phoneCtrl.text.trim().isEmpty
+                    ? null
+                    : phoneCtrl.text.trim();
+                final cleanAccount = accountCtrl.text.trim().isEmpty
+                    ? null
+                    : accountCtrl.text.trim();
+                final cleanNotes = notesCtrl.text.trim().isEmpty
+                    ? null
+                    : notesCtrl.text.trim();
+                final now = DateTime.now().millisecondsSinceEpoch;
+                if (existing == null) {
+                  await _ledger.addBinding(
+                    BoundServiceEntry(
+                      iccid: iccid,
+                      phoneNumber: cleanPhone,
+                      serviceName: svc,
+                      accountHint: cleanAccount,
+                      category: category,
+                      notes: cleanNotes,
+                      createdAtMs: now,
+                      updatedAtMs: now,
+                    ),
+                  );
+                } else {
+                  await _ledger.updateBinding(
+                    BoundServiceEntry(
+                      id: existing.id,
+                      iccid: iccid,
+                      phoneNumber: cleanPhone,
+                      serviceName: svc,
+                      accountHint: cleanAccount,
+                      category: category,
+                      notes: cleanNotes,
+                      createdAtMs: existing.createdAtMs,
+                      updatedAtMs: now,
+                    ),
+                  );
+                }
+                if (dialogCtx.mounted) Navigator.of(dialogCtx).pop(true);
+              },
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (existing == null) ...[
+                      Text(
+                        key: serviceSectionKey,
+                        '常用服务快选',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      _buildTwoRowHorizontalPills([
                         for (final preset in _servicePresets)
-                          ActionChip(
-                            label: Text(preset.$1),
-                            onPressed: () => setModal(() {
-                              serviceCtrl.text = preset.$1;
-                              category = preset.$2;
-                            }),
+                          _buildSelectablePill(
+                            pillKey: ValueKey('binding-preset-${preset.$1}'),
+                            tokens: tokens,
+                            label: preset.$1,
+                            selected: normalizedSvc == preset.$1.toLowerCase(),
+                            onTap: () {
+                              FocusManager.instance.primaryFocus?.unfocus();
+                              unawaited(HapticFeedback.selectionClick());
+                              setModal(() {
+                                serviceCtrl.text = preset.$1;
+                                category = preset.$2;
+                                serviceFieldError = null;
+                                error = null;
+                              });
+                            },
+                          ),
+                      ]),
+                      const SizedBox(height: 12),
+                    ],
+                    PilotLabeledField(
+                      key: existing != null ? serviceSectionKey : null,
+                      label: '服务 / App 名称 *',
+                      child: TextField(
+                        controller: serviceCtrl,
+                        scrollPadding: dialogFieldScrollPadding,
+                        textInputAction: TextInputAction.next,
+                        onChanged: (_) => setModal(() {
+                          serviceFieldError = null;
+                          error = null;
+                        }),
+                        decoration: InputDecoration(
+                          hintText: '如 Telegram / Wise / OpenAI',
+                          errorText: serviceFieldError,
+                          errorMaxLines: 2,
+                          suffixIcon: serviceCtrl.text.isNotEmpty
+                              ? IconButton(
+                                  tooltip: '清空服务名称',
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 17,
+                                  ),
+                                  onPressed: () => setModal(() {
+                                    serviceCtrl.clear();
+                                  }),
+                                )
+                              : null,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    PilotLabeledField(
+                      label: '账号标识',
+                      child: TextField(
+                        controller: accountCtrl,
+                        scrollPadding: dialogFieldScrollPadding,
+                        textInputAction: TextInputAction.next,
+                        onChanged: (_) => setModal(() {}),
+                        decoration: InputDecoration(
+                          hintText: '邮箱 / 用户名（可选）',
+                          suffixIcon: accountCtrl.text.isNotEmpty
+                              ? IconButton(
+                                  tooltip: '清空账号标识',
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 17,
+                                  ),
+                                  onPressed: () => setModal(() {
+                                    accountCtrl.clear();
+                                  }),
+                                )
+                              : null,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (cardOptions.isNotEmpty) ...[
+                      Row(
+                        key: iccidSectionKey,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '选择绑定卡片 *',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: tokens.textSecondary,
+                              ),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2.5,
+                            ),
+                            decoration: selectedOption != null
+                                ? tokens.semanticPillDecoration(
+                                    tokens.primary,
+                                    radius: 7,
+                                  )
+                                : tokens.neutralPillDecoration(radius: 7),
+                            child: Text(
+                              selectedOption != null
+                                  ? '当前：${selectedOption.label}'
+                                  : (currentCanon.isEmpty
+                                        ? '请选择卡片'
+                                        : '自定义 ICCID'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: selectedOption != null
+                                    ? tokens.primary
+                                    : tokens.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 7),
+                      _buildTwoRowHorizontalPills([
+                        for (final opt in cardOptions)
+                          _buildSelectablePill(
+                            pillKey: ValueKey(
+                              'binding-card-${opt.canonicalKey}',
+                            ),
+                            tokens: tokens,
+                            label: opt.label,
+                            selected: currentCanon == opt.canonicalKey,
+                            leading: IsoCountryBadge(
+                              iccid: opt.iccid,
+                              carrierHint: opt.label,
+                              compact: true,
+                            ),
+                            onTap: () {
+                              FocusManager.instance.primaryFocus?.unfocus();
+                              unawaited(HapticFeedback.selectionClick());
+                              final seq = ++phoneLookupSeq;
+                              final nextPhone = opt.phoneNumber ?? '';
+                              setModal(() {
+                                iccidCtrl.text = opt.iccid;
+                                // Always replace (or clear) the previous card's
+                                // phone number so another card's MSISDN can never
+                                // leak onto this binding.
+                                phoneCtrl.text = nextPhone;
+                                autoFilledPhone = nextPhone;
+                                iccidFieldError = null;
+                                error = null;
+                              });
+                              if (nextPhone.isEmpty) {
+                                unawaited(tryLookupMsisdnFor(opt.iccid, seq));
+                              }
+                            },
+                          ),
+                      ]),
+                      const SizedBox(height: 10),
+                    ],
+                    PilotLabeledField(
+                      key: cardOptions.isEmpty ? iccidSectionKey : null,
+                      label: '绑定卡 ICCID *',
+                      child: TextField(
+                        controller: iccidCtrl,
+                        scrollPadding: dialogFieldScrollPadding,
+                        textInputAction: TextInputAction.next,
+                        style: tokens.monoStyle(
+                          fontSize: 12.5,
+                          color: tokens.textPrimary,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: '点选上方卡片或手动输入 ICCID',
+                          errorText: iccidFieldError,
+                          errorMaxLines: 2,
+                        ),
+                        onChanged: (val) {
+                          final nextCanon = CardLedgerService.canonicalIccidKey(
+                            val,
+                          );
+                          final matched = findOptionByCanon(nextCanon);
+                          final seq = ++phoneLookupSeq;
+                          setModal(() {
+                            iccidFieldError = null;
+                            error = null;
+                            if (autoFilledPhone != null &&
+                                phoneCtrl.text == autoFilledPhone) {
+                              final nextPhone = matched?.phoneNumber ?? '';
+                              phoneCtrl.text = nextPhone;
+                              autoFilledPhone = nextPhone;
+                            }
+                          });
+                          if (matched != null &&
+                              (matched.phoneNumber == null ||
+                                  matched.phoneNumber!.isEmpty) &&
+                              phoneCtrl.text.trim().isEmpty) {
+                            unawaited(tryLookupMsisdnFor(matched.iccid, seq));
+                          }
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    PilotLabeledField(
+                      label: '绑定号码',
+                      child: TextField(
+                        controller: phoneCtrl,
+                        scrollPadding: dialogFieldScrollPadding,
+                        keyboardType: TextInputType.phone,
+                        textInputAction: TextInputAction.next,
+                        style: tokens.tabularStyle(
+                          fontSize: 13.5,
+                          color: tokens.textPrimary,
+                        ),
+                        onChanged: (_) => setModal(() {
+                          autoFilledPhone = null;
+                        }),
+                        decoration: InputDecoration(
+                          hintText:
+                              selectedOption != null &&
+                                  (selectedOption.phoneNumber == null ||
+                                      selectedOption.phoneNumber!.isEmpty)
+                              ? '可选（该卡未保存手机号，留空即可）'
+                              : '可选（如 +44 7...）',
+                          suffixIcon: phoneCtrl.text.isNotEmpty
+                              ? IconButton(
+                                  tooltip: '清空绑定号码',
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 17,
+                                  ),
+                                  onPressed: () => setModal(() {
+                                    phoneCtrl.clear();
+                                    autoFilledPhone = null;
+                                  }),
+                                )
+                              : null,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      '服务分类',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final e in _categoryLabels.entries)
+                          Builder(
+                            builder: (context) {
+                              final (catTone, catIcon) = _categoryStyle(
+                                e.key,
+                                tokens,
+                              );
+                              final isCatSelected = category == e.key;
+                              return _buildSelectablePill(
+                                pillKey: ValueKey('binding-category-${e.key}'),
+                                tokens: tokens,
+                                label: e.value,
+                                selected: isCatSelected,
+                                activeTone: catTone,
+                                leading: Icon(
+                                  catIcon,
+                                  size: 15,
+                                  color: isCatSelected
+                                      ? catTone
+                                      : tokens.textSecondary,
+                                ),
+                                onTap: () {
+                                  FocusManager.instance.primaryFocus?.unfocus();
+                                  unawaited(HapticFeedback.selectionClick());
+                                  setModal(() => category = e.key);
+                                },
+                              );
+                            },
                           ),
                       ],
                     ),
                     const SizedBox(height: 12),
-                  ],
-                  PilotLabeledField(
-                    label: '服务 / App 名称 *',
-                    child: TextField(
-                      controller: serviceCtrl,
-                      decoration: const InputDecoration(
-                        hintText: '如 Telegram / Wise / OpenAI',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  PilotLabeledField(
-                    label: '账号标识',
-                    child: TextField(
-                      controller: accountCtrl,
-                      decoration: const InputDecoration(
-                        hintText: '邮箱 / 用户名（可选）',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  if (_ledgers.isNotEmpty ||
-                      widget.connectedCards.isNotEmpty) ...[
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final l in _ledgers)
-                          ActionChip(
-                            label: Text(l.displayLabel ?? l.iccid),
-                            onPressed: () => setModal(() {
-                              iccidCtrl.text = l.iccid;
-                              if (l.phoneNumber != null) {
-                                phoneCtrl.text = l.phoneNumber!;
-                              }
-                            }),
-                          ),
-                        for (final c in widget.connectedCards)
-                          if (!_ledgers.any(
-                            (l) =>
-                                l.iccid ==
-                                CardLedgerService.normalizeIccid(c.iccid),
-                          ))
-                            ActionChip(
-                              label: Text(c.label),
-                              onPressed: () => setModal(() {
-                                iccidCtrl.text = c.iccid;
-                              }),
-                            ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                  PilotLabeledField(
-                    label: '绑定卡 ICCID *',
-                    child: TextField(
-                      controller: iccidCtrl,
-                      style: tokens.monoStyle(fontSize: 13),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  PilotLabeledField(
-                    label: '绑定号码',
-                    child: TextField(
-                      controller: phoneCtrl,
-                      style: tokens.tabularStyle(fontSize: 13.5),
-                      decoration: const InputDecoration(hintText: '可选'),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  PilotLabeledField(
-                    label: '服务分类',
-                    child: DropdownButtonFormField<String>(
-                      initialValue: category,
-                      isExpanded: true,
-                      dropdownColor: tokens.surface,
-                      items: [
-                        for (final e in _categoryLabels.entries)
-                          DropdownMenuItem(value: e.key, child: Text(e.value)),
-                      ],
-                      onChanged: (v) => setModal(() => category = v ?? 'other'),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  PilotLabeledField(
-                    label: '备注',
-                    child: TextField(
-                      controller: notesCtrl,
-                      maxLines: 2,
-                      decoration: const InputDecoration(
-                        hintText: '如 2FA 恢复码存放位置',
-                      ),
-                    ),
-                  ),
-                  if (error != null) ...[
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.all(9),
-                      decoration: tokens.semanticPillDecoration(
-                        tokens.danger,
-                        radius: tokens.smallRadius,
-                      ),
-                      child: Text(
-                        error!,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: tokens.danger,
+                    PilotLabeledField(
+                      label: '备注',
+                      child: TextField(
+                        controller: notesCtrl,
+                        scrollPadding: const EdgeInsets.fromLTRB(
+                          20,
+                          24,
+                          20,
+                          120,
+                        ),
+                        minLines: 1,
+                        maxLines: 2,
+                        textInputAction: TextInputAction.done,
+                        decoration: const InputDecoration(
+                          hintText: '如 2FA 恢复码存放位置（可选）',
                         ),
                       ),
                     ),
+                    if (error != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(9),
+                        decoration: tokens.semanticPillDecoration(
+                          tokens.danger,
+                          radius: tokens.smallRadius,
+                        ),
+                        child: Text(
+                          error!,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: tokens.danger,
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-          );
-        },
+            );
+          },
         );
       },
     );
 
+    activeModalSetter = null;
     disposeControllersAfterModal(bindRouteAnim, [
       serviceCtrl,
       accountCtrl,
@@ -1289,9 +1934,49 @@ class _CardLedgerPageState extends State<CardLedgerPage>
 
   Future<void> _openMigrateDialog(BoundServiceEntry entry) async {
     if (entry.id == null) return;
+    final fromCanon = CardLedgerService.canonicalIccidKey(entry.iccid);
+    final targetOptions = _collectCardOptions()
+        .where((o) => o.canonicalKey != fromCanon)
+        .toList(growable: false);
     final toIccidCtrl = TextEditingController();
     final toPhoneCtrl = TextEditingController();
     final noteCtrl = TextEditingController();
+    var phoneLookupSeq = 0;
+    String? autoFilledPhone;
+    String? error;
+    String? targetFieldError;
+    final targetSectionKey = GlobalKey();
+    StateSetter? activeModalSetter;
+
+    const dialogFieldScrollPadding = EdgeInsets.fromLTRB(20, 24, 20, 108);
+
+    _SelectableCardOption? findTargetByCanon(String canon) {
+      if (canon.isEmpty) return null;
+      for (final opt in targetOptions) {
+        if (opt.canonicalKey == canon) return opt;
+      }
+      return null;
+    }
+
+    Future<void> tryLookupTargetMsisdn(String targetIccid, int seq) async {
+      final targetCanon = CardLedgerService.canonicalIccidKey(targetIccid);
+      if (targetCanon.isEmpty) return;
+      try {
+        final msisdn = await DatabaseService().getMsisdn(targetIccid);
+        final clean = msisdn?.trim() ?? '';
+        if (clean.isEmpty || seq != phoneLookupSeq) return;
+        if (CardLedgerService.canonicalIccidKey(toIccidCtrl.text) !=
+            targetCanon) {
+          return;
+        }
+        if (toPhoneCtrl.text.trim().isNotEmpty) return;
+        toPhoneCtrl.text = clean;
+        autoFilledPhone = clean;
+        activeModalSetter?.call(() {});
+      } catch (e, st) {
+        logSwallowed(_log, 'getMsisdn_migratePick', e, st);
+      }
+    }
 
     Animation<double>? migrateRouteAnim;
     final ok = await showGeneralDialog<bool>(
@@ -1302,93 +1987,312 @@ class _CardLedgerPageState extends State<CardLedgerPage>
       transitionDuration: PilotThemeTokens.motionDuration(context),
       pageBuilder: (dialogCtx, anim1, anim2) {
         migrateRouteAnim = anim1;
-        final tokens = PilotThemeTokens.of(dialogCtx);
-        return SimpleDialogContainer(
-          title: '换绑「${entry.serviceName}」',
-          maxWidth: 420,
-          secondaryActionLabel: '取消',
-          onSecondaryAction: () => Navigator.of(dialogCtx).pop(false),
-          primaryActionLabel: '确认换绑',
-          onPrimaryAction: () async {
-            final target = CardLedgerService.normalizeIccid(toIccidCtrl.text);
-            if (target.isEmpty) return;
-            await _ledger.migrateBinding(
-              bindingId: entry.id!,
-              toIccid: target,
-              toPhoneNumber: toPhoneCtrl.text.trim().isEmpty
-                  ? null
-                  : toPhoneCtrl.text.trim(),
-              note: noteCtrl.text.trim().isEmpty ? null : noteCtrl.text.trim(),
+        return StatefulBuilder(
+          builder: (context, setModal) {
+            activeModalSetter = setModal;
+            final tokens = PilotThemeTokens.of(context);
+            final targetCanon = CardLedgerService.canonicalIccidKey(
+              toIccidCtrl.text,
             );
-            if (dialogCtx.mounted) Navigator.of(dialogCtx).pop(true);
-          },
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  '原卡：${_labelForIccid(entry.iccid)}',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: tokens.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                if (_ledgers.isNotEmpty) ...[
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final l in _ledgers)
-                        if (l.iccid != entry.iccid)
-                          ActionChip(
-                            label: Text(l.displayLabel ?? l.iccid),
-                            onPressed: () {
-                              toIccidCtrl.text = l.iccid;
-                              if (l.phoneNumber != null) {
-                                toPhoneCtrl.text = l.phoneNumber!;
+            final selectedTarget = findTargetByCanon(targetCanon);
+
+            return SimpleDialogContainer(
+              title: '换绑「${entry.serviceName}」',
+              maxWidth: 440,
+              secondaryActionLabel: '取消',
+              onSecondaryAction: () => Navigator.of(dialogCtx).pop(false),
+              primaryActionLabel: '确认换绑',
+              onPrimaryAction: () async {
+                FocusManager.instance.primaryFocus?.unfocus();
+                final target = CardLedgerService.normalizeIccid(
+                  toIccidCtrl.text,
+                );
+                if (target.isEmpty) {
+                  setModal(() {
+                    targetFieldError = '请点选上方一张新卡片，或手动输入新卡 ICCID';
+                    error = '还差一步：请选择要换绑到的目标新卡';
+                  });
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    final ctx = targetSectionKey.currentContext;
+                    if (ctx != null && ctx.mounted) {
+                      unawaited(
+                        Scrollable.ensureVisible(
+                          ctx,
+                          duration: PilotThemeTokens.motionDuration(dialogCtx),
+                          curve: Curves.easeOutCubic,
+                          alignment: 0.05,
+                        ),
+                      );
+                    }
+                  });
+                  return;
+                }
+                if (CardLedgerService.canonicalIccidKey(target) == fromCanon) {
+                  setModal(() {
+                    targetFieldError = '不能选择原绑定卡，请改选另一张新卡';
+                    error = '目标新卡不能与当前已绑定的原卡相同';
+                  });
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    final ctx = targetSectionKey.currentContext;
+                    if (ctx != null && ctx.mounted) {
+                      unawaited(
+                        Scrollable.ensureVisible(
+                          ctx,
+                          duration: PilotThemeTokens.motionDuration(dialogCtx),
+                          curve: Curves.easeOutCubic,
+                          alignment: 0.05,
+                        ),
+                      );
+                    }
+                  });
+                  return;
+                }
+                await _ledger.migrateBinding(
+                  bindingId: entry.id!,
+                  toIccid: target,
+                  toPhoneNumber: toPhoneCtrl.text.trim().isEmpty
+                      ? null
+                      : toPhoneCtrl.text.trim(),
+                  note: noteCtrl.text.trim().isEmpty
+                      ? null
+                      : noteCtrl.text.trim(),
+                );
+                if (dialogCtx.mounted) Navigator.of(dialogCtx).pop(true);
+              },
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tokens.cockpitSurface,
+                        borderRadius: BorderRadius.circular(tokens.smallRadius),
+                        border: Border.all(color: tokens.borderSubtle),
+                      ),
+                      child: Row(
+                        children: [
+                          IsoCountryBadge(
+                            iccid: entry.iccid,
+                            carrierHint: _labelForIccid(entry.iccid),
+                            compact: true,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '原绑定卡：${_labelForIccid(entry.iccid)}'
+                              '${(entry.phoneNumber?.isNotEmpty ?? false) ? ' (${entry.phoneNumber})' : ''}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: tokens.tabularStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: tokens.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (targetOptions.isNotEmpty) ...[
+                      Row(
+                        key: targetSectionKey,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '选择目标新卡 *',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: tokens.textSecondary,
+                              ),
+                            ),
+                          ),
+                          if (selectedTarget != null)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2.5,
+                              ),
+                              decoration: tokens.semanticPillDecoration(
+                                tokens.primary,
+                                radius: 7,
+                              ),
+                              child: Text(
+                                '迁往：${selectedTarget.label}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                  color: tokens.primary,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 7),
+                      _buildTwoRowHorizontalPills([
+                        for (final opt in targetOptions)
+                          _buildSelectablePill(
+                            pillKey: ValueKey(
+                              'migrate-card-${opt.canonicalKey}',
+                            ),
+                            tokens: tokens,
+                            label: opt.label,
+                            selected: targetCanon == opt.canonicalKey,
+                            leading: IsoCountryBadge(
+                              iccid: opt.iccid,
+                              carrierHint: opt.label,
+                              compact: true,
+                            ),
+                            onTap: () {
+                              FocusManager.instance.primaryFocus?.unfocus();
+                              unawaited(HapticFeedback.selectionClick());
+                              final seq = ++phoneLookupSeq;
+                              final nextPhone = opt.phoneNumber ?? '';
+                              setModal(() {
+                                toIccidCtrl.text = opt.iccid;
+                                toPhoneCtrl.text = nextPhone;
+                                autoFilledPhone = nextPhone;
+                                targetFieldError = null;
+                                error = null;
+                              });
+                              if (nextPhone.isEmpty) {
+                                unawaited(
+                                  tryLookupTargetMsisdn(opt.iccid, seq),
+                                );
                               }
                             },
                           ),
+                      ]),
+                      const SizedBox(height: 10),
                     ],
-                  ),
-                  const SizedBox(height: 10),
-                ],
-                PilotLabeledField(
-                  label: '目标卡 ICCID *',
-                  child: TextField(
-                    controller: toIccidCtrl,
-                    style: tokens.monoStyle(fontSize: 13),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                PilotLabeledField(
-                  label: '目标号码（可选）',
-                  child: TextField(
-                    controller: toPhoneCtrl,
-                    style: tokens.tabularStyle(fontSize: 13.5),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                PilotLabeledField(
-                  label: '换绑原因备注',
-                  child: TextField(
-                    controller: noteCtrl,
-                    decoration: const InputDecoration(
-                      hintText: '如：旧卡停机前迁移 2FA',
+                    PilotLabeledField(
+                      key: targetOptions.isEmpty ? targetSectionKey : null,
+                      label: '目标卡 ICCID *',
+                      child: TextField(
+                        controller: toIccidCtrl,
+                        scrollPadding: dialogFieldScrollPadding,
+                        textInputAction: TextInputAction.next,
+                        style: tokens.monoStyle(
+                          fontSize: 12.5,
+                          color: tokens.textPrimary,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: '点选上方目标卡或输入 ICCID',
+                          errorText: targetFieldError,
+                          errorMaxLines: 2,
+                        ),
+                        onChanged: (val) {
+                          final nextCanon = CardLedgerService.canonicalIccidKey(
+                            val,
+                          );
+                          final matched = findTargetByCanon(nextCanon);
+                          final seq = ++phoneLookupSeq;
+                          setModal(() {
+                            targetFieldError = null;
+                            error = null;
+                            if (autoFilledPhone != null &&
+                                toPhoneCtrl.text == autoFilledPhone) {
+                              final nextPhone = matched?.phoneNumber ?? '';
+                              toPhoneCtrl.text = nextPhone;
+                              autoFilledPhone = nextPhone;
+                            }
+                          });
+                          if (matched != null &&
+                              (matched.phoneNumber == null ||
+                                  matched.phoneNumber!.isEmpty) &&
+                              toPhoneCtrl.text.trim().isEmpty) {
+                            unawaited(
+                              tryLookupTargetMsisdn(matched.iccid, seq),
+                            );
+                          }
+                        },
+                      ),
                     ),
-                  ),
+                    const SizedBox(height: 10),
+                    PilotLabeledField(
+                      label: '目标号码（可选）',
+                      child: TextField(
+                        controller: toPhoneCtrl,
+                        scrollPadding: dialogFieldScrollPadding,
+                        keyboardType: TextInputType.phone,
+                        textInputAction: TextInputAction.next,
+                        style: tokens.tabularStyle(
+                          fontSize: 13.5,
+                          color: tokens.textPrimary,
+                        ),
+                        onChanged: (_) => setModal(() {
+                          autoFilledPhone = null;
+                        }),
+                        decoration: InputDecoration(
+                          hintText: '目标卡无登记号码时留空即可',
+                          suffixIcon: toPhoneCtrl.text.isNotEmpty
+                              ? IconButton(
+                                  tooltip: '清空目标号码',
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 17,
+                                  ),
+                                  onPressed: () => setModal(() {
+                                    toPhoneCtrl.clear();
+                                    autoFilledPhone = null;
+                                  }),
+                                )
+                              : null,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    PilotLabeledField(
+                      label: '换绑原因备注',
+                      child: TextField(
+                        controller: noteCtrl,
+                        scrollPadding: const EdgeInsets.fromLTRB(
+                          20,
+                          24,
+                          20,
+                          120,
+                        ),
+                        textInputAction: TextInputAction.done,
+                        decoration: const InputDecoration(
+                          hintText: '如：旧卡停机前迁移 2FA',
+                        ),
+                      ),
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(9),
+                        decoration: tokens.semanticPillDecoration(
+                          tokens.danger,
+                          radius: tokens.smallRadius,
+                        ),
+                        child: Text(
+                          error!,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: tokens.danger,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
     );
 
+    activeModalSetter = null;
     disposeControllersAfterModal(migrateRouteAnim, [
       toIccidCtrl,
       toPhoneCtrl,
@@ -2148,8 +3052,11 @@ class _CardLedgerPageState extends State<CardLedgerPage>
     double bottomPad,
   ) {
     final tokens = PilotThemeTokens.of(context);
+    final entryCanon = CardLedgerService.canonicalIccidKey(entry.iccid);
     final linkedBindings = _bindings
-        .where((b) => b.iccid == entry.iccid)
+        .where(
+          (b) => CardLedgerService.canonicalIccidKey(b.iccid) == entryCanon,
+        )
         .toList(growable: false);
 
     return ListView(
@@ -2316,8 +3223,11 @@ class _CardLedgerPageState extends State<CardLedgerPage>
         ? 1.0
         : (days <= 0 ? 0.0 : (days / cycle).clamp(0.03, 1.0));
     final cronRule = _cronRuleFor(entry.iccid);
+    final entryCanon = CardLedgerService.canonicalIccidKey(entry.iccid);
     final entryBindings = _bindings
-        .where((b) => b.iccid == entry.iccid)
+        .where(
+          (b) => CardLedgerService.canonicalIccidKey(b.iccid) == entryCanon,
+        )
         .toList(growable: false);
     final boundCount = entryBindings.length;
     // 90-8-2 Dark-Cockpit discipline: healthy (>7d) stays calm monochrome/cobalt;
@@ -2525,86 +3435,93 @@ class _CardLedgerPageState extends State<CardLedgerPage>
             ),
           ],
           const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              if (widget.onLaunchKeepAliveVoWifi != null)
-                FilledButton.icon(
-                  onPressed: () => _launchKeepAliveVoWifi(entry),
-                  icon: const Icon(Icons.wifi_calling_3, size: 16),
-                  label: const Text('VoWiFi 保号'),
-                ),
-              FilledButton.tonalIcon(
-                onPressed: () => _confirmKeepAlive(entry),
-                icon: const Icon(Icons.check_circle_outline, size: 18),
-                label: const Text('标记已保号'),
-              ),
-              OutlinedButton.icon(
-                onPressed: _runningKeepAliveNow
-                    ? null
-                    : () => _runCronKeepAliveNow(entry),
-                icon: const Icon(Icons.bolt_rounded, size: 16),
-                label: const Text('立即切卡保号'),
-              ),
-              OutlinedButton.icon(
-                onPressed: () => _toggleAutoCronForEntry(entry),
-                icon: Icon(
-                  cronRule != null
-                      ? Icons.schedule_rounded
-                      : Icons.add_alarm_rounded,
-                  size: 16,
-                ),
-                label: Text(cronRule != null ? '关闭自动切卡' : '开启自动切卡'),
-              ),
-              OutlinedButton.icon(
-                onPressed: () => _openLedgerDialog(existing: entry),
-                icon: const Icon(Icons.edit_outlined, size: 16),
-                label: const Text('编辑'),
-              ),
-              TextButton(
-                style: TextButton.styleFrom(foregroundColor: tokens.danger),
-                onPressed: () async {
-                  final confirmed = await showGeneralDialog<bool>(
-                    context: context,
-                    barrierDismissible: true,
-                    barrierLabel: '取消',
-                    barrierColor: PilotThemeTokens.of(context).scrim,
-                    transitionDuration: PilotThemeTokens.motionDuration(context),
-                    pageBuilder: (dialogCtx, anim1, anim2) {
-                      final dTokens = PilotThemeTokens.of(dialogCtx);
-                      return SimpleDialogContainer(
-                        title: '移除保号账本记录？',
-                        secondaryActionLabel: '取消',
-                        onSecondaryAction: () =>
-                            Navigator.of(dialogCtx).pop(false),
-                        primaryActionLabel: '确认移除',
-                        isPrimaryDestructive: true,
-                        onPrimaryAction: () =>
-                            Navigator.of(dialogCtx).pop(true),
-                        child: Padding(
-                          padding: const EdgeInsets.all(18),
-                          child: Text(
-                            '确定从保号账本中移除「${entry.displayLabel ?? entry.iccid}」并同步关闭 TG 定时保号规则吗？（不会删除芯片上的 eSIM 卡片）',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              height: 1.5,
-                              color: dTokens.textSecondary,
+          Builder(
+            builder: (context) {
+              final isPhysSlot =
+                  _resolveBuiltInPhysicalSlotIndex(entry.iccid) != null;
+              return Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  if (!isPhysSlot && widget.onLaunchKeepAliveVoWifi != null)
+                    FilledButton.icon(
+                      onPressed: () => _launchKeepAliveVoWifi(entry),
+                      icon: const Icon(Icons.wifi_calling_3, size: 16),
+                      label: const Text('VoWiFi 保号'),
+                    ),
+                  FilledButton.tonalIcon(
+                    onPressed: () => _confirmKeepAlive(entry),
+                    icon: const Icon(Icons.check_circle_outline, size: 18),
+                    label: const Text('标记已保号'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _runningKeepAliveNow
+                        ? null
+                        : () => _runCronKeepAliveNow(entry),
+                    icon: const Icon(Icons.bolt_rounded, size: 16),
+                    label: Text(isPhysSlot ? '5分临时开卡' : '立即切卡保号'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _toggleAutoCronForEntry(entry),
+                    icon: Icon(
+                      cronRule != null
+                          ? Icons.schedule_rounded
+                          : Icons.add_alarm_rounded,
+                      size: 16,
+                    ),
+                    label: Text(cronRule != null ? '关闭自动切卡' : '开启自动切卡'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _openLedgerDialog(existing: entry),
+                    icon: const Icon(Icons.edit_outlined, size: 16),
+                    label: const Text('编辑'),
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(foregroundColor: tokens.danger),
+                    onPressed: () async {
+                      final confirmed = await showGeneralDialog<bool>(
+                        context: context,
+                        barrierDismissible: true,
+                        barrierLabel: '取消',
+                        barrierColor: PilotThemeTokens.of(context).scrim,
+                        transitionDuration:
+                            PilotThemeTokens.motionDuration(context),
+                        pageBuilder: (dialogCtx, anim1, anim2) {
+                          final dTokens = PilotThemeTokens.of(dialogCtx);
+                          return SimpleDialogContainer(
+                            title: '移除保号账本记录？',
+                            secondaryActionLabel: '取消',
+                            onSecondaryAction: () =>
+                                Navigator.of(dialogCtx).pop(false),
+                            primaryActionLabel: '确认移除',
+                            isPrimaryDestructive: true,
+                            onPrimaryAction: () =>
+                                Navigator.of(dialogCtx).pop(true),
+                            child: Padding(
+                              padding: const EdgeInsets.all(18),
+                              child: Text(
+                                '确定从保号账本中移除「${entry.displayLabel ?? entry.iccid}」并同步关闭 TG 定时保号规则吗？（不会删除芯片上的卡片）',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  height: 1.5,
+                                  color: dTokens.textSecondary,
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
+                          );
+                        },
                       );
+                      if (confirmed != true) return;
+                      await _ledger.deleteLedger(entry.iccid);
+                      await RemoteGatewayService.instance
+                          .removeCronKeepAliveRuleByIccid(entry.iccid);
+                      await _reload();
                     },
-                  );
-                  if (confirmed != true) return;
-                  await _ledger.deleteLedger(entry.iccid);
-                  await RemoteGatewayService.instance
-                      .removeCronKeepAliveRuleByIccid(entry.iccid);
-                  await _reload();
-                },
-                child: const Text('删除'),
-              ),
-            ],
+                    child: const Text('删除'),
+                  ),
+                ],
+              );
+            },
           ),
         ],
       ),
@@ -2737,7 +3654,8 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                 trailing: Wrap(
                   spacing: 6,
                   children: [
-                    if (widget.onLaunchKeepAliveVoWifi != null)
+                    if (widget.onLaunchKeepAliveVoWifi != null &&
+                        _resolveBuiltInPhysicalSlotIndex(entry.iccid) == null)
                       IconButton(
                         tooltip: '去 VoWiFi 发保号短信',
                         icon: const Icon(Icons.wifi_calling_3),
@@ -2755,6 +3673,42 @@ class _CardLedgerPageState extends State<CardLedgerPage>
         ],
       ],
     );
+  }
+
+  Future<void> _confirmDeleteBinding(BoundServiceEntry b) async {
+    if (b.id == null) return;
+    final confirmed = await showGeneralDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: '取消',
+      barrierColor: PilotThemeTokens.of(context).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context),
+      pageBuilder: (dialogCtx, anim1, anim2) {
+        final dTokens = PilotThemeTokens.of(dialogCtx);
+        return SimpleDialogContainer(
+          title: '删除服务绑定记录？',
+          secondaryActionLabel: '取消',
+          onSecondaryAction: () => Navigator.of(dialogCtx).pop(false),
+          primaryActionLabel: '确认删除',
+          isPrimaryDestructive: true,
+          onPrimaryAction: () => Navigator.of(dialogCtx).pop(true),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Text(
+              '确定要移除「${b.serviceName}」与卡片 ${_labelForIccid(b.iccid)} 的绑定台账记录吗？',
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.5,
+                color: dTokens.textSecondary,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    if (confirmed != true) return;
+    await _ledger.deleteBinding(b.id!);
+    await _reload();
   }
 
   Widget _buildBindingsTab() {
@@ -2777,13 +3731,20 @@ class _CardLedgerPageState extends State<CardLedgerPage>
             height: 40,
             child: TextField(
               controller: _bindingSearch,
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search, size: 19),
-                hintText: '搜索服务、号码或 ICCID',
-                contentPadding: EdgeInsets.symmetric(
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                hintText: '搜索服务、号码或卡片名称',
+                contentPadding: const EdgeInsets.symmetric(
                   horizontal: 12,
                   vertical: 8,
                 ),
+                suffixIcon: query.isNotEmpty
+                    ? IconButton(
+                        tooltip: '清空搜索',
+                        icon: const Icon(Icons.close_rounded, size: 17),
+                        onPressed: () => setState(_bindingSearch.clear),
+                      )
+                    : null,
               ),
               onChanged: (_) => setState(() {}),
             ),
@@ -2793,13 +3754,34 @@ class _CardLedgerPageState extends State<CardLedgerPage>
           child: visible.isEmpty
               ? Padding(
                   padding: const EdgeInsets.all(24),
-                  child: PilotEmptyState(
-                    icon: Icons.link_off_rounded,
-                    tone: tokens.violet,
-                    title: '暂无服务绑定记录',
-                    subtitle:
-                        '登记 Telegram / PayPal / Wise / OpenAI 等账号对应的 ICCID 后，删除 eSIM 时会自动弹出防误删提醒。',
-                  ),
+                  child: _bindings.isEmpty
+                      ? PilotEmptyState(
+                          icon: Icons.link_off_rounded,
+                          tone: tokens.violet,
+                          title: '暂无服务绑定记录',
+                          subtitle:
+                              '登记 Telegram / PayPal / Wise / OpenAI 等账号对应的卡片后，删除 eSIM 时会自动弹出防误删提醒。',
+                          actions: [
+                            FilledButton.tonalIcon(
+                              onPressed: _openBindingDialog,
+                              icon: const Icon(Icons.add_link_rounded),
+                              label: const Text('登记第一项服务绑定'),
+                            ),
+                          ],
+                        )
+                      : PilotEmptyState(
+                          icon: Icons.search_off_rounded,
+                          tone: tokens.slate,
+                          title: '未找到匹配的服务绑定',
+                          subtitle: '没有与「${_bindingSearch.text.trim()}」匹配的服务、号码或卡片。',
+                          actions: [
+                            OutlinedButton.icon(
+                              onPressed: () => setState(_bindingSearch.clear),
+                              icon: const Icon(Icons.close_rounded, size: 16),
+                              label: const Text('清除搜索条件'),
+                            ),
+                          ],
+                        ),
                 )
               : ListView.builder(
                   padding: EdgeInsets.fromLTRB(
@@ -2811,21 +3793,16 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                   itemCount: visible.length,
                   itemBuilder: (_, idx) {
                     final b = visible[idx];
-                    final (Color catTone, IconData catIcon) =
-                        switch (b.category) {
-                          'social' => (tokens.cyan, Icons.forum_rounded),
-                          'finance' => (
-                            tokens.gold,
-                            Icons.account_balance_rounded,
-                          ),
-                          'ai' => (tokens.violet, Icons.auto_awesome_rounded),
-                          'cloud' => (tokens.primary, Icons.cloud_done_rounded),
-                          'shopping' => (
-                            tokens.rose,
-                            Icons.shopping_bag_rounded,
-                          ),
-                          _ => (tokens.secondary, Icons.verified_user_rounded),
-                        };
+                    final (Color catTone, IconData catIcon) = _categoryStyle(
+                      b.category,
+                      tokens,
+                    );
+                    final cardLabel = _labelForIccid(b.iccid);
+                    final hasPhone = b.phoneNumber?.trim().isNotEmpty ?? false;
+                    final hasAccount =
+                        b.accountHint?.trim().isNotEmpty ?? false;
+                    final hasNotes = b.notes?.trim().isNotEmpty ?? false;
+
                     return Container(
                       margin: const EdgeInsets.only(bottom: 10),
                       decoration: BoxDecoration(
@@ -2835,171 +3812,205 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                       ),
                       child: Material(
                         type: MaterialType.transparency,
-                        child: ListTile(
-                          leading: PilotIconBox(
-                            icon: catIcon,
-                            tone: catTone,
-                            size: 38,
-                            iconSize: 18,
+                        child: InkWell(
+                          key: ValueKey('binding-item-${b.id ?? idx}'),
+                          borderRadius: BorderRadius.circular(
+                            tokens.cardRadius,
                           ),
-                          title: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  b.serviceName,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    color: tokens.textPrimary,
+                          onTap: () => _openBindingDialog(existing: b),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 2),
+                                  child: PilotIconBox(
+                                    icon: catIcon,
+                                    tone: catTone,
+                                    size: 38,
+                                    iconSize: 18,
                                   ),
                                 ),
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2,
-                                ),
-                                decoration: tokens.semanticPillDecoration(
-                                  catTone,
-                                  radius: 8,
-                                ),
-                                child: Text(
-                                  _categoryLabels[b.category] ?? '其他',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: catTone,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          subtitle: Text(
-                            '卡：${_labelForIccid(b.iccid)}'
-                            '${b.phoneNumber != null ? ' (${b.phoneNumber})' : ''}'
-                            '${b.accountHint != null ? '\n账号：${b.accountHint}' : ''}'
-                            '${b.notes != null ? '\n备注：${b.notes}' : ''}',
-                            style: tokens.tabularStyle(
-                              fontSize: 12.5,
-                              height: 1.4,
-                              color: tokens.textSecondary,
-                            ),
-                          ),
-                        isThreeLine: true,
-                        trailing: PopupMenuButton<String>(
-                          onSelected: (action) async {
-                            if (action == 'edit') {
-                              await _openBindingDialog(existing: b);
-                            } else if (action == 'migrate') {
-                              await _openMigrateDialog(b);
-                            } else if (action == 'delete' && b.id != null) {
-                              final confirmed = await showGeneralDialog<bool>(
-                                context: context,
-                                barrierDismissible: true,
-                                barrierLabel: '取消',
-                                barrierColor: PilotThemeTokens.of(
-                                  context,
-                                ).scrim,
-                                transitionDuration:
-                                    PilotThemeTokens.motionDuration(context),
-                                pageBuilder: (dialogCtx, anim1, anim2) {
-                                  final dTokens = PilotThemeTokens.of(
-                                    dialogCtx,
-                                  );
-                                  return SimpleDialogContainer(
-                                    title: '删除服务绑定记录？',
-                                    secondaryActionLabel: '取消',
-                                    onSecondaryAction: () =>
-                                        Navigator.of(dialogCtx).pop(false),
-                                    primaryActionLabel: '确认删除',
-                                    isPrimaryDestructive: true,
-                                    onPrimaryAction: () =>
-                                        Navigator.of(dialogCtx).pop(true),
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(18),
-                                      child: Text(
-                                        '确定要移除「${b.serviceName}」与卡片 ${_labelForIccid(b.iccid)} 的绑定台账记录吗？',
-                                        style: TextStyle(
-                                          fontSize: 13.5,
-                                          height: 1.5,
-                                          color: dTokens.textSecondary,
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              b.serviceName,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w700,
+                                                color: tokens.textPrimary,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 2,
+                                            ),
+                                            decoration:
+                                                tokens.semanticPillDecoration(
+                                                  catTone,
+                                                  radius: 7,
+                                                ),
+                                            child: Text(
+                                              _categoryLabels[b.category] ??
+                                                  '其他',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w700,
+                                                color: catTone,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 4,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          IsoCountryBadge(
+                                            iccid: b.iccid,
+                                            carrierHint: cardLabel,
+                                            compact: true,
+                                          ),
+                                          Text(
+                                            cardLabel,
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                              color: tokens.textPrimary,
+                                            ),
+                                          ),
+                                          if (hasPhone)
+                                            Text(
+                                              b.phoneNumber!.trim(),
+                                              style: tokens.tabularStyle(
+                                                fontSize: 12.5,
+                                                color: tokens.textSecondary,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      if (hasAccount) ...[
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          '账号：${b.accountHint!.trim()}',
+                                          style: tokens.tabularStyle(
+                                            fontSize: 12,
+                                            color: tokens.textSecondary,
+                                          ),
                                         ),
+                                      ],
+                                      if (hasNotes) ...[
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          '备注：${b.notes!.trim()}',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            height: 1.35,
+                                            color: tokens.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                PopupMenuButton<String>(
+                                  tooltip: '绑定操作',
+                                  onSelected: (action) async {
+                                    if (action == 'edit') {
+                                      await _openBindingDialog(existing: b);
+                                    } else if (action == 'migrate') {
+                                      await _openMigrateDialog(b);
+                                    } else if (action == 'delete') {
+                                      await _confirmDeleteBinding(b);
+                                    }
+                                  },
+                                  itemBuilder: (_) => [
+                                    PopupMenuItem(
+                                      value: 'edit',
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            Icons.edit_outlined,
+                                            size: 17,
+                                            color: tokens.textSecondary,
+                                          ),
+                                          const SizedBox(width: 10),
+                                          const Expanded(
+                                            child: Text(
+                                              '编辑服务绑定',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                  );
-                                },
-                              );
-                              if (confirmed != true) return;
-                              await _ledger.deleteBinding(b.id!);
-                              await _reload();
-                            }
-                          },
-                          itemBuilder: (_) => [
-                            PopupMenuItem(
-                              value: 'migrate',
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    Icons.swap_horiz_rounded,
-                                    size: 17,
-                                    color: tokens.primary,
-                                  ),
-                                  const SizedBox(width: 10),
-                                  const Expanded(
-                                    child: Text(
-                                      '换绑到另一张卡',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            PopupMenuItem(
-                              value: 'edit',
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    Icons.edit_outlined,
-                                    size: 17,
-                                    color: tokens.textSecondary,
-                                  ),
-                                  const SizedBox(width: 10),
-                                  const Expanded(
-                                    child: Text(
-                                      '编辑',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            PopupMenuItem(
-                              value: 'delete',
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    Icons.delete_outline_rounded,
-                                    size: 17,
-                                    color: tokens.danger,
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Text(
-                                      '删除',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: tokens.danger,
-                                        fontWeight: FontWeight.w600,
+                                    PopupMenuItem(
+                                      value: 'migrate',
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            Icons.swap_horiz_rounded,
+                                            size: 17,
+                                            color: tokens.primary,
+                                          ),
+                                          const SizedBox(width: 10),
+                                          const Expanded(
+                                            child: Text(
+                                              '换绑到另一张卡',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                  ),
-                                ],
-                              ),
+                                    PopupMenuItem(
+                                      value: 'delete',
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            Icons.delete_outline_rounded,
+                                            size: 17,
+                                            color: tokens.danger,
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            child: Text(
+                                              '删除',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: tokens.danger,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
+                          ),
                         ),
                       ),
                     );
