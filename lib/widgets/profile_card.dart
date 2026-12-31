@@ -97,33 +97,29 @@ class ProfileCard extends StatelessWidget {
     final isActiveCard = heroMode || profile.enabled;
     final radius = isCompact ? tokens.mediumRadius : tokens.cardRadius;
 
-    final decoration = BoxDecoration(
-      gradient: heroMode ? tokens.heroCardGradient : null,
-      color: heroMode
-          ? null
-          : (isActiveCard ? tokens.surfaceActive : tokens.surface),
-      borderRadius: BorderRadius.circular(radius),
-      border: Border.all(
-        color: isActiveCard ? tokens.borderActive : tokens.border,
-        width: isActiveCard ? 1.5 : 1.0,
-      ),
-      boxShadow: [
-        BoxShadow(
-          color: tokens.cardShadow,
-          blurRadius: 8,
-          offset: const Offset(0, 2),
-        ),
-      ],
-    );
+    final highlightBorder = isActiveCard || isToggling;
+    final decoration = heroMode
+        ? tokens.heroCockpitDecoration(
+            radius: radius,
+            active: highlightBorder,
+          )
+        : tokens.elevatedCardDecoration(
+            radius: radius,
+            fillColor: isActiveCard ? tokens.surfaceActive : tokens.surface,
+            borderColor: highlightBorder ? tokens.borderActive : tokens.border,
+            borderWidth: highlightBorder ? 1.5 : 1.0,
+          );
 
     return AnimatedScale(
-      scale: isDeleting ? 0.96 : 1.0,
+      scale: isDeleting ? 0.96 : (isToggling ? 0.992 : 1.0),
       duration: Duration(milliseconds: reduceMotion ? 0 : 200),
       child: AnimatedOpacity(
         opacity: isDeleting ? 0.58 : 1.0,
         duration: Duration(milliseconds: reduceMotion ? 0 : 200),
-        child: Container(
+        child: AnimatedContainer(
           key: cardKey,
+          duration: Duration(milliseconds: reduceMotion ? 0 : 220),
+          curve: Curves.easeOutCubic,
           margin: EdgeInsets.only(bottom: isCompact ? 7 : (heroMode ? 14 : 9)),
           decoration: decoration,
           child: ClipRRect(
@@ -177,6 +173,23 @@ class ProfileCard extends StatelessWidget {
                       ),
                     if (heroMode && embeddedVoWifiBay != null)
                       embeddedVoWifiBay!,
+                    if (heroMode)
+                      _HeroLinkageTelemetryStrip(
+                        profile: profile,
+                        onTap: onMenu,
+                        onSecondaryTapDown: onSecondaryMenuAt,
+                      ),
+                    if (isToggling)
+                      SizedBox(
+                        height: 2.5,
+                        child: LinearProgressIndicator(
+                          value: reduceMotion ? 0.65 : null,
+                          backgroundColor: tokens.cockpitSurface,
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            tokens.primary,
+                          ),
+                        ),
+                      ),
                   ],
                 ),
                 if (isDeleting)
@@ -601,6 +614,11 @@ class ProfileCard extends StatelessWidget {
                                     ],
                                   ),
                                 ),
+                                if (isCompact && !profile.enabled)
+                                  _CompactUrgentKeepAlivePill(
+                                    iccid: profile.iccid,
+                                    tags: displayTags,
+                                  ),
                                 if (eid != null) ...[
                                   const SizedBox(width: 6),
                                   ProfileSizeBadge(
@@ -814,6 +832,62 @@ class ProfileCard extends StatelessWidget {
       isLocked: isLocked,
       semanticLabel: label,
       onChanged: isToggling ? null : (next) => onToggle(next),
+    );
+  }
+}
+
+class _CompactUrgentKeepAlivePill extends StatelessWidget {
+  const _CompactUrgentKeepAlivePill({
+    required this.iccid,
+    required this.tags,
+  });
+
+  final String iccid;
+  final List<String> tags;
+
+  int? _urgentDays() {
+    final badge = CardLedgerService.badgeForIccid(iccid);
+    int? best = badge.daysUntilExpiry;
+    for (final raw in tags) {
+      final parsed = ProfileTag.parse(raw);
+      if (parsed is DateTag) {
+        final d = parsed.countdown.isNegative
+            ? (parsed.countdown.inDays - 1)
+            : parsed.countdown.inDays;
+        if (best == null || d < best) best = d;
+      }
+    }
+    return (best != null && best <= 7) ? best : null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: CardLedgerService.revision,
+      builder: (context, _, _) {
+        final days = _urgentDays();
+        if (days == null) return const SizedBox.shrink();
+        final tokens = PilotThemeTokens.of(context);
+        final tone = days < 0 ? tokens.danger : tokens.warning;
+        final label = days < 0
+            ? '过期${-days}天'
+            : (days == 0 ? '今日保号' : '剩$days天');
+        return Padding(
+          padding: const EdgeInsets.only(left: 5),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: tokens.semanticPillDecoration(tone, radius: 5),
+            child: Text(
+              label,
+              style: tokens.tabularStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: tone,
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -1401,6 +1475,155 @@ class _ProfileLedgerBadges extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Recessed dual-bay 3D Environment Linkage telemetry strip docked at the
+/// bottom of the active Hero Card (`[🌐 代理联动状态 | 📍 虚拟定位状态]`).
+class _HeroLinkageTelemetryStrip extends StatelessWidget {
+  const _HeroLinkageTelemetryStrip({
+    required this.profile,
+    this.onTap,
+    this.onSecondaryTapDown,
+  });
+
+  final EuiccProfile profile;
+  final VoidCallback? onTap;
+  final void Function(Offset globalPosition)? onSecondaryTapDown;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        AppSettings(),
+        RemoteGatewayService.instance.mockLocationActive,
+      ]),
+      builder: (context, _) {
+        final tokens = PilotThemeTokens.of(context);
+        final settings = AppSettings();
+        final isZh = Localizations.localeOf(
+          context,
+        ).languageCode.startsWith('zh');
+
+        final boundProxy = settings.proxyNodeForIccid(profile.iccid);
+        final proxyLive = settings.proxyLinkageEnabled;
+        final proxyTone = proxyLive
+            ? tokens.cyan
+            : (boundProxy != null ? tokens.textSecondary : tokens.textTertiary);
+        final proxyText = boundProxy != null && boundProxy.trim().isNotEmpty
+            ? boundProxy.trim()
+            : (proxyLive
+                  ? (isZh ? '代理 · 自动联动' : 'Proxy · Auto')
+                  : (isZh ? '代理 · 未绑定' : 'Proxy · Off'));
+
+        final rawLoc = settings.mockLocationForIccid(profile.iccid);
+        String? locName;
+        if (rawLoc != null && rawLoc.trim().isNotEmpty) {
+          final parts = rawLoc.split(',');
+          locName = parts.length > 2
+              ? parts.sublist(2).join(',').trim()
+              : rawLoc.trim();
+        }
+        final gnssLive =
+            settings.mockLocationLinkageEnabled ||
+            RemoteGatewayService.instance.mockLocationActive.value;
+        final gnssTone = gnssLive
+            ? tokens.secondary
+            : (locName != null ? tokens.textSecondary : tokens.textTertiary);
+        final gnssText = locName != null && locName.isNotEmpty
+            ? (gnssLive
+                  ? (isZh ? '$locName · 已注入' : '$locName · Live')
+                  : locName)
+            : (gnssLive
+                  ? (isZh ? '定位 · 已注入' : 'GNSS · Live')
+                  : (isZh ? '定位 · 未注入' : 'GNSS · Off'));
+
+        Widget buildBay({
+          required IconData icon,
+          required Color tone,
+          required String label,
+          required bool active,
+        }) {
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6.5),
+            decoration: tokens.recessedBayDecoration(
+              inHero: true,
+              radius: 10,
+              borderColor: active
+                  ? tone.withValues(alpha: tokens.isDark ? 0.36 : 0.25)
+                  : tokens.borderSubtle,
+            ),
+            child: Row(
+              children: [
+                Icon(icon, size: 13.5, color: tone),
+                const SizedBox(width: 5.5),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: tokens.tabularStyle(
+                      fontSize: 11.5,
+                      fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                      color: active ? tokens.textPrimary : tokens.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          onLongPress: onTap,
+          onSecondaryTapDown: (details) {
+            if (onSecondaryTapDown != null) {
+              onSecondaryTapDown!(details.globalPosition);
+            } else {
+              onTap?.call();
+            }
+          },
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final proxyBay = buildBay(
+                  icon: Icons.language_rounded,
+                  tone: proxyTone,
+                  label: proxyText,
+                  active: proxyLive || boundProxy != null,
+                );
+                final gnssBay = buildBay(
+                  icon: Icons.location_on_rounded,
+                  tone: gnssTone,
+                  label: gnssText,
+                  active: gnssLive || locName != null,
+                );
+                if (box.maxWidth < 250) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      proxyBay,
+                      const SizedBox(height: 5),
+                      gnssBay,
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(child: proxyBay),
+                    const SizedBox(width: 7),
+                    Expanded(child: gnssBay),
+                  ],
+                );
+              },
+            ),
+          ),
+        );
+      },
     );
   }
 }

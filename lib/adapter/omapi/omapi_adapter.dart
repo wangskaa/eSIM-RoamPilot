@@ -384,6 +384,55 @@ class OmapiAdapter extends BaseAdapter {
     return HexUtils.hexToBytes(responseHex);
   }
 
+  /// Single-shot optional applet probe (e.g. ISIM discovery after USIM opens)
+  /// that skips multi-round session resets when an optional AID is absent.
+  Future<Uint8List?> probeOptionalAid(String aidHex) async {
+    // Flush any deferred 3-second channel close timers first so 1-free-channel
+    // dual-SIM modems never fail an optional ISIM probe due to a lingering close.
+    for (final channelId in _pendingCloses.keys.toList()) {
+      _pendingCloses.remove(channelId)?.cancel();
+      final aid = _channelMappings[channelId];
+      final token = _channelOwnership.currentToken(channelId);
+      if (aid != null && token != null) {
+        await _finalizeCloseChannel(channelId, aid, token);
+      }
+    }
+    return await runExclusive(() async {
+      if (_internalReaderName == null) return null;
+      final normalized = aidHex.toUpperCase();
+      try {
+        final result = await _invoke('openChannel', {
+          'reader': _internalReaderName,
+          'aid': normalized,
+          'fastProbe': true,
+        });
+        final resultMap = (result is Map)
+            ? result
+            : const <String, dynamic>{};
+        final selectedAid = (resultMap['aid'] as String?) ?? normalized;
+        final selectResp = resultMap['selectResponse'] as String?;
+        try {
+          await _invoke('closeChannel', {
+            'reader': _internalReaderName,
+            'aid': selectedAid,
+          });
+        } catch (closeErr) {
+          log.warning(
+            'Failed to close probed optional channel $selectedAid: $closeErr',
+          );
+          if (isOmapiSessionCorruptedError(closeErr)) rethrow;
+        }
+        if (selectResp != null && selectResp.isNotEmpty) {
+          return HexUtils.hexToBytes(selectResp);
+        }
+        return Uint8List.fromList([0x90, 0x00]);
+      } catch (e) {
+        if (isOmapiSessionCorruptedError(e)) rethrow;
+        return null;
+      }
+    });
+  }
+
   @override
   Future<Channel> openChannel({List<String>? aids}) async {
     return await runExclusive(() async {
@@ -846,7 +895,12 @@ class _OmapiChannel extends BaseChannel {
   String? get aid => _aidHex;
 
   @override
-  Future<void> close() async {
+  Future<void> close() => _closeChannel(immediate: false);
+
+  @override
+  Future<void> closeImmediate() => _closeChannel(immediate: true);
+
+  Future<void> _closeChannel({required bool immediate}) async {
     if (_closed) return;
     // Marked before the await: two closes racing on the same handle must not
     // both reach the refcount.
@@ -860,6 +914,7 @@ class _OmapiChannel extends BaseChannel {
         _internalId,
         _aidHex!,
         _ownershipToken,
+        immediate: immediate,
       );
     } catch (_) {
       _adapter._restoreReferenceIfOwned(_internalId, _ownershipToken);

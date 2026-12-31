@@ -490,7 +490,7 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
                   : _requestPermission,
               style: FilledButton.styleFrom(
                 backgroundColor: tokens.primarySolid,
-                foregroundColor: Colors.white,
+                foregroundColor: tokens.switchThumbOn,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(tokens.smallRadius),
                 ),
@@ -614,32 +614,45 @@ class _NetworkStatusPageState extends State<NetworkStatusPage>
                   ],
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: inService
-                    ? tokens.semanticPillDecoration(regTone, radius: 6)
-                    : tokens.neutralPillDecoration(radius: 6),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: regTone,
-                      ),
+              Flexible(
+                flex: 0,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 148),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
                     ),
-                    const SizedBox(width: 5),
-                    Text(
-                      regLabel,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: inService ? regTone : tokens.textSecondary,
-                      ),
+                    decoration: inService
+                        ? tokens.semanticPillDecoration(regTone, radius: 6)
+                        : tokens.neutralPillDecoration(radius: 6),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: regTone,
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        Flexible(
+                          child: Text(
+                            regLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: inService ? regTone : tokens.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ],

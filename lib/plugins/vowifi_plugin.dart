@@ -93,7 +93,7 @@ class VowifiPlugin extends ProfilePlugin {
     final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
     return <Widget>[
       ActionButton(
-        icon: Icons.wifi_calling_3,
+        icon: Icons.wifi_calling_3_rounded,
         onPressed: !supportedReader
             ? null
             : () => _loadCurrentSimToVowifi(context, actionContext),
@@ -107,7 +107,7 @@ class VowifiPlugin extends ProfilePlugin {
     id: 'vowifi',
     label: 'VoWiFi',
     icon: Icons.wifi_calling_3_outlined,
-    activeIcon: Icons.wifi_calling_3,
+    activeIcon: Icons.wifi_calling_3_rounded,
     builder: _buildPage,
   );
 
@@ -140,15 +140,22 @@ class VowifiPlugin extends ProfilePlugin {
       logs.value = <String>[...logs.value, line];
     }
 
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+
     void scrollToBottom() {
       if (dialogClosed || !scrollController.hasClients) {
         return;
       }
-      scrollController.animateTo(
-        scrollController.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 120),
-        curve: Curves.easeOut,
-      );
+      if (reduceMotion) {
+        scrollController.jumpTo(scrollController.position.maxScrollExtent);
+      } else {
+        scrollController.animateTo(
+          scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 120),
+          curve: Curves.easeOut,
+        );
+      }
     }
 
     void onLogsChanged() {
@@ -290,7 +297,7 @@ class VowifiPlugin extends ProfilePlugin {
       }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          backgroundColor: PilotThemeTokens.of(context).danger,
+          backgroundColor: PilotThemeTokens.of(context).dangerSolid,
           content: Text(
             isZh
                 ? 'VoWiFi 载入失败：$error'

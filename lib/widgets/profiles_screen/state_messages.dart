@@ -13,6 +13,7 @@ import '../../theme/pilot_theme_tokens.dart';
 import '../../utils/platform_adapter.dart';
 import '../../utils/swallowed_error.dart';
 import '../common/loading_spinner.dart';
+import '../common/pilot_visuals.dart';
 import 'ble_scan_dialog.dart';
 import 'error_state.dart' show ColumnStateMessage;
 import 'reader_diagnostics_view.dart';
@@ -212,6 +213,46 @@ class NoReadersState extends StatelessWidget {
                         color: tokens.textSecondary,
                         height: 1.5,
                       ),
+                    ),
+                    const SizedBox(height: 14),
+                    _TitaniumOnboardingStepsCard(
+                      steps: Localizations.localeOf(
+                            context,
+                          ).languageCode.startsWith('zh')
+                          ? const [
+                              (
+                                Icons.sim_card_outlined,
+                                '连接或启用读卡通道',
+                                '支持本机卡槽 OMAPI、USB CCID 外置读卡器与 BLE 蓝牙写卡器',
+                              ),
+                              (
+                                Icons.verified_user_outlined,
+                                '读取芯片与下载 eSIM',
+                                '自动识别芯片 EID、剩余闪存与已安装 Profile 列表',
+                              ),
+                              (
+                                Icons.event_repeat_rounded,
+                                '登记保号与防误删绑定',
+                                '在「金库诊断」配置保号周期提醒与重要账号绑定保护',
+                              ),
+                            ]
+                          : const [
+                              (
+                                Icons.sim_card_outlined,
+                                'Connect a reader channel',
+                                'Use built-in OMAPI SIM slots, USB CCID, or BLE smart-card readers',
+                              ),
+                              (
+                                Icons.verified_user_outlined,
+                                'Read chip & install eSIM',
+                                'Inspect EID, free NVRAM capacity, and installed profiles',
+                              ),
+                              (
+                                Icons.event_repeat_rounded,
+                                'Set keep-alive & bindings',
+                                'Track expiry cycles and bound accounts in Vault & Diagnostics',
+                              ),
+                            ],
                     ),
                     ReaderDiagnosticsView(onRescanRequested: onReadersLoaded),
                     const SizedBox(height: 18),
@@ -490,7 +531,7 @@ class UnsupportedCardState extends StatelessWidget {
             icon: const Icon(Icons.wifi_calling_3_rounded, size: 18),
             label: Text(l10n.voWifiWiFiCalling),
             style: FilledButton.styleFrom(
-              backgroundColor: tokens.success,
+              backgroundColor: tokens.successSolid,
               foregroundColor: tokens.switchThumbOn,
             ),
           ),
@@ -702,29 +743,205 @@ class NotLoadedState extends StatelessWidget {
 
 class NoProfilesState extends StatelessWidget {
   final VoidCallback onRefresh;
+  final VoidCallback? onDownloadProfile;
 
-  const NoProfilesState({super.key, required this.onRefresh});
+  const NoProfilesState({
+    super.key,
+    required this.onRefresh,
+    this.onDownloadProfile,
+  });
 
   @override
   Widget build(BuildContext context) {
     final tokens = PilotThemeTokens.of(context);
     final l10n = AppLocalizations.of(context)!;
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
 
-    return ColumnStateMessage(
-      icon: Icon(
-        Icons.sim_card_alert_outlined,
-        size: 46,
-        color: tokens.textSecondary,
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        24,
+        20,
+        MediaQuery.paddingOf(context).bottom + 96,
       ),
-      title: l10n.noProfilesInstalled,
-      subtitle: l10n.noProfilesInstalledSubtitle,
-      actions: [
-        OutlinedButton.icon(
-          onPressed: onRefresh,
-          icon: const Icon(Icons.refresh_rounded, size: 18),
-          label: Text(l10n.refresh),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              PilotIconBox(
+                icon: Icons.sim_card_download_outlined,
+                tone: tokens.primary,
+                size: 56,
+                iconSize: 28,
+              ),
+              const SizedBox(height: 14),
+              Text(
+                l10n.noProfilesInstalled,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: tokens.textPrimary,
+                  letterSpacing: -0.3,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                l10n.noProfilesInstalledSubtitle,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.45,
+                  color: tokens.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 16),
+              _TitaniumOnboardingStepsCard(
+                steps: isZh
+                    ? const [
+                        (
+                          Icons.qr_code_scanner_rounded,
+                          '准备 LPA:1\$ 激活码或二维码',
+                          '支持相机扫码、相册图片识别或剪贴板一键填入',
+                        ),
+                        (
+                          Icons.fact_check_outlined,
+                          '预检运营商与芯片剩余空间',
+                          '写入前可预览运营商信息，随时可安全返回释放会话',
+                        ),
+                        (
+                          Icons.notifications_active_outlined,
+                          '启用驻网并登记保号周期',
+                          '写入后可在卡片菜单中关联保号账本、代理节点与服务绑定',
+                        ),
+                      ]
+                    : const [
+                        (
+                          Icons.qr_code_scanner_rounded,
+                          'Scan QR or paste LPA:1\$ code',
+                          'Supports camera QR, gallery image, or clipboard import',
+                        ),
+                        (
+                          Icons.fact_check_outlined,
+                          'Preview carrier & free NVRAM',
+                          'Verify carrier metadata before writing to the eUICC chip',
+                        ),
+                        (
+                          Icons.notifications_active_outlined,
+                          'Enable & set keep-alive cycle',
+                          'Track expiry reminders, proxy linkage, and account bindings',
+                        ),
+                      ],
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                alignment: WrapAlignment.center,
+                children: [
+                  if (onDownloadProfile != null)
+                    SizedBox(
+                      height: 44,
+                      child: FilledButton.icon(
+                        onPressed: onDownloadProfile,
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: Text(l10n.downloadProfileTitle),
+                      ),
+                    ),
+                  PilotSecondaryButton(
+                    onPressed: onRefresh,
+                    icon: Icons.refresh_rounded,
+                    label: l10n.refresh,
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
-      ],
+      ),
+    );
+  }
+}
+
+class _TitaniumOnboardingStepsCard extends StatelessWidget {
+  const _TitaniumOnboardingStepsCard({required this.steps});
+
+  final List<(IconData, String, String)> steps;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = PilotThemeTokens.of(context);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.cardRadius),
+        border: Border.all(color: tokens.border),
+      ),
+      child: Column(
+        children: [
+          for (var i = 0; i < steps.length; i++) ...[
+            if (i > 0) ...[
+              const SizedBox(height: 10),
+              Divider(height: 1, color: tokens.borderSubtle),
+              const SizedBox(height: 10),
+            ],
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                PilotIconBox(
+                  icon: steps[i].$1,
+                  tone: tokens.accentForIndex(i),
+                  size: 34,
+                  iconSize: 17,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: '0${i + 1}  ',
+                              style: tokens.tabularStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                color: tokens.primary,
+                              ),
+                            ),
+                            TextSpan(
+                              text: steps[i].$2,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: tokens.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        steps[i].$3,
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.4,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

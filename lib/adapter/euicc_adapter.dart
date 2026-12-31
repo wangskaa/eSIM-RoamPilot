@@ -247,6 +247,9 @@ class BaseChannel implements Channel {
     }
   }
 
+  /// Closes the logical channel without any deferred reuse grace timer.
+  Future<void> closeImmediate() => close();
+
   @override
   Future<Uint8List> transmit(
     int cla,

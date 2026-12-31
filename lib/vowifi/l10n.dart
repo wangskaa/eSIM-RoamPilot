@@ -118,6 +118,10 @@ String localizedVoWifiError(
   "Unknown Wi-Fi calling callback" => voWifiL10n(
     context,
   ).voWifiUnknownWiFiCallingCallback,
+  "The SIM reader is busy. Finish the current operation and try again." =>
+    Localizations.maybeLocaleOf(context)?.languageCode.startsWith('zh') == true
+        ? '读卡器正在刷新卡片状态，请稍候 2 秒再试。'
+        : message,
   _ =>
     message.startsWith('SIM status ')
         ? voWifiL10n(context).voWifiSimStatus(message.substring(11))

@@ -116,6 +116,14 @@ class TelegramBotClientTest {
         assertTrue(html.contains("Elisa &lt;EE&gt;"))
         assertTrue(html.contains("Google&amp;Co"))
         assertTrue(html.contains("&lt;fast&gt;"))
+
+        val prefixedHtml = TelegramBotClient.htmlSmsMessages(
+            "Google",
+            "Your Google verification code is G-482910.",
+            origin,
+        ).single()
+        assertTrue(prefixedHtml.contains("[ G-482 • 910 ]"))
+        assertTrue(prefixedHtml.contains("<code>482910</code>"))
     }
 
     @Test

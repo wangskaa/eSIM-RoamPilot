@@ -29,6 +29,25 @@ internal class VowifiAndroidAudio(
         private const val TAG = "VowifiAndroidAudio"
         private const val SAMPLE_RATE = 8_000
         private const val FRAME_BYTES = 320 // 160 signed16 samples = 20 ms @ 8 kHz
+
+        internal fun selectPreferredCommunicationDeviceType(
+            availableTypes: Iterable<Int>,
+            speakerEnabled: Boolean,
+        ): Int? {
+            val types = availableTypes.toSet()
+            if (speakerEnabled) {
+                return AudioDeviceInfo.TYPE_BUILTIN_SPEAKER.takeIf { it in types }
+            }
+            val headsetAndEarpieceOrder = listOf(
+                AudioDeviceInfo.TYPE_BLE_HEADSET,
+                AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                AudioDeviceInfo.TYPE_USB_HEADSET,
+                AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                AudioDeviceInfo.TYPE_BUILTIN_EARPIECE,
+            )
+            return headsetAndEarpieceOrder.firstOrNull { it in types }
+        }
     }
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -87,15 +106,30 @@ internal class VowifiAndroidAudio(
     }
 
     fun controlState(): Map<String, Any> {
+        val devType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            audioManager.communicationDevice?.type
+        } else {
+            null
+        }
         val isSpeaker = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            audioManager.communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            devType == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
         } else {
             @Suppress("DEPRECATION")
             audioManager.isSpeakerphoneOn
         }
+        val route = when {
+            isSpeaker -> "speaker"
+            devType == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                devType == AudioDeviceInfo.TYPE_BLE_HEADSET -> "bluetooth"
+            devType == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                devType == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                devType == AudioDeviceInfo.TYPE_USB_HEADSET -> "headset"
+            else -> "earpiece"
+        }
         return mapOf(
             "muted" to muted.get(),
             "speaker" to isSpeaker,
+            "route" to route,
         )
     }
 
@@ -270,14 +304,12 @@ internal class VowifiAndroidAudio(
     private fun applySpeakerRouteLocked(enabled: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val devices = audioManager.availableCommunicationDevices
-            val target = if (enabled) {
-                devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-            } else {
-                devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
-                    ?: devices.firstOrNull {
-                        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                            it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET
-                    }
+            val preferredType = selectPreferredCommunicationDeviceType(
+                devices.map { it.type },
+                speakerEnabled = enabled,
+            )
+            val target = preferredType?.let { wanted ->
+                devices.firstOrNull { it.type == wanted }
             }
             if (target != null) {
                 runCatching { audioManager.setCommunicationDevice(target) }
@@ -286,7 +318,16 @@ internal class VowifiAndroidAudio(
             }
         } else {
             @Suppress("DEPRECATION")
-            runCatching { audioManager.isSpeakerphoneOn = enabled }
+            runCatching {
+                audioManager.isSpeakerphoneOn = enabled
+                if (!enabled && audioManager.isBluetoothScoAvailableOffCall) {
+                    audioManager.startBluetoothSco()
+                    audioManager.isBluetoothScoOn = true
+                } else if (enabled && audioManager.isBluetoothScoOn) {
+                    audioManager.isBluetoothScoOn = false
+                    audioManager.stopBluetoothSco()
+                }
+            }
         }
         updateProximityWakeLockLocked()
     }

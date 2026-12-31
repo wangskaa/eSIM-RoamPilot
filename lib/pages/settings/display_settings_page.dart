@@ -81,10 +81,9 @@ class DisplaySettingsPage extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: BorderRadius.circular(tokens.cardRadius),
-        border: Border.all(color: tokens.border, width: 1.0),
+      decoration: tokens.heroCockpitDecoration(
+        radius: tokens.cardRadius,
+        active: true,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -155,6 +154,69 @@ class DisplaySettingsPage extends StatelessWidget {
                 icon: Icons.dark_mode_rounded,
               ),
             ],
+          ),
+          const SizedBox(height: 12),
+          AnimatedContainer(
+            duration: PilotThemeTokens.motionDuration(context, 160),
+            curve: Curves.easeOutCubic,
+            padding: EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: settings.compactProfileCards ? 7.5 : 11,
+            ),
+            decoration: tokens.elevatedCardDecoration(
+              radius: tokens.mediumRadius,
+            ),
+            child: Row(
+              children: [
+                const IsoCountryBadge(isoCode: 'HK', compact: true),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'ClubSim HK · 实时排版预览',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: settings.compactProfileCards ? 13 : 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                      if (!settings.compactProfileCards) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          'CSL · …9818 · 标准双层主副座舱',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tokens.tabularStyle(
+                            fontSize: 11.5,
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2.5,
+                  ),
+                  decoration: tokens.keycapDecoration(radius: 6),
+                  child: Text(
+                    settings.compactProfileCards ? '52dp' : '2-Line',
+                    style: tokens.tabularStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: tokens.primary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -245,6 +307,7 @@ class DisplaySettingsPage extends StatelessWidget {
     String? subtitle,
     required Widget child,
     VoidCallback? onTap,
+    bool stackOnNarrow = false,
     EdgeInsetsGeometry padding = const EdgeInsets.symmetric(
       horizontal: 16,
       vertical: 14,
@@ -258,39 +321,64 @@ class DisplaySettingsPage extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: padding,
-          child: Row(
-            children: [
-              icon,
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+              final shouldStack =
+                  stackOnNarrow && (box.maxWidth < 330 || textScale > 1.22);
+              final titleBlock = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 2),
                     Text(
-                      title,
+                      subtitle,
                       style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w600,
-                        color: tokens.textPrimary,
+                        fontSize: 12,
+                        color: tokens.textSecondary,
+                        height: 1.35,
                       ),
                     ),
-                    if (subtitle != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: tokens.textSecondary,
-                          height: 1.35,
-                        ),
-                      ),
-                    ],
                   ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              child,
-            ],
+                ],
+              );
+              if (shouldStack) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        icon,
+                        const SizedBox(width: 14),
+                        Expanded(child: titleBlock),
+                      ],
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 52, top: 10),
+                      child: child,
+                    ),
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  icon,
+                  const SizedBox(width: 14),
+                  Expanded(child: titleBlock),
+                  const SizedBox(width: 8),
+                  child,
+                ],
+              );
+            },
           ),
         ),
       ),
@@ -327,7 +415,7 @@ class DisplaySettingsPage extends StatelessWidget {
         elevation: 8,
         onSelected: onChanged,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 44),
+          constraints: const BoxConstraints(minHeight: 44, maxWidth: 168),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: tokens.cockpitSurface,
@@ -339,6 +427,8 @@ class DisplaySettingsPage extends StatelessWidget {
             children: [
               Flexible(
                 child: DefaultTextStyle.merge(
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: tokens.textPrimary,
                     fontSize: 13,
@@ -430,6 +520,7 @@ class DisplaySettingsPage extends StatelessWidget {
 
     return _buildResponsiveTile(
       context,
+      stackOnNarrow: true,
       icon: _sectionIcon(tokens.secondary, Icons.data_usage_rounded),
       title: l10n.sizeDisplayUnit,
       subtitle: l10n.sizeDisplayUnitSubtitle,
@@ -486,6 +577,7 @@ class DisplaySettingsPage extends StatelessWidget {
 
     return _buildResponsiveTile(
       context,
+      stackOnNarrow: true,
       icon: _sectionIcon(tokens.info, Icons.phone_iphone_rounded),
       title: l10n.phoneFormat,
       subtitle: l10n.phoneFormatSubtitle,

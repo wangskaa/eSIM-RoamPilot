@@ -1,4 +1,3 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -113,8 +112,8 @@ void main() {
           closeTo(keypad.center.dx - bar.center.dx, .1),
         );
         for (final entry in [
-          (recents, 'Recents', CupertinoIcons.clock_fill),
-          (keypad, 'Keypad', CupertinoIcons.circle_grid_3x3_fill),
+          (recents, 'Recents', Icons.history_rounded),
+          (keypad, 'Keypad', Icons.dialpad_rounded),
         ]) {
           final label = tester.getRect(find.text(entry.$2));
           final icon = tester.getRect(find.byIcon(entry.$3));

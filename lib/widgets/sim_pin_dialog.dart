@@ -310,11 +310,12 @@ class _SimPinDialogState extends State<SimPinDialog> {
     required String label,
     required String hint,
     required bool obscure,
+    int previewSlots = 4,
     bool showVisibilityToggle = true,
   }) {
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 244),
+        constraints: const BoxConstraints(maxWidth: 268),
         child: Column(
           children: [
             Text(
@@ -325,9 +326,52 @@ class _SimPinDialogState extends State<SimPinDialog> {
                 color: tokens.textSecondary,
               ),
             ),
-            const SizedBox(height: 5),
+            const SizedBox(height: 8),
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: controller,
+              builder: (context, val, _) {
+                final text = val.text.trim();
+                final slotCount = text.length > previewSlots
+                    ? text.length.clamp(previewSlots, 8)
+                    : previewSlots;
+                return FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var i = 0; i < slotCount; i++) ...[
+                        if (i > 0) const SizedBox(width: 6),
+                        Container(
+                          width: slotCount > 6 ? 26 : 34,
+                          height: slotCount > 6 ? 32 : 38,
+                          alignment: Alignment.center,
+                          decoration: tokens.keycapDecoration(
+                            radius: 8,
+                            active:
+                                i == text.length ||
+                                (text.length == slotCount &&
+                                    i == slotCount - 1),
+                          ),
+                          child: Text(
+                            i < text.length
+                                ? (obscure ? '•' : text[i])
+                                : '',
+                            style: tokens.tabularStyle(
+                              fontSize: slotCount > 6 ? 13.5 : 15.5,
+                              fontWeight: FontWeight.w800,
+                              color: tokens.primary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 8),
             SizedBox(
-              height: 48,
+              height: 46,
               child: TextField(
                 controller: controller,
                 enabled: !_busy,
@@ -335,9 +379,9 @@ class _SimPinDialogState extends State<SimPinDialog> {
                 textAlign: TextAlign.center,
                 keyboardType: TextInputType.number,
                 style: tokens.tabularStyle(
-                  fontSize: 17,
+                  fontSize: 16.5,
                   fontWeight: FontWeight.w800,
-                  letterSpacing: 4.5,
+                  letterSpacing: 4.0,
                   color: tokens.textPrimary,
                 ),
                 inputFormatters: [
@@ -347,7 +391,7 @@ class _SimPinDialogState extends State<SimPinDialog> {
                 decoration: InputDecoration(
                   hintText: hint,
                   hintStyle: tokens.tabularStyle(
-                    fontSize: 14,
+                    fontSize: 13.5,
                     letterSpacing: 2.5,
                     color: tokens.textTertiary,
                   ),
@@ -443,13 +487,42 @@ class _SimPinDialogState extends State<SimPinDialog> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          widget.reader.name.split('|').first.trim(),
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: tokens.textSecondary,
-                          ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                widget.reader.name.split('|').first.trim(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: tokens.textSecondary,
+                                ),
+                              ),
+                            ),
+                            if (_status?.remainingAttempts != null) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: tokens.semanticPillDecoration(
+                                  stateTone,
+                                  radius: 6,
+                                ),
+                                child: Text(
+                                  '余 ${_status!.remainingAttempts} 次',
+                                  style: tokens.tabularStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: stateTone,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                         const SizedBox(height: 2),
                         Text(
@@ -499,6 +572,7 @@ class _SimPinDialogState extends State<SimPinDialog> {
                 label: '8 位 PUK 解锁码',
                 hint: '••••••••',
                 obscure: false,
+                previewSlots: 8,
                 showVisibilityToggle: false,
               ),
               const SizedBox(height: 12),
@@ -599,19 +673,25 @@ class _SimPinDialogState extends State<SimPinDialog> {
             ],
             if (_mode == 0) ...[
               const SizedBox(height: 8),
-              Row(
+              PilotAdaptiveRow(
+                minWidth: 285,
+                maxInlineScale: 1.18,
+                runSpacing: 8,
                 children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: _busy ? null : () => _setPinEnabled(false),
-                      child: const Text('关闭 PIN 保护'),
+                  OutlinedButton(
+                    onPressed: _busy ? null : () => _setPinEnabled(false),
+                    child: const Text(
+                      '关闭 PIN 保护',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: _busy ? null : () => _setPinEnabled(true),
-                      child: const Text('开启 PIN 保护'),
+                  OutlinedButton(
+                    onPressed: _busy ? null : () => _setPinEnabled(true),
+                    child: const Text(
+                      '开启 PIN 保护',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ],

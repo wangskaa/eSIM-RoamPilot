@@ -9,6 +9,7 @@ import '../theme/pilot_theme_tokens.dart';
 import '../utils/size_formatter.dart';
 import '../widgets/common/loading_spinner.dart';
 import '../widgets/common/pilot_visuals.dart';
+import '../widgets/common/simple_dialog_container.dart';
 import '../widgets/styled_header_scaffold.dart';
 
 /// Offline toolbox uniting:
@@ -147,12 +148,15 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage> {
       }
     }
 
+    Animation<double>? routeAnim;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setModal) {
+      builder: (ctx) {
+        routeAnim = ModalRoute.of(ctx)?.animation;
+        return StatefulBuilder(
+          builder: (context, setModal) {
           final tokens = PilotThemeTokens.of(context);
           final snippet = renderSnippet(platform, policyCtrl.text);
           return SafeArea(
@@ -275,9 +279,10 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage> {
             ),
           );
         },
-      ),
+        );
+      },
     );
-    policyCtrl.dispose();
+    disposeControllersAfterModal(routeAnim, [policyCtrl]);
   }
 
   @override
@@ -355,39 +360,36 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage> {
                 ),
               ),
               const SizedBox(height: 10),
-              Row(
+              PilotAdaptiveRow(
+                minWidth: 285,
+                spacing: 10,
                 children: [
-                  Expanded(
-                    child: PilotLabeledField(
-                      label: 'MCC (3 位国家码)',
-                      child: TextField(
-                        controller: _mccInput,
-                        keyboardType: TextInputType.number,
-                        maxLength: 3,
-                        style: tokens.tabularStyle(fontSize: 13.5),
-                        decoration: const InputDecoration(
-                          hintText: '如 234',
-                          counterText: '',
-                        ),
-                        onChanged: (_) => setState(() {}),
+                  PilotLabeledField(
+                    label: 'MCC (3 位国家码)',
+                    child: TextField(
+                      controller: _mccInput,
+                      keyboardType: TextInputType.number,
+                      maxLength: 3,
+                      style: tokens.tabularStyle(fontSize: 13.5),
+                      decoration: const InputDecoration(
+                        hintText: '如 234',
+                        counterText: '',
                       ),
+                      onChanged: (_) => setState(() {}),
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: PilotLabeledField(
-                      label: 'MNC (2-3 位网络码)',
-                      child: TextField(
-                        controller: _mncInput,
-                        keyboardType: TextInputType.number,
-                        maxLength: 3,
-                        style: tokens.tabularStyle(fontSize: 13.5),
-                        decoration: const InputDecoration(
-                          hintText: '如 15',
-                          counterText: '',
-                        ),
-                        onChanged: (_) => setState(() {}),
+                  PilotLabeledField(
+                    label: 'MNC (2-3 位网络码)',
+                    child: TextField(
+                      controller: _mncInput,
+                      keyboardType: TextInputType.number,
+                      maxLength: 3,
+                      style: tokens.tabularStyle(fontSize: 13.5),
+                      decoration: const InputDecoration(
+                        hintText: '如 15',
+                        counterText: '',
                       ),
+                      onChanged: (_) => setState(() {}),
                     ),
                   ),
                 ],
@@ -407,8 +409,8 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage> {
                   child: Row(
                     children: [
                       Expanded(
-                        child: SelectableText(
-                          customEpdg,
+                        child: Text(
+                          customEpdg.replaceAll('.', '.\u200B'),
                           style: tokens.tabularStyle(
                             fontSize: 12,
                             color: tokens.primary,
@@ -451,7 +453,7 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage> {
         ),
         const SizedBox(height: 12),
         SizedBox(
-          height: 40,
+          height: 44,
           child: TextField(
             controller: _carrierSearch,
             decoration: InputDecoration(
@@ -461,7 +463,7 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage> {
                 color: tokens.textSecondary,
               ),
               hintText: '搜索运营商、品牌、PLMN 或 APN…',
-              contentPadding: EdgeInsets.zero,
+              contentPadding: const EdgeInsets.symmetric(vertical: 10),
             ),
             onChanged: (_) => setState(() {}),
           ),
@@ -518,26 +520,46 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage> {
                   ),
                 ],
                 const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    ActionChip(
-                      avatar: const Icon(Icons.copy_rounded, size: 14),
-                      label: Text('APN: ${c.apn}'),
+                LayoutBuilder(
+                  builder: (context, box) {
+                    final apnBtn = PilotSecondaryButton(
+                      compact: true,
+                      expand: true,
+                      icon: Icons.copy_rounded,
+                      label: 'APN: ${c.apn}',
                       onPressed: () => _copy(c.apn, 'APN'),
-                    ),
-                    ActionChip(
-                      avatar: const Icon(Icons.alt_route_rounded, size: 14),
-                      label: const Text('生成分流规则'),
+                    );
+                    final ruleBtn = PilotSecondaryButton(
+                      compact: true,
+                      expand: true,
+                      icon: Icons.alt_route_rounded,
+                      label: '生成分流规则',
                       onPressed: () => _showProxyRuleGeneratorSheet(
                         carrierTitle: '${c.carrierName} (${c.countryCode})',
                         mcc: c.mcc,
                         mnc: c.mnc,
                         epdgFqdn: c.epdgFqdn,
                       ),
-                    ),
-                  ],
+                    );
+                    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+                    if (box.maxWidth < 290 || textScale > 1.2) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          apnBtn,
+                          const SizedBox(height: 6),
+                          ruleBtn,
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(flex: 58, child: apnBtn),
+                        const SizedBox(width: 8),
+                        Expanded(flex: 42, child: ruleBtn),
+                      ],
+                    );
+                  },
                 ),
                 const SizedBox(height: 8),
                 Container(
@@ -559,8 +581,8 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage> {
                       ),
                       const SizedBox(width: 6),
                       Expanded(
-                        child: SelectableText(
-                          c.epdgFqdn,
+                        child: Text(
+                          c.epdgFqdn.replaceAll('.', '.\u200B'),
                           style: tokens.tabularStyle(
                             fontSize: 11.5,
                             color: tokens.textPrimary,
@@ -626,47 +648,43 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage> {
                 style: TextStyle(fontSize: 12, color: tokens.textSecondary),
               ),
               const SizedBox(height: 8),
-              Row(
+              PilotAdaptiveRow(
+                minWidth: 320,
+                runSpacing: 8,
+                flexes: const [62, 38],
                 children: [
-                  Expanded(
-                    flex: 62,
-                    child: SizedBox(
-                      height: 42,
-                      child: TextField(
-                        controller: _sizeSearch,
-                        decoration: InputDecoration(
-                          prefixIcon: Icon(
-                            Icons.search_rounded,
-                            size: 18,
-                            color: tokens.textSecondary,
-                          ),
-                          hintText: '搜索运营商 / SM-DP+',
-                          contentPadding: EdgeInsets.zero,
+                  SizedBox(
+                    height: 44,
+                    child: TextField(
+                      controller: _sizeSearch,
+                      decoration: InputDecoration(
+                        prefixIcon: Icon(
+                          Icons.search_rounded,
+                          size: 18,
+                          color: tokens.textSecondary,
                         ),
-                        onChanged: (_) => setState(() {}),
+                        hintText: '搜索运营商 / SM-DP+',
+                        contentPadding: const EdgeInsets.symmetric(vertical: 10),
                       ),
+                      onChanged: (_) => setState(() {}),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    flex: 38,
-                    child: SizedBox(
-                      height: 42,
-                      child: TextField(
-                        controller: _freeKbInput,
-                        keyboardType: TextInputType.number,
-                        style: tokens.tabularStyle(fontSize: 13),
-                        decoration: const InputDecoration(
-                          hintText: '剩余 KB',
-                          prefixText: '余 ',
-                          suffixText: ' KB',
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 10,
-                          ),
+                  SizedBox(
+                    height: 44,
+                    child: TextField(
+                      controller: _freeKbInput,
+                      keyboardType: TextInputType.number,
+                      style: tokens.tabularStyle(fontSize: 13),
+                      decoration: const InputDecoration(
+                        hintText: '剩余 KB',
+                        prefixText: '余 ',
+                        suffixText: ' KB',
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 10,
                         ),
-                        onChanged: (_) => setState(() {}),
                       ),
+                      onChanged: (_) => setState(() {}),
                     ),
                   ),
                 ],
@@ -781,14 +799,7 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage> {
                                         tokens.danger,
                                         radius: 5,
                                       )
-                                    : (exact
-                                          ? tokens.semanticPillDecoration(
-                                              tokens.secondary,
-                                              radius: 5,
-                                            )
-                                          : tokens.neutralPillDecoration(
-                                              radius: 5,
-                                            )),
+                                    : tokens.neutralPillDecoration(radius: 5),
                                 child: Text(
                                   fits == false
                                       ? '空间不足'
@@ -798,9 +809,7 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage> {
                                     fontWeight: FontWeight.w700,
                                     color: fits == false
                                         ? tokens.danger
-                                        : (exact
-                                              ? tokens.secondary
-                                              : tokens.textSecondary),
+                                        : tokens.textSecondary,
                                   ),
                                 ),
                               ),
@@ -986,15 +995,25 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage> {
                           label: const Text('存入待激活库'),
                         ),
                         if (widget.onInstallLpa != null)
-                          FilledButton.icon(
-                            onPressed: () =>
-                                widget.onInstallLpa!(item.canonical),
-                            icon: const Icon(
-                              Icons.sim_card_download_outlined,
-                              size: 18,
-                            ),
-                            label: const Text('写入当前读卡器'),
-                          ),
+                          parsedList.length == 1
+                              ? FilledButton.icon(
+                                  onPressed: () =>
+                                      widget.onInstallLpa!(item.canonical),
+                                  icon: const Icon(
+                                    Icons.sim_card_download_outlined,
+                                    size: 18,
+                                  ),
+                                  label: const Text('写入当前读卡器'),
+                                )
+                              : OutlinedButton.icon(
+                                  onPressed: () =>
+                                      widget.onInstallLpa!(item.canonical),
+                                  icon: const Icon(
+                                    Icons.sim_card_download_outlined,
+                                    size: 18,
+                                  ),
+                                  label: const Text('写入当前读卡器'),
+                                ),
                         OutlinedButton.icon(
                           onPressed: () => _copy(item.canonical, 'LPA'),
                           icon: const Icon(Icons.copy_rounded, size: 16),

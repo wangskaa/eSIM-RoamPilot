@@ -156,7 +156,7 @@ type HubServer struct {
 }
 
 var (
-	otpKeywordRe     = regexp.MustCompile(`(?i)(?:验证码|驗證碼|动态码|校验码|安全码|认证码|確認コード|認証コード|코드|\b(?:verification\s*code|security\s*code|auth(?:entication)?\s*code|confirmation\s*code|login\s*code|one-time\s*password|passcode|otp|pin|code)\b)[^\d\r\n]{0,20}?((?:(?-i:[A-Z])-)?[0-9]{4,8})\b`)
+	otpKeywordRe     = regexp.MustCompile(`(?i)(?:验证码|驗證碼|动态码|校验码|安全码|认证码|確認コード|認証コード|코드|(?:^|[^A-Za-z])(?:verification\s*code|security\s*code|auth(?:entication)?\s*code|confirmation\s*code|login\s*code|one-time\s*password|passcode|otp|pin|code)\b)[^\d\r\n]{0,20}?((?:(?-i:[A-Z])-)?[0-9]{4,8})`)
 	otpPrefixedRe    = regexp.MustCompile(`\b([A-Z]-[0-9]{4,8})\b`)
 	otpDigitsRe      = regexp.MustCompile(`(?:^|[^0-9+¥￥$€£₩#.-])([0-9]{4,8})`)
 	otpCurrencyPreRe = regexp.MustCompile(`(?i)(?:[¥￥$€£₩#]|尾号|尾號|ending\s+in|\b(?:RMB|USD|CNY|HKD|GBP|EUR|TWD|JPY|SGD)|NT\$)\s*$`)
@@ -707,7 +707,10 @@ func (s *HubServer) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		s.recordEvent(ev)
 		kb := parseKeyboard(ev.ReplyMarkup)
 		s.appendChat("bot", nonEmpty(ev.Text, ev.Body), kb)
-		if strings.Contains(ev.Text, "切卡成功") || strings.Contains(ev.Text, "基带已注册") {
+		if strings.Contains(ev.Text, "切卡成功") ||
+			strings.Contains(ev.Text, "基带已注册") ||
+			strings.Contains(ev.Text, "基带驻网就绪") ||
+			strings.Contains(ev.Text, "IN SERVICE") {
 			s.notifyReadyWaiters(ev)
 		}
 		if desktopNotify && ev.Event == "gateway.notification" {
@@ -898,7 +901,9 @@ func (s *HubServer) discoverPhoneGateway(ctx context.Context) string {
 			}
 			_, _ = io.Copy(io.Discard, io.LimitReader(helloResp.Body, 4096))
 			helloResp.Body.Close()
-			if !strings.Contains(helloResp.Header.Get("Server"), "eSIM-RoamPilot Gateway") {
+			serverHdr := helloResp.Header.Get("Server")
+			if !strings.Contains(serverHdr, "SimPilot Gateway") &&
+				!strings.Contains(serverHdr, "eSIM-RoamPilot Gateway") {
 				return
 			}
 

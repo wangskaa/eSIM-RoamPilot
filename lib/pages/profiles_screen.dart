@@ -92,6 +92,7 @@ import '../services/card_vault_service.dart';
 import '../services/profile_size_prediction_service.dart';
 import 'card_ledger_page.dart';
 import 'card_tools_hub_page.dart';
+import 'dormant_vault_page.dart';
 import 'plain_sim_inspector_page.dart';
 
 enum ReaderStatus {
@@ -883,6 +884,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     });
 
     AppSettings().addListener(_onSettingsChanged);
+    CardLedgerService.revision.addListener(_onLedgerRevisionChanged);
     BleManager().addListener(_onBleManagerChanged);
     NotificationService().isProcessing.addListener(_onProcessingChanged);
     _remoteSyncCoordinator = RemoteCardStateSyncCoordinator(
@@ -1031,6 +1033,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       _onRemoteCardStateChanged,
     );
     BleManager().removeListener(_onBleManagerChanged);
+    CardLedgerService.revision.removeListener(_onLedgerRevisionChanged);
     AppSettings().removeListener(_onSettingsChanged);
     NotificationService().isProcessing.removeListener(_onProcessingChanged);
     _readerEids.dispose();
@@ -1040,6 +1043,15 @@ class _ProfilesScreenState extends State<ProfilesScreen>
   final ValueNotifier<Map<String, String>> _readerEids = ValueNotifier({});
 
   bool _lastIsProcessing = false;
+  void _onLedgerRevisionChanged() {
+    if (!mounted) return;
+    if (AppSettings().profileSortType == ProfileSortType.keepAlive) {
+      setState(() {
+        _filteredProfiles = null;
+      });
+    }
+  }
+
   void _onProcessingChanged() {
     if (!mounted) return;
     final v = NotificationService().isProcessing.value;
@@ -2902,7 +2914,22 @@ class _ProfilesScreenState extends State<ProfilesScreen>
         return ListenableBuilder(
           listenable: settings,
           builder: (ctx, _) {
-            final tokens = PilotThemeTokens.of(ctx);
+            final platformDark =
+                MediaQuery.platformBrightnessOf(ctx) == Brightness.dark;
+            final resolvedDark = switch (settings.themeMode) {
+              ThemeMode.dark => true,
+              ThemeMode.light => false,
+              ThemeMode.system => platformDark,
+            };
+            final tokens = PilotThemeTokens.resolve(
+              preset: settings.themePreset,
+              isDark: resolvedDark,
+            );
+            final sheetWidth = MediaQuery.sizeOf(ctx).width;
+            final textScale = MediaQuery.textScalerOf(ctx).scale(1.0);
+            final gridCols = sheetWidth < 340 ? 1 : 2;
+            final tileExtent = (68.0 + (textScale > 1.0 ? (textScale - 1.0) * 34.0 : 0.0))
+                .clamp(68.0, 96.0);
             final modeLabel = switch (settings.themeMode) {
               ThemeMode.system => '跟随系统',
               ThemeMode.light => '陶瓷白钛',
@@ -3018,18 +3045,17 @@ class _ProfilesScreenState extends State<ProfilesScreen>
                   border: Border.all(color: tokens.border),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(
-                        alpha: tokens.isDark ? 0.45 : 0.12,
-                      ),
+                      color: tokens.cardShadow,
                       blurRadius: 28,
                       offset: const Offset(0, 10),
                     ),
                   ],
                 ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
                     Center(
                       child: Container(
                         width: 38,
@@ -3083,16 +3109,66 @@ class _ProfilesScreenState extends State<ProfilesScreen>
                       ],
                     ),
                     const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: tokens.recessedBayDecoration(
+                        radius: tokens.mediumRadius,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '三态外观直选舱',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 7),
+                          PilotSegmentedBar(
+                            compact: true,
+                            selectedIndex: switch (settings.themeMode) {
+                              ThemeMode.dark => 0,
+                              ThemeMode.light => 1,
+                              ThemeMode.system => 2,
+                            },
+                            onChanged: (idx) {
+                              settings.setThemeMode(switch (idx) {
+                                0 => ThemeMode.dark,
+                                1 => ThemeMode.light,
+                                _ => ThemeMode.system,
+                              });
+                            },
+                            items: const [
+                              PilotSegmentItem(
+                                label: '黑曜暗钛',
+                                icon: Icons.dark_mode_rounded,
+                              ),
+                              PilotSegmentItem(
+                                label: '陶瓷白钛',
+                                icon: Icons.light_mode_rounded,
+                              ),
+                              PilotSegmentItem(
+                                label: '跟随系统',
+                                icon: Icons.brightness_auto_rounded,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
                     GridView.builder(
                       shrinkWrap: true,
                       physics: const NeverScrollableScrollPhysics(),
                       itemCount: tiles.length,
                       gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
+                          SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: gridCols,
                             mainAxisSpacing: 8,
                             crossAxisSpacing: 8,
-                            mainAxisExtent: 68,
+                            mainAxisExtent: tileExtent,
                           ),
                       itemBuilder: (ctx, i) {
                         final item = tiles[i];
@@ -3168,6 +3244,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
                       },
                     ),
                   ],
+                  ),
                 ),
               ),
             );
@@ -3535,8 +3612,6 @@ class _ProfilesScreenState extends State<ProfilesScreen>
   }
 
   Future<void> _toggleProfile(EuiccProfile p, bool enable) async {
-    if (!await _confirmStopVoWifiAndContinue()) return;
-    if (!mounted) return;
     final isProcessingNotifs = NotificationService().isProcessing.value;
     final isSwitching = _isSwitching || ProfilesScreen.isSwitchingGlobal;
 
@@ -3557,6 +3632,9 @@ class _ProfilesScreenState extends State<ProfilesScreen>
 
     final reader = _selectedReader;
     if (reader == null) return;
+
+    if (!await _confirmStopVoWifiAndContinue()) return;
+    if (!mounted) return;
 
     if (reader.source is SeHalAdapter) {
       final l10n = AppLocalizations.of(context)!;
@@ -3785,6 +3863,14 @@ class _ProfilesScreenState extends State<ProfilesScreen>
                         RemoteGatewayService.instance
                             .cancelPendingKeepAliveRestoreForUserSelection(),
                       );
+                      unawaited(
+                        RemoteGatewayService.instance
+                            .cancelTemporarySessionForManualSwitch(
+                              enabledIccid: p.iccid,
+                              enabledAlias: p.displayName,
+                            )
+                            .catchError((Object _) {}),
+                      );
                     }
                     if (isRefresh) {
                       refreshRequested = true;
@@ -3917,6 +4003,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
         state.lastError = null;
         state.hasBeenLoaded = true;
       });
+      unawaited(HapticFeedback.mediumImpact());
       final verifiedEid = _eid;
       final verifiedInfo2 = _info2;
       if (verifiedEid != null) {
@@ -4344,9 +4431,11 @@ class _ProfilesScreenState extends State<ProfilesScreen>
   Future<void> _deleteProfile(EuiccProfile p) async {
     if (_rejectVoWifiConflict()) return;
     List<BoundServiceEntry> boundServices = const [];
+    var bindingReadFailed = false;
     try {
       boundServices = await CardLedgerService().listBindingsForIccid(p.iccid);
     } catch (e) {
+      bindingReadFailed = true;
       _log.warning('Failed to check bound services before profile delete: $e');
     }
     if (!mounted) return;
@@ -4354,33 +4443,24 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     final baseDeleteMessage = AppLocalizations.of(
       context,
     )!.deleteProfileConfirmation(p.displayName);
-    final bindingWarning = boundServices.isEmpty
-        ? null
-        : '防误删警告：该卡在「服务绑定台账」中登记了 ${boundServices.length} 个重要服务：\n'
-              '${boundServices.map((b) => '• ${b.serviceName}${b.accountHint != null ? ' (${b.accountHint})' : ''}').join('\n')}\n\n'
-              '删除 Profile 后该号码将无法再接收验证码，请确认已完成换绑再删除！';
-    final deletePromptMessage = bindingWarning == null
-        ? baseDeleteMessage
-        : '$bindingWarning\n\n$baseDeleteMessage';
 
-    final confirmed = await _showPremiumConfirmDialog(
-      title: boundServices.isEmpty
-          ? AppLocalizations.of(context)!.deleteProfile
-          : '该卡已绑定重要服务',
-      message: deletePromptMessage,
-      confirmLabel: AppLocalizations.of(context)!.delete,
-      isDestructive: true,
+    final confirmed = await _showRichDeleteProfileDialog(
+      profile: p,
+      baseDeleteMessage: baseDeleteMessage,
+      boundServices: boundServices,
+      bindingReadFailed: bindingReadFailed,
+      step: 1,
     );
 
     if (confirmed != true) return;
     if (!mounted) return;
 
-    final secondConfirmed = await _showPremiumConfirmDialog(
-      title: AppLocalizations.of(context)!.deleteProfile,
-      message: deletePromptMessage,
-      confirmLabel: AppLocalizations.of(context)!.delete,
-      isDestructive: true,
-      swapButtons: true,
+    final secondConfirmed = await _showRichDeleteProfileDialog(
+      profile: p,
+      baseDeleteMessage: baseDeleteMessage,
+      boundServices: boundServices,
+      bindingReadFailed: bindingReadFailed,
+      step: 2,
     );
 
     if (secondConfirmed != true) return;
@@ -4468,12 +4548,20 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       }
     } catch (e) {
       if (reader.source is SeHalAdapter) {
+        final errorStr = e.toString().replaceFirst(
+          RegExp(r'^(Exception|StateError):\s*'),
+          '',
+        );
         if (mounted) {
-          setState(
-            () => _error = AppLocalizations.of(
-              context,
-            )!.seHalDeleteUnknown(e.toString()),
-          );
+          if (errorStr.contains('DELETE_FAILED:')) {
+            _showFailureModal('delete', errorStr);
+          } else {
+            _updateReaderState(
+              reader,
+              profiles: const [],
+              error: AppLocalizations.of(context)!.seHalDeleteUnknown(errorStr),
+            );
+          }
         }
       } else {
         _handleOperationError(reader, e, onRetry: () => _deleteProfile(p));
@@ -4499,7 +4587,6 @@ class _ProfilesScreenState extends State<ProfilesScreen>
           content: Text(
             AppLocalizations.of(context)!.notificationProcessingError,
           ),
-          backgroundColor: PilotThemeTokens.of(context).warning,
         ),
       );
       return;
@@ -4532,84 +4619,148 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       ),
     );
 
+    final hasRevertablePrimary =
+        (_profiles?.where((p) => p.enabled && p.iccid != profile.iccid).length ??
+                0) ==
+            1 ||
+        RemoteGatewayService.instance.hasActiveTemporarySession.value;
+
+    final tokens = PilotThemeTokens.of(context);
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+    final l10n = AppLocalizations.of(context)!;
+    final boundProxy = AppSettings().proxyNodeForIccid(profile.iccid);
+    final rawLoc = AppSettings().mockLocationForIccid(profile.iccid);
+    String? shortLoc;
+    if (rawLoc != null && rawLoc.trim().isNotEmpty) {
+      final parts = rawLoc.split(',');
+      final city = parts.length > 2
+          ? parts.sublist(2).join(',').trim()
+          : rawLoc.trim();
+      shortLoc = city.length > 6 ? '${city.substring(0, 5)}…' : city;
+    }
+    final shortProxy = boundProxy == null || boundProxy.trim().isEmpty
+        ? null
+        : (boundProxy.trim().length > 7
+              ? '${boundProxy.trim().substring(0, 6)}…'
+              : boundProxy.trim());
+    final ledgerSnap = CardLedgerService.badgeForIccid(profile.iccid);
+    final ledgerBadge = ledgerSnap.isEmpty
+        ? null
+        : [
+            if (ledgerSnap.daysUntilExpiry != null)
+              ledgerSnap.daysUntilExpiry! < 0
+                  ? (isZh ? '过期${-ledgerSnap.daysUntilExpiry!}d' : 'Expired')
+                  : '${ledgerSnap.daysUntilExpiry}d',
+            if (ledgerSnap.boundServiceCount > 0)
+              isZh
+                  ? '${ledgerSnap.boundServiceCount}项'
+                  : '${ledgerSnap.boundServiceCount}',
+          ].join(' · ');
+
     final result = await AdaptiveContextMenu.show<String>(
       context: context,
       anchorKey: anchorKey,
       position: position,
       title: profile.displayName,
+      headerPod: _ProfileMenuIdentityPod(
+        profile: profile,
+        onCopyIccid: () => _copyIccid(profile),
+      ),
+      quickActions: [
+        if (!profile.enabled && hasRevertablePrimary)
+          AdaptiveContextMenuItem(
+            label: isZh ? '5分接码' : '5m OTP',
+            icon: Icons.bolt_rounded,
+            value: 'temp_otp_5min',
+            color: tokens.warning,
+          )
+        else
+          AdaptiveContextMenuItem(
+            label: l10n.details,
+            icon: Icons.info_outline_rounded,
+            value: 'details',
+            color: tokens.info,
+          ),
+        AdaptiveContextMenuItem(
+          label: shortProxy != null
+              ? (isZh ? '代理·$shortProxy' : shortProxy)
+              : (isZh ? '专属代理' : 'Proxy'),
+          icon: Icons.language_rounded,
+          value: 'proxy_node',
+          color: tokens.cyan,
+        ),
+        AdaptiveContextMenuItem(
+          label: shortLoc != null
+              ? (isZh ? '定位·$shortLoc' : shortLoc)
+              : (isZh ? '虚拟定位' : 'Location'),
+          icon: Icons.location_on_rounded,
+          value: 'mock_location',
+          color: tokens.secondary,
+        ),
+      ],
       items: [
         if (hasUsage)
           AdaptiveContextMenuItem(
-            label: AppLocalizations.of(context)!.dataUsage,
+            label: l10n.dataUsage,
             icon: Icons.data_usage_rounded,
             value: 'usage',
-            color: PilotThemeTokens.of(context).cyan,
+            color: tokens.cyan,
           ),
         ...pluginActions.asMap().entries.map(
           (e) => AdaptiveContextMenuItem(
             label: e.value.label,
             icon: e.value.icon,
             value: 'plugin_${e.key}',
-            color: PilotThemeTokens.of(context).secondary,
+            color: tokens.secondary,
           ),
         ),
+        if (!profile.enabled && hasRevertablePrimary)
+          AdaptiveContextMenuItem(
+            label: l10n.details,
+            icon: Icons.info_outline_rounded,
+            value: 'details',
+            color: tokens.info,
+          ),
         AdaptiveContextMenuItem(
-          label: AppLocalizations.of(context)!.details,
-          icon: Icons.info_outline_rounded,
-          value: 'details',
-          color: PilotThemeTokens.of(context).info,
-        ),
-        AdaptiveContextMenuItem(
-          label: AppLocalizations.of(context)!.rename,
+          label: l10n.rename,
           icon: Icons.edit_rounded,
           value: 'rename',
-          color: PilotThemeTokens.of(context).primary,
+          color: tokens.primary,
         ),
         AdaptiveContextMenuItem(
-          label: AppLocalizations.of(context)!.changeIcon,
+          label: l10n.changeIcon,
           icon: Icons.palette_outlined,
           value: 'change_icon',
-          color: PilotThemeTokens.of(context).violet,
+          color: tokens.violet,
         ),
         AdaptiveContextMenuItem(
-          label: AppLocalizations.of(context)!.manageTags,
+          label: l10n.manageTags,
           icon: Icons.label_outline_rounded,
           value: 'tags',
-          color: PilotThemeTokens.of(context).rose,
+          color: tokens.rose,
         ),
         AdaptiveContextMenuItem(
-          label: _proxyBindingMenuLabel(profile),
-          icon: Icons.router_rounded,
-          value: 'proxy_node',
-          color: PilotThemeTokens.of(context).cyan,
-        ),
-        AdaptiveContextMenuItem(
-          label: _locationBindingMenuLabel(profile),
-          icon: Icons.edit_location_alt_rounded,
-          value: 'mock_location',
-          color: PilotThemeTokens.of(context).secondary,
-        ),
-        AdaptiveContextMenuItem(
-          label: _ledgerMenuLabel(profile),
+          label: isZh ? '保号账本与防误删绑定' : 'Keep-Alive & Bindings',
           icon: Icons.account_balance_wallet_rounded,
           value: 'card_ledger',
-          color: PilotThemeTokens.of(context).gold,
+          color: tokens.gold,
+          trailingBadge: ledgerBadge,
         ),
         AdaptiveContextMenuItem(
-          label: AppLocalizations.of(context)!.copyIccid,
+          label: l10n.copyIccid,
           icon: Icons.copy_rounded,
           value: 'copy_iccid',
-          color: PilotThemeTokens.of(context).slate,
+          color: tokens.slate,
         ),
         if (profile.profileClass == 2)
           AdaptiveContextMenuItem(
-            label: AppLocalizations.of(context)!.transferTitle,
+            label: l10n.transferTitle,
             icon: Icons.swap_horiz_rounded,
             value: 'transfer',
-            color: PilotThemeTokens.of(context).success,
+            color: tokens.success,
           ),
         AdaptiveContextMenuItem(
-          label: AppLocalizations.of(context)!.delete,
+          label: l10n.delete,
           icon: Icons.delete_outline_rounded,
           value: 'delete',
           enabled: !profile.enabled,
@@ -4619,6 +4770,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     );
 
     if (!mounted || result == null) return;
+    if (result == 'temp_otp_5min') await _startTemporaryOtpSwitch(profile);
     if (result == 'usage') unawaited(_showDataUsageDialog(profile));
     if (result.startsWith('plugin_')) {
       final index = int.tryParse(result.substring(7));
@@ -4638,33 +4790,83 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     if (result == 'delete') await _deleteProfile(profile);
   }
 
-  String _proxyBindingMenuLabel(EuiccProfile profile) {
-    final bound = AppSettings().proxyNodeForIccid(profile.iccid);
-    if (bound == null) return '指定代理节点';
-    final short = bound.length > 18 ? '${bound.substring(0, 17)}…' : bound;
-    return '代理节点：$short';
-  }
-  String _locationBindingMenuLabel(EuiccProfile profile) {
-    final bound = AppSettings().mockLocationForIccid(profile.iccid);
-    if (bound == null) return '指定虚拟定位模板';
-    final parts = bound.split(',');
-    final label = parts.length > 2 ? parts.sublist(2).join(',').trim() : bound;
-    final short = label.length > 18 ? '${label.substring(0, 17)}…' : label;
-    return '定位：$short';
-  }
+  Future<void> _startTemporaryOtpSwitch(EuiccProfile profile) async {
+    final l10n = AppLocalizations.of(context)!;
+    final isProcessingNotifs = NotificationService().isProcessing.value;
+    final isSwitching = _isSwitching || ProfilesScreen.isSwitchingGlobal;
+    if (isProcessingNotifs || isSwitching || _loading) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isProcessingNotifs
+                  ? l10n.notificationProcessingError
+                  : l10n.operationInProgressError,
+            ),
+          ),
+        );
+      }
+      return;
+    }
 
-  String _ledgerMenuLabel(EuiccProfile profile) {
-    final snap = CardLedgerService.badgeForIccid(profile.iccid);
-    if (snap.isEmpty) return '保号账本与服务绑定';
-    final parts = <String>[];
-    if (snap.daysUntilExpiry != null) {
-      final d = snap.daysUntilExpiry!;
-      parts.add(d < 0 ? '已过期${-d}天' : '剩$d天');
+    final reader = _selectedReader;
+    if (reader == null) return;
+
+    if (!await _confirmStopVoWifiAndContinue()) return;
+    if (!mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    unawaited(HapticFeedback.lightImpact());
+    setState(() {
+      _loading = true;
+      _togglingIccid = profile.iccid;
+      _operationLoadingMessage = l10n.enablingProfile;
+      _error = null;
+    });
+    _setSwitching(true);
+
+    try {
+      await AppSettings().setLastSelectedReader(reader.id);
+      await RemoteGatewayService.instance.startLocalTemporarySwitch(
+        profile.iccid,
+      );
+      unawaited(HapticFeedback.mediumImpact());
+      await _listProfiles();
+      if (!mounted) return;
+      final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+      final guardOn = AppSettings().dataGuardEnabled;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            isZh
+                ? '已开启 5 分钟临时接码（${profile.displayName}）${guardOn ? '，流量卫士已锁定保护' : ''}，到期自动切回主卡'
+                : '5-min temporary OTP switch started (${profile.displayName})${guardOn ? ' with Data Guard active' : ''}; will auto-revert to primary',
+          ),
+        ),
+      );
+    } catch (e, st) {
+      _log.info('Temporary 5-min OTP switch failed', e, st);
+      if (!mounted) return;
+      final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            isZh
+                ? '临时切卡接码启动失败，请确认当前有一张驻网主卡后重试'
+                : 'Could not start 5-min temporary OTP switch. Ensure one primary profile is enabled.',
+          ),
+        ),
+      );
+    } finally {
+      _setSwitching(false);
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _togglingIccid = null;
+          _operationLoadingMessage = null;
+        });
+      }
     }
-    if (snap.boundServiceCount > 0) {
-      parts.add('绑${snap.boundServiceCount}项');
-    }
-    return '保号/绑定 (${parts.join(' · ')})';
   }
 
   Future<void> _openCardLedgerForProfile(EuiccProfile profile) async {
@@ -5218,6 +5420,22 @@ class _ProfilesScreenState extends State<ProfilesScreen>
 
     if (sortType != ProfileSortType.none) {
       result.sort((a, b) {
+        if (sortType == ProfileSortType.keepAlive) {
+          final daysA = _effectiveKeepAliveDays(a);
+          final daysB = _effectiveKeepAliveDays(b);
+          if (daysA == null && daysB == null) {
+            return a.displayName.toLowerCase().compareTo(
+              b.displayName.toLowerCase(),
+            );
+          }
+          if (daysA == null) return 1;
+          if (daysB == null) return -1;
+          final cmpDays = daysA.compareTo(daysB);
+          if (cmpDays != 0) return ascending ? cmpDays : -cmpDays;
+          return a.displayName.toLowerCase().compareTo(
+            b.displayName.toLowerCase(),
+          );
+        }
         int cmp = 0;
         switch (sortType) {
           case ProfileSortType.iccid:
@@ -5248,6 +5466,20 @@ class _ProfilesScreenState extends State<ProfilesScreen>
 
     _filteredProfiles = result;
     return result;
+  }
+
+  static int? _effectiveKeepAliveDays(EuiccProfile p) {
+    int? best = CardLedgerService.badgeForIccid(p.iccid).daysUntilExpiry;
+    for (final raw in p.tags) {
+      final parsed = ProfileTag.parse(raw);
+      if (parsed is DateTag) {
+        final d = parsed.countdown.isNegative
+            ? (parsed.countdown.inDays - 1)
+            : parsed.countdown.inDays;
+        if (best == null || d < best) best = d;
+      }
+    }
+    return best;
   }
 
   void _handleDownload() async {
@@ -6159,6 +6391,198 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     );
   }
 
+  Future<bool?> _showRichDeleteProfileDialog({
+    required EuiccProfile profile,
+    required String baseDeleteMessage,
+    required List<BoundServiceEntry> boundServices,
+    required bool bindingReadFailed,
+    required int step,
+  }) {
+    final swapButtons = step == 2;
+    final l10n = AppLocalizations.of(context)!;
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+    final cleaned = IccidFormatter.forDisplay(profile.iccid).trim();
+    final tail = cleaned.length > 4
+        ? '…${cleaned.substring(cleaned.length - 4)}'
+        : cleaned;
+    final title = swapButtons
+        ? (isZh ? '第 2/2 步 · 最终抹除确认' : 'Step 2/2 · Final Erase')
+        : (bindingReadFailed
+              ? (isZh ? '第 1/2 步 · 请核对绑定服务' : 'Step 1/2 · Check Bindings')
+              : (boundServices.isEmpty
+                    ? l10n.deleteProfile
+                    : (isZh ? '第 1/2 步 · 绑定账号熔断警示' : 'Step 1/2 · Bound Services')));
+    final confirmLabel = swapButtons
+        ? (isZh ? '永久抹除' : l10n.delete)
+        : (isZh ? '进入第 2 步' : l10n.delete);
+    final cancelLabel = isZh ? '保留卡片' : l10n.cancel;
+
+    return showGeneralDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: l10n.dismiss,
+      barrierColor: PilotThemeTokens.of(context).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context),
+      pageBuilder: (dialogCtx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(dialogCtx);
+        return SimpleDialogContainer(
+          title: title,
+          headerAction: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7.5, vertical: 3),
+            decoration: tokens.keycapDecoration(radius: 7),
+            child: Text(
+              tail,
+              style: tokens.tabularStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+                color: tokens.danger,
+              ),
+            ),
+          ),
+          isPrimaryDestructive: !swapButtons,
+          isSecondaryDestructive: swapButtons,
+          secondaryActionLabel: swapButtons ? confirmLabel : cancelLabel,
+          onSecondaryAction: swapButtons
+              ? () => Navigator.pop(dialogCtx, true)
+              : () => Navigator.pop(dialogCtx, false),
+          primaryActionLabel: swapButtons ? cancelLabel : confirmLabel,
+          onPrimaryAction: swapButtons
+              ? () => Navigator.pop(dialogCtx, false)
+              : () => Navigator.pop(dialogCtx, true),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (swapButtons) ...[
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 8,
+                    ),
+                    decoration: tokens.semanticPillDecoration(
+                      tokens.danger,
+                      radius: tokens.smallRadius,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.swap_horiz_rounded,
+                          size: 16,
+                          color: tokens.danger,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            isZh
+                                ? '防连点保护：「永久抹除」已移至左下角，右侧蓝键为安全保留'
+                                : 'Anti-double-tap: Destructive button moved to left',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.danger,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (bindingReadFailed || boundServices.isNotEmpty) ...[
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(12),
+                    decoration: tokens.recessedBayDecoration(
+                      radius: tokens.mediumRadius,
+                      borderColor: tokens.warning.withValues(alpha: 0.45),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.warning_amber_rounded,
+                              size: 16,
+                              color: tokens.warning,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                bindingReadFailed
+                                    ? (isZh
+                                          ? '未能读取服务绑定台账，请人工确认已换绑'
+                                          : 'Could not verify service bindings')
+                                    : (isZh
+                                          ? '该卡绑定了 ${boundServices.length} 项核心服务，删卡后将无法收码：'
+                                          : '${boundServices.length} bound services will lose OTP access:'),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: tokens.warning,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (boundServices.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final b in boundServices)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: tokens.surfaceActive,
+                                    borderRadius: BorderRadius.circular(7),
+                                    border: Border.all(
+                                      color: tokens.borderActive.withValues(
+                                        alpha: 0.55,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    b.accountHint != null &&
+                                            b.accountHint!.trim().isNotEmpty
+                                        ? '${b.serviceName} (${b.accountHint})'
+                                        : b.serviceName,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: tokens.primary,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+                Text(
+                  baseDeleteMessage,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    color: tokens.textSecondary,
+                    height: 1.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Future<bool?> _showPremiumConfirmDialog({
     required String title,
     required String message,
@@ -6982,7 +7406,10 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     }
 
     if (_profiles!.isEmpty) {
-      return NoProfilesState(onRefresh: _listProfiles);
+      return NoProfilesState(
+        onRefresh: _listProfiles,
+        onDownloadProfile: _eid != null ? _handleDownload : null,
+      );
     }
 
     final filteredProfiles = _getFilteredSortedProfiles();
@@ -7009,6 +7436,31 @@ class _ProfilesScreenState extends State<ProfilesScreen>
               ),
               if (_searchQuery.isNotEmpty) ...[
                 const SizedBox(height: 14),
+                _CrossDomainSearchMatchesCard(
+                  query: _searchQuery,
+                  onOpenVault: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => DormantVaultPage(
+                        currentEid: _eid,
+                        freeNvramBytes:
+                            _info2?.extCardResource?.freeNonVolatileMemory,
+                        onInstallLpa: _buildCardToolsLiveContext().onInstallLpa,
+                      ),
+                    ),
+                  ),
+                  onOpenBindings: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => CardLedgerPage(
+                        connectedCards:
+                            _buildCardToolsLiveContext().connectedCards,
+                        initialTab: 2,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
                 OutlinedButton.icon(
                   onPressed: () {
                     _searchController.clear();
@@ -7108,6 +7560,34 @@ class _ProfilesScreenState extends State<ProfilesScreen>
         mainAxisSize: MainAxisSize.min,
         children: [
           TemporaryOtpSessionBanner(onReverted: _listProfiles),
+          if (_searchQuery.trim().isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _CrossDomainSearchMatchesCard(
+                query: _searchQuery,
+                onOpenVault: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => DormantVaultPage(
+                      currentEid: _eid,
+                      freeNvramBytes:
+                          _info2?.extCardResource?.freeNonVolatileMemory,
+                      onInstallLpa: _buildCardToolsLiveContext().onInstallLpa,
+                    ),
+                  ),
+                ),
+                onOpenBindings: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => CardLedgerPage(
+                      connectedCards:
+                          _buildCardToolsLiveContext().connectedCards,
+                      initialTab: 2,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (crossReaderVoWifi)
             _buildCrossReaderVoWifiStrip(tokens, activeVoWifi),
           if (showInlineVoWifi && !hasActiveHero)
@@ -7850,11 +8330,15 @@ class ProfileSearchSortRow extends StatelessWidget {
             builder: (context, _) {
               final currentSort = AppSettings().profileSortType;
               final isAscending = AppSettings().sortAscending;
+              final keepAliveLabel = l10n.sortKeepAlive;
 
               String sortLabel;
               switch (currentSort) {
                 case ProfileSortType.none:
                   sortLabel = l10n.sortDefault;
+                  break;
+                case ProfileSortType.keepAlive:
+                  sortLabel = keepAliveLabel;
                   break;
                 case ProfileSortType.nickname:
                   sortLabel = l10n.sortNickname;
@@ -7902,7 +8386,8 @@ class ProfileSearchSortRow extends StatelessWidget {
                     onSelected: (v) => AppSettings().setProfileSortType(v),
                     child: Container(
                       height: 48,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      constraints: const BoxConstraints(maxWidth: 126),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         color: currentSort != ProfileSortType.none
@@ -7924,17 +8409,21 @@ class ProfileSearchSortRow extends StatelessWidget {
                             size: 16,
                             color: tokens.primary,
                           ),
-                          const SizedBox(width: 6),
-                          Text(
-                            sortLabel,
-                            style: AppTheme.defaultFont(
-                              fontSize: 12,
-                              fontWeight: currentSort != ProfileSortType.none
-                                  ? FontWeight.w700
-                                  : FontWeight.w600,
-                              color: currentSort != ProfileSortType.none
-                                  ? tokens.primary
-                                  : tokens.textPrimary,
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              sortLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTheme.defaultFont(
+                                fontSize: 12,
+                                fontWeight: currentSort != ProfileSortType.none
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                color: currentSort != ProfileSortType.none
+                                    ? tokens.primary
+                                    : tokens.textPrimary,
+                              ),
                             ),
                           ),
                         ],
@@ -7944,6 +8433,12 @@ class ProfileSearchSortRow extends StatelessWidget {
                       _buildSortItem(
                         ProfileSortType.none,
                         l10n.sortDefault,
+                        currentSort,
+                        tokens,
+                      ),
+                      _buildSortItem(
+                        ProfileSortType.keepAlive,
+                        keepAliveLabel,
                         currentSort,
                         tokens,
                       ),
@@ -7995,14 +8490,373 @@ class ProfileSearchSortRow extends StatelessWidget {
             color: isSelected ? tokens.primary : tokens.textTertiary,
           ),
           const SizedBox(width: 12),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 13.5,
-              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-              color: isSelected ? tokens.primary : tokens.textPrimary,
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                color: isSelected ? tokens.primary : tokens.textPrimary,
+              ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Top Identity Pod inside the V3 Single-Card Context Drawer (`AdaptiveContextMenu`),
+/// featuring `IsoCountryBadge`, display name, keep-alive/binding summary, and a
+/// mechanical 1-tap ICCID tail keycap (`…XXXX`) with instant copied feedback.
+class _ProfileMenuIdentityPod extends StatefulWidget {
+  const _ProfileMenuIdentityPod({
+    required this.profile,
+    required this.onCopyIccid,
+  });
+
+  final EuiccProfile profile;
+  final VoidCallback onCopyIccid;
+
+  @override
+  State<_ProfileMenuIdentityPod> createState() =>
+      _ProfileMenuIdentityPodState();
+}
+
+class _ProfileMenuIdentityPodState extends State<_ProfileMenuIdentityPod> {
+  bool _copied = false;
+  Timer? _resetTimer;
+
+  @override
+  void dispose() {
+    _resetTimer?.cancel();
+    super.dispose();
+  }
+
+  void _handleCopy() {
+    widget.onCopyIccid();
+    setState(() => _copied = true);
+    _resetTimer?.cancel();
+    _resetTimer = Timer(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = PilotThemeTokens.of(context);
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+    final displayName = ProfileRedaction.displayName(widget.profile);
+    final cleaned = IccidFormatter.forDisplay(
+      ProfileRedaction.redactIccid(widget.profile.iccid),
+    ).trim();
+    final tail = cleaned.length > 4
+        ? '…${cleaned.substring(cleaned.length - 4)}'
+        : cleaned;
+    final snap = CardLedgerService.badgeForIccid(widget.profile.iccid);
+    final metaParts = <String>[
+      if (widget.profile.enabled) (isZh ? '当前驻网' : 'Active'),
+      if (snap.daysUntilExpiry != null)
+        snap.daysUntilExpiry! < 0
+            ? (isZh ? '保号过期 ${-snap.daysUntilExpiry!}d' : 'Expired')
+            : (isZh
+                  ? '保号剩 ${snap.daysUntilExpiry}d'
+                  : 'Keep-alive ${snap.daysUntilExpiry}d'),
+      if (snap.boundServiceCount > 0)
+        isZh
+            ? '已绑 ${snap.boundServiceCount} 项'
+            : '${snap.boundServiceCount} bound',
+    ];
+    final subtitle = metaParts.isNotEmpty
+        ? metaParts.join(' · ')
+        : (ProfileRedaction.operatorSummary(widget.profile) ?? 'eSIM Profile');
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: tokens.recessedBayDecoration(radius: 13),
+      child: Row(
+        children: [
+          IsoCountryBadge(
+            isoCode: ProfileRedaction.countryCode(widget.profile),
+            mcc: widget.profile.mcc,
+            mnc: widget.profile.mnc,
+            iccid: widget.profile.iccid,
+            carrierHint:
+                widget.profile.serviceProviderName ??
+                widget.profile.displayName,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  displayName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: tokens.textPrimary,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tokens.tabularStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: _handleCopy,
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 36),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 9,
+                  vertical: 6,
+                ),
+                decoration: tokens.keycapDecoration(
+                  radius: 8,
+                  active: _copied,
+                  accent: tokens.success,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      _copied ? Icons.check_rounded : Icons.copy_rounded,
+                      size: 13,
+                      color: _copied ? tokens.success : tokens.primary,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      _copied ? (isZh ? '已复制' : 'Copied') : tail,
+                      style: tokens.tabularStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: _copied ? tokens.success : tokens.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Cross-domain instant search matches across Dormant LPA Vault & Bound Services
+/// shown whenever the user searches on the home profile matrix.
+class _CrossDomainSearchMatchesCard extends StatefulWidget {
+  const _CrossDomainSearchMatchesCard({
+    required this.query,
+    required this.onOpenVault,
+    required this.onOpenBindings,
+  });
+
+  final String query;
+  final VoidCallback onOpenVault;
+  final VoidCallback onOpenBindings;
+
+  @override
+  State<_CrossDomainSearchMatchesCard> createState() =>
+      _CrossDomainSearchMatchesCardState();
+}
+
+class _CrossDomainSearchMatchesCardState
+    extends State<_CrossDomainSearchMatchesCard> {
+  List<DormantEsimEntry> _vaultHits = const [];
+  List<BoundServiceEntry> _bindingHits = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_queryCrossDomains());
+  }
+
+  @override
+  void didUpdateWidget(covariant _CrossDomainSearchMatchesCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.query != widget.query) {
+      unawaited(_queryCrossDomains());
+    }
+  }
+
+  Future<void> _queryCrossDomains() async {
+    final q = widget.query.trim().toLowerCase();
+    if (q.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _vaultHits = const [];
+          _bindingHits = const [];
+        });
+      }
+      return;
+    }
+    try {
+      final results = await Future.wait([
+        CardVaultService().listEntries(status: DormantEsimEntry.statusDormant),
+        CardLedgerService().listAllBindings(),
+      ]);
+      if (!mounted) return;
+      final dormant = (results[0] as List<DormantEsimEntry>)
+          .where(
+            (e) =>
+                e.nickname.toLowerCase().contains(q) ||
+                e.smdpAddress.toLowerCase().contains(q) ||
+                (e.carrierName?.toLowerCase().contains(q) ?? false) ||
+                (e.countryCode?.toLowerCase().contains(q) ?? false),
+          )
+          .take(3)
+          .toList(growable: false);
+      final bindings = (results[1] as List<BoundServiceEntry>)
+          .where(
+            (b) =>
+                b.serviceName.toLowerCase().contains(q) ||
+                (b.accountHint?.toLowerCase().contains(q) ?? false) ||
+                b.iccid.toLowerCase().contains(q),
+          )
+          .take(3)
+          .toList(growable: false);
+      setState(() {
+        _vaultHits = dormant;
+        _bindingHits = bindings;
+      });
+    } catch (_) {
+      // Non-fatal in mock/unit-test environments without SQLite initialized.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_vaultHits.isEmpty && _bindingHits.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final tokens = PilotThemeTokens.of(context);
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: tokens.elevatedCardDecoration(
+        radius: tokens.mediumRadius + 2,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            isZh ? '跨囤卡库与服务绑定匹配' : 'Vault & Service Binding Matches',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w800,
+              color: tokens.primary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final b in _bindingHits)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: widget.onOpenBindings,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: tokens.recessedBayDecoration(radius: 10),
+                  child: Row(
+                    children: [
+                      Icon(Icons.link_rounded, size: 15, color: tokens.cyan),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${b.serviceName}${b.accountHint != null ? " (${b.accountHint})" : ""} · …${b.iccid.length > 4 ? b.iccid.substring(b.iccid.length - 4) : b.iccid}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tokens.tabularStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        isZh ? '查看绑定 ›' : 'Bindings ›',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          for (final d in _vaultHits)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: widget.onOpenVault,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: tokens.recessedBayDecoration(radius: 10),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.inventory_2_outlined,
+                        size: 15,
+                        color: tokens.gold,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${d.nickname} · ${d.smdpAddress}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tokens.tabularStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        isZh ? '去写卡 ›' : 'Vault ›',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );

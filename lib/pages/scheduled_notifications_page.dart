@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:logging/logging.dart';
 
 import '../l10n/app_localizations.dart';
 import '../services/tag_notification_service.dart';
 import '../theme/pilot_theme_tokens.dart';
 import '../utils/iccid_formatter.dart';
+import '../utils/swallowed_error.dart';
 import '../widgets/common/loading_spinner.dart';
 import '../widgets/common/pilot_visuals.dart';
 import '../widgets/common/premium_dialogs.dart';
@@ -20,7 +22,9 @@ class ScheduledNotificationsPage extends StatefulWidget {
 
 class _ScheduledNotificationsPageState
     extends State<ScheduledNotificationsPage> {
+  static final Logger _log = Logger('ScheduledNotificationsPage');
   bool _isLoading = true;
+  bool _loadFailed = false;
   List<ScheduledNotification> _notifications = [];
 
   @override
@@ -30,13 +34,24 @@ class _ScheduledNotificationsPageState
   }
 
   Future<void> _loadNotifications() async {
-    setState(() => _isLoading = true);
-    final list = await TagNotificationService().getAllNotifications();
-    if (!mounted) return;
     setState(() {
-      _notifications = list;
-      _isLoading = false;
+      _isLoading = true;
+      _loadFailed = false;
     });
+    try {
+      final list = await TagNotificationService().getAllNotifications();
+      if (!mounted) return;
+      setState(() {
+        _notifications = list;
+        _loadFailed = false;
+      });
+    } catch (e, st) {
+      logSwallowed(_log, 'loadScheduledNotifications', e, st);
+      if (!mounted) return;
+      setState(() => _loadFailed = true);
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
   }
 
   @override
@@ -44,12 +59,37 @@ class _ScheduledNotificationsPageState
     final l10n = AppLocalizations.of(context)!;
     final tokens = PilotThemeTokens.of(context);
     final bottomPad = MediaQuery.paddingOf(context).bottom + 28;
+    final now = DateTime.now();
+    final activeCount = _notifications
+        .where((n) => !n.scheduledDate.isBefore(now))
+        .length;
 
     return StyledHeaderScaffold(
       title: l10n.tagReminders,
-      subtitle: l10n.activeReminders(_notifications.length),
+      subtitle: _isLoading ? null : l10n.activeReminders(activeCount),
       body: _isLoading
           ? Center(child: LoadingSpinner(color: tokens.primary))
+          : (_loadFailed && _notifications.isEmpty)
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: PilotEmptyState(
+                  icon: Icons.error_outline_rounded,
+                  tone: tokens.danger,
+                  title: Localizations.localeOf(
+                        context,
+                      ).languageCode.startsWith('zh')
+                      ? '无法读取提醒列表'
+                      : 'Could not load reminders',
+                  action: PilotSecondaryButton(
+                    compact: true,
+                    icon: Icons.refresh_rounded,
+                    label: l10n.tryAgain,
+                    onPressed: _loadNotifications,
+                  ),
+                ),
+              ),
+            )
           : _notifications.isEmpty
           ? _buildEmptyState(tokens, l10n)
           : ListView.builder(
@@ -119,6 +159,7 @@ class _ScheduledNotificationsPageState
     final now = DateTime.now();
     final isExpired = notif.scheduledDate.isBefore(now);
     final daysLeft = notif.scheduledDate.difference(now).inDays;
+    final isUrgent = isExpired || daysLeft <= 7;
     final tone = isExpired
         ? tokens.danger
         : (daysLeft <= 7 ? tokens.gold : tokens.secondary);
@@ -176,16 +217,15 @@ class _ScheduledNotificationsPageState
                           horizontal: 6,
                           vertical: 1.5,
                         ),
-                        decoration: tokens.semanticPillDecoration(
-                          tone,
-                          radius: 5,
-                        ),
+                        decoration: isUrgent
+                            ? tokens.semanticPillDecoration(tone, radius: 5)
+                            : tokens.neutralPillDecoration(radius: 5),
                         child: Text(
                           DateFormat('yyyy-MM-dd').format(notif.scheduledDate),
                           style: tokens.tabularStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
-                            color: tone,
+                            color: isUrgent ? tone : tokens.textSecondary,
                           ),
                         ),
                       ),
@@ -211,6 +251,7 @@ class _ScheduledNotificationsPageState
                 size: 20,
               ),
               onPressed: () async {
+                final messenger = ScaffoldMessenger.of(context);
                 final confirmed = await PremiumDialogs.showConfirmDialog(
                   context: context,
                   title: l10n.delete,
@@ -222,11 +263,23 @@ class _ScheduledNotificationsPageState
                   isDestructive: true,
                 );
                 if (confirmed != true) return;
-                await TagNotificationService().deleteNotification(
-                  notif.text,
-                  notif.scheduledDate,
-                );
-                await _loadNotifications();
+                try {
+                  await TagNotificationService().deleteNotification(
+                    notif.text,
+                    notif.scheduledDate,
+                  );
+                  await _loadNotifications();
+                } catch (e, st) {
+                  logSwallowed(_log, 'deleteScheduledNotification', e, st);
+                  if (mounted) {
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: Text(l10n.errorWithDetails('$e')),
+                        backgroundColor: tokens.dangerSolid,
+                      ),
+                    );
+                  }
+                }
               },
             ),
           ],

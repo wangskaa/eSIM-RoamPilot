@@ -6,7 +6,10 @@ import java.util.UUID
  * Main-thread owned recovery policy mirroring iOS VowifiRecoveryPolicy.swift.
  * Keeps lifecycle/network triggers coalesced without mutating an active call.
  */
-internal class VowifiRecoveryPolicy {
+internal class VowifiRecoveryPolicy(
+    private val allowBackgroundNetworkRecovery: Boolean = false,
+    private val emitForegroundProbe: Boolean = true,
+) {
     enum class Reason(val wireName: String) {
         FOREGROUND("foreground"),
         NETWORK_CHANGED("network_changed"),
@@ -29,7 +32,10 @@ internal class VowifiRecoveryPolicy {
         get() {
             val activeRun = runId ?: return null
             val reason = pending ?: return null
-            if (!ready || background) return null
+            if (!ready) return null
+            if (background && !(allowBackgroundNetworkRecovery && reason == Reason.NETWORK_CHANGED)) {
+                return null
+            }
             return Ticket(activeRun, revision, reason)
         }
 
@@ -59,7 +65,9 @@ internal class VowifiRecoveryPolicy {
     fun enteredForeground() {
         if (!background) return
         background = false
-        request(Reason.FOREGROUND)
+        if (emitForegroundProbe) {
+            request(Reason.FOREGROUND)
+        }
     }
 
     /** First network callback establishes baseline only, never a reconnect trigger. */

@@ -82,18 +82,23 @@ internal object TelegramBotClient {
         )
     }
 
+    private fun clipDisplay(value: String, maxChars: Int = 44): String {
+        if (value.length <= maxChars) return value
+        val end = safeChunkEnd(value, 0, (maxChars - 1).coerceAtLeast(1))
+        return value.substring(0, end) + "…"
+    }
+
     internal fun formatCallAlertHtml(
         caller: String,
         origin: SmsRelayOrigin = SmsRelayOrigin(),
     ): String {
         val singleLineCaller = caller.replace('\n', ' ').replace('\r', ' ').trim().ifEmpty { "未知号码" }
-        val safeCaller = escapeHtml(
-            singleLineCaller.substring(0, safeChunkEnd(singleLineCaller, 0, 128)),
-        )
+        val safeCaller = escapeHtml(clipDisplay(singleLineCaller, 44))
+        val safeOrigin = escapeHtml(clipDisplay(origin.label, 44))
         return buildString {
             append("📞 <b>SimPilot · 呼入来电提醒</b>  <code>🟢 RINGING</code>\n")
             append("<blockquote>")
-            append("💳 <b>来源通道：</b><code>").append(escapeHtml(origin.label)).append("</code>\n")
+            append("💳 <b>来源通道：</b><code>").append(safeOrigin).append("</code>\n")
             append("📱 <b>主叫号码：</b><code>").append(safeCaller).append("</code>")
             append("</blockquote>")
         }
@@ -108,7 +113,9 @@ internal object TelegramBotClient {
 
     internal fun stripOtpPrefix(raw: String): String {
         val clean = raw.trim()
-        if (clean.length > 2 && clean[1] == '-' && clean[0].isLetter()) {
+        if (clean.length > 2 && clean[1] == '-' &&
+            ((clean[0] in 'A'..'Z') || (clean[0] in 'a'..'z'))
+        ) {
             return clean.substring(2)
         }
         return clean
@@ -171,13 +178,12 @@ internal object TelegramBotClient {
     ): List<String> {
         val otp = preExtractedOtp ?: extractOtp(body)
         val singleLineSender = sender.replace('\n', ' ').replace('\r', ' ')
-        val safeSender = singleLineSender.substring(0, safeChunkEnd(singleLineSender, 0, 256))
-        val escapedLabel = escapeHtml(origin.label)
-        val escapedSender = escapeHtml(safeSender)
+        val escapedLabel = escapeHtml(clipDisplay(origin.label, 44))
+        val escapedSender = escapeHtml(clipDisplay(singleLineSender, 44))
         val firstHeader = buildString {
             append("📩 <b>SimPilot · 收到新短信</b>")
             if (otp != null) {
-                append("  <code>🔑 [ ").append(escapeHtml(formatSplitOtpCabin(otp))).append(" ]</code>")
+                append("  <code>🔑 OTP</code>")
             } else {
                 append("  <code>🟢 NEW SMS</code>")
             }
@@ -185,10 +191,11 @@ internal object TelegramBotClient {
             append("💳 <b>来源通道：</b><code>").append(escapedLabel).append("</code>\n")
             append("👤 <b>发件号码：</b><code>").append(escapedSender).append("</code>")
             if (otp != null) {
-                append("\n🟢 <b>验证码舱：</b><code>[ ")
+                val pureDigits = stripOtpPrefix(otp)
+                append("\n🔑 <b>验证码舱：[ ")
                     .append(escapeHtml(formatSplitOtpCabin(otp)))
-                    .append(" ]</code>  <code>")
-                    .append(escapeHtml(otp))
+                    .append(" ]</b>  <code>")
+                    .append(escapeHtml(pureDigits))
                     .append("</code>")
             }
             append("</blockquote>\n\n")
@@ -367,8 +374,13 @@ internal object TelegramBotClient {
             ?.trim()
             ?.takeIf { it.isNotEmpty() && it.length <= 256 && it.any(Char::isDigit) }
         if (safeCaller != null) {
+            val shortCaller = if (safeCaller.length > 14) {
+                "${safeCaller.take(6)}…${safeCaller.takeLast(4)}"
+            } else {
+                safeCaller
+            }
             val copyBtn = JSONObject()
-                .put("text", "📋 复制主叫号码 · $safeCaller")
+                .put("text", "📋 复制主叫 · $shortCaller")
                 .put("copy_text", JSONObject().put("text", safeCaller))
             if (includeStyles) {
                 copyBtn.put("style", "success")

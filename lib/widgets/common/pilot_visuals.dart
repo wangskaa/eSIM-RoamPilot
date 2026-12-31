@@ -25,12 +25,7 @@ class EuiccGoldChipIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = PilotThemeTokens.of(context);
     final strokeColor =
-        tint ??
-        (active
-            ? (tokens.isDark
-                  ? const Color(0xFFFBBF24)
-                  : const Color(0xFFD97706))
-            : tokens.textTertiary);
+        tint ?? (active ? tokens.gold : tokens.textTertiary);
     final fillColor = active
         ? strokeColor.withValues(alpha: tokens.isDark ? 0.16 : 0.12)
         : tokens.surfaceElevated;
@@ -190,7 +185,9 @@ class IsoCountryBadge extends StatelessWidget {
     if (hint.contains('VOXI') ||
         hint.contains('GIFFGAFF') ||
         hint.contains('VODAFONE UK') ||
-        hint.contains('THREE UK')) {
+        hint.contains('THREE UK') ||
+        hint.contains('EE UK') ||
+        (RegExp(r'\bEE\b').hasMatch(hint) && !hint.contains('ESTONIA'))) {
       return 'GB';
     }
     if (hint.contains('CLUB') || hint.contains('CSL') || hint.contains('3HK')) {
@@ -269,9 +266,16 @@ class IsoCountryBadge extends StatelessWidget {
           color: accent.withValues(alpha: tokens.isDark ? 0.16 : 0.09),
           borderRadius: BorderRadius.circular(compact ? 5.5 : 6.5),
           border: Border.all(
-            color: accent.withValues(alpha: tokens.isDark ? 0.36 : 0.25),
+            color: accent.withValues(alpha: tokens.isDark ? 0.38 : 0.28),
             width: 1,
           ),
+          boxShadow: [
+            BoxShadow(
+              color: accent.withValues(alpha: tokens.isDark ? 0.18 : 0.10),
+              offset: const Offset(0, 1.5),
+              blurRadius: 0,
+            ),
+          ],
         ),
         child: Center(
           widthFactor: 1.0,
@@ -427,6 +431,7 @@ class PilotSwitch extends StatelessWidget {
                         width: 14,
                         height: 14,
                         child: CircularProgressIndicator(
+                          value: duration == Duration.zero ? 0.72 : null,
                           strokeWidth: 2.0,
                           color: value ? tokens.switchThumbOn : tokens.primary,
                         ),
@@ -823,10 +828,10 @@ class SplitKeycapOtpCabin extends StatelessWidget {
                 height: 36,
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: tokens.surfaceActive,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: tokens.borderActive, width: 1.2),
+                decoration: tokens.keycapDecoration(
+                  radius: 8,
+                  active: true,
+                  accent: tokens.borderActive,
                 ),
                 child: Text(
                   prefixText,
@@ -857,20 +862,7 @@ class SplitKeycapOtpCabin extends StatelessWidget {
                 width: 30,
                 height: 36,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: tokens.keycapBg,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: tokens.keycapBorder),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(
-                        alpha: tokens.isDark ? 0.42 : 0.08,
-                      ),
-                      offset: const Offset(0, 2),
-                      blurRadius: 0,
-                    ),
-                  ],
-                ),
+                decoration: tokens.keycapDecoration(radius: 8),
                 child: Text(
                   chars[i],
                   style: tokens.tabularStyle(
@@ -1058,7 +1050,7 @@ class KeepAliveRingDial extends StatelessWidget {
                     Text(
                       subText!,
                       style: TextStyle(
-                        fontSize: (size * 0.165).clamp(8.5, 10.5),
+                        fontSize: 11,
                         color: tokens.textSecondary,
                         fontWeight: FontWeight.w600,
                         height: 1.08,
@@ -1406,6 +1398,7 @@ class PilotEmptyState extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.tone,
+    this.action,
     this.actions = const <Widget>[],
     this.compact = false,
   });
@@ -1414,6 +1407,7 @@ class PilotEmptyState extends StatelessWidget {
   final String title;
   final String? subtitle;
   final Color? tone;
+  final Widget? action;
   final List<Widget> actions;
   final bool compact;
 
@@ -1466,13 +1460,16 @@ class PilotEmptyState extends StatelessWidget {
               ),
             ),
           ],
-          if (actions.isNotEmpty) ...[
+          if (action != null || actions.isNotEmpty) ...[
             SizedBox(height: compact ? 12 : 16),
             Wrap(
               spacing: 10,
               runSpacing: 10,
               alignment: WrapAlignment.center,
-              children: actions,
+              children: [
+                ?action,
+                ...actions,
+              ],
             ),
           ],
         ],
@@ -1754,6 +1751,260 @@ class _PilotCollapsibleSectionState extends State<PilotCollapsibleSection> {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// Unified Titanium Cockpit secondary action button (`surfaceElevated` fill +
+/// `1px` border, optional capsule shape, loading spinner, and >= 44dp touch area).
+class PilotSecondaryButton extends StatelessWidget {
+  const PilotSecondaryButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.tone,
+    this.compact = false,
+    this.capsule = true,
+    this.isLoading = false,
+    this.expand = false,
+    this.tooltip,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final IconData? icon;
+  final Color? tone;
+  final bool compact;
+  final bool capsule;
+  final bool isLoading;
+  final bool expand;
+  final String? tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = PilotThemeTokens.of(context);
+    final enabled = onPressed != null && !isLoading;
+    final accent = tone != null ? tokens.clampReadableAccent(tone!) : null;
+    final fg = !enabled
+        ? tokens.textDisabled
+        : (accent ?? tokens.textPrimary);
+    final borderColor = !enabled
+        ? tokens.borderSubtle
+        : (accent != null
+              ? accent.withValues(alpha: tokens.isDark ? 0.42 : 0.32)
+              : tokens.border);
+    final bgColor = !enabled
+        ? tokens.surfaceSubtle
+        : (accent != null
+              ? accent.withValues(alpha: tokens.isDark ? 0.12 : 0.07)
+              : tokens.surfaceElevated);
+    final radius = BorderRadius.circular(capsule ? 999 : tokens.smallRadius);
+    final visualHeight = compact ? 38.0 : 44.0;
+
+    Widget content = Row(
+      mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (isLoading) ...[
+          SizedBox(
+            width: compact ? 14 : 16,
+            height: compact ? 14 : 16,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              valueColor: AlwaysStoppedAnimation<Color>(fg),
+            ),
+          ),
+          const SizedBox(width: 7),
+        ] else if (icon != null) ...[
+          Icon(icon, size: compact ? 15.5 : 17.5, color: fg),
+          const SizedBox(width: 6),
+        ],
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: compact ? 12.5 : 13.0,
+              fontWeight: FontWeight.w600,
+              color: fg,
+              height: 1.2,
+            ),
+          ),
+        ),
+      ],
+    );
+
+    Widget button = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 44, minWidth: 48),
+      child: Center(
+        widthFactor: expand ? null : 1.0,
+        heightFactor: 1.0,
+        child: Material(
+          color: bgColor,
+          shape: RoundedRectangleBorder(
+            borderRadius: radius,
+            side: BorderSide(color: borderColor, width: 1),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            borderRadius: radius,
+            onTap: enabled
+                ? () {
+                    unawaited(HapticFeedback.lightImpact());
+                    onPressed?.call();
+                  }
+                : null,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: visualHeight,
+                minWidth: expand ? double.infinity : 0,
+              ),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: compact ? 12 : 14,
+                  vertical: compact ? 8 : 10,
+                ),
+                child: content,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (tooltip != null && tooltip!.isNotEmpty) {
+      button = Tooltip(message: tooltip!, child: button);
+    }
+    return button;
+  }
+}
+
+/// Dual-color NVRAM fitment progress bar (`[Existing Used | Projected Write | Remaining Free]`)
+/// used in Vault Hub, Dormant Vault cards, and Pre-Write RSP Preview to visualize
+/// exact chip memory consumption before writing an eSIM profile.
+class DualColorNvramBar extends StatelessWidget {
+  const DualColorNvramBar({
+    super.key,
+    required this.freeBytes,
+    this.projectedBytes = 0,
+    this.totalReferenceBytes = 512 * 1024,
+    this.height = 7.5,
+  });
+
+  final int freeBytes;
+  final int projectedBytes;
+  final int totalReferenceBytes;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = PilotThemeTokens.of(context);
+    final total = math.max(
+      math.max(totalReferenceBytes, freeBytes + projectedBytes),
+      1,
+    );
+    final usedBytes = math.max(0, total - freeBytes);
+    final usedFrac = (usedBytes / total).clamp(0.0, 1.0);
+    final projFrac = projectedBytes <= 0
+        ? 0.0
+        : (projectedBytes / total).clamp(0.02, 1.0 - usedFrac);
+    final overCapacity = projectedBytes > freeBytes;
+    final projColor = overCapacity ? tokens.danger : tokens.primary;
+
+    return Semantics(
+      label:
+          '闪存容量预检：剩余 ${(freeBytes / 1024).toStringAsFixed(1)} KB'
+          '${projectedBytes > 0 ? "，预计占用 ${(projectedBytes / 1024).toStringAsFixed(1)} KB" : ""}',
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          height: height,
+          color: tokens.isDark
+              ? tokens.border.withValues(alpha: 0.48)
+              : tokens.border,
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final w = box.maxWidth;
+              final usedW = (w * usedFrac).clamp(0.0, w);
+              final gap = (usedW > 1 && projFrac > 0) ? 2.0 : 0.0;
+              final projW =
+                  ((w - usedW - gap) *
+                          (projFrac / math.max(0.001, 1.0 - usedFrac)))
+                      .clamp(0.0, math.max(0.0, w - usedW - gap));
+              return Row(
+                children: [
+                  if (usedW > 0)
+                    Container(width: usedW, color: tokens.secondary),
+                  if (gap > 0) SizedBox(width: gap),
+                  if (projW > 0)
+                    Container(width: projW.toDouble(), color: projColor),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Responsive multi-column form/action row adhering to TITANIUM COCKPIT Rule 5.3:
+/// automatically degrades to a vertical [Column] when container width falls below
+/// [minWidth] or text scale exceeds [maxInlineScale], eliminating `< 40dp` crushed
+/// inputs and `RenderFlex` overflows on `< 340dp` narrow screens or `1.35x` scale.
+class PilotAdaptiveRow extends StatelessWidget {
+  const PilotAdaptiveRow({
+    super.key,
+    required this.children,
+    this.flexes,
+    this.minWidth = 310,
+    this.maxInlineScale = 1.24,
+    this.spacing = 8,
+    this.runSpacing = 10,
+    this.crossAxisAlignment = CrossAxisAlignment.start,
+  });
+
+  final List<Widget> children;
+  final List<int>? flexes;
+  final double minWidth;
+  final double maxInlineScale;
+  final double spacing;
+  final double runSpacing;
+  final CrossAxisAlignment crossAxisAlignment;
+
+  @override
+  Widget build(BuildContext context) {
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final stack = box.maxWidth < minWidth || textScale > maxInlineScale;
+        if (stack) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < children.length; i++) ...[
+                if (i > 0) SizedBox(height: runSpacing),
+                children[i],
+              ],
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: crossAxisAlignment,
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0) SizedBox(width: spacing),
+              Expanded(
+                flex: (flexes != null && i < flexes!.length) ? flexes![i] : 1,
+                child: children[i],
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }

@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nlpa2/vowifi/inbox_page.dart';
@@ -152,7 +151,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('2 records selected'), findsOneWidget);
       expect(find.byTooltip('Conversations'), findsNothing);
-      await tester.enterText(find.byType(CupertinoSearchTextField), '999');
+      await tester.enterText(
+        find.byKey(const ValueKey('vowifi-inbox-search-field')),
+        '999',
+      );
       await tester.pumpAndSettle();
       expect(find.text('Balance received'), findsNothing);
       expect(find.text('0 records selected'), findsOneWidget);

@@ -3282,6 +3282,147 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get themeObsidianDark => '黑曜暗钛';
+
+  @override
+  String get navTabCards => '卡片矩阵';
+
+  @override
+  String get navTabLinkage => '3D 联动';
+
+  @override
+  String get navTabLinkageHint => '基带监控、代理联动与虚拟定位';
+
+  @override
+  String get navTabComms => '通信接码';
+
+  @override
+  String get navTabCommsHint => 'Wi-Fi 通话、短信验证码与远控网关';
+
+  @override
+  String get navTabVault => '金库诊断';
+
+  @override
+  String get navTabVaultHint => '保号账本、LPA 囤卡库与离线排障';
+
+  @override
+  String get linkageHubTitle => '3D 环境联动中枢';
+
+  @override
+  String get linkageTabBaseband => '基带态势';
+
+  @override
+  String get linkageTabProxy => '代理联动';
+
+  @override
+  String get linkageTabLocation => '虚拟定位';
+
+  @override
+  String get commsHubTitle => '通信与接码中枢';
+
+  @override
+  String get commsTabVoWifi => 'Wi-Fi 通话';
+
+  @override
+  String get commsTabSmsGateway => '短信接码与远控';
+
+  @override
+  String get vaultHubTitle => '金库与系统诊断';
+
+  @override
+  String get vaultHubSubtitle => '保号账本 · 囤卡保险箱 · 离线排障 · 系统诊断';
+
+  @override
+  String get vaultStatPendingCards => '待激活囤卡';
+
+  @override
+  String get vaultStatDueSoon => '近期需保号';
+
+  @override
+  String get vaultStatBoundServices => '已绑重要服务';
+
+  @override
+  String get vaultChipFreeNvram => '当前芯片可用 NVRAM';
+
+  @override
+  String get vaultReaderQuickActions => '当前读卡器快捷操作';
+
+  @override
+  String get vaultQuickPlainSim => '实体 SIM 诊断 & 芯片短信';
+
+  @override
+  String get vaultQuickSimPin => 'SIM PIN / PUK 管理';
+
+  @override
+  String get vaultCardLedgerTitle => '保号账本与资费日历';
+
+  @override
+  String get vaultCardLedgerSubtitle => '记录海外卡余额、单次保号成本与到期日历';
+
+  @override
+  String get vaultBadgeBidirectionalSync => '双向同步';
+
+  @override
+  String vaultBadgeDueCount(int count) {
+    return '近期到期 $count 张';
+  }
+
+  @override
+  String get vaultCardDormantTitle => '未启用 LPA 卡片保险箱';
+
+  @override
+  String get vaultCardDormantSubtitle => '加密托管待写激活码，对比芯片容量一键写卡';
+
+  @override
+  String vaultBadgePendingCount(int count) {
+    return '待激活 $count 张';
+  }
+
+  @override
+  String get vaultCardBindingTitle => '服务绑定与防误删台账';
+
+  @override
+  String get vaultCardBindingSubtitle => '登记重要账号绑卡关系，删卡前自动拦截警示';
+
+  @override
+  String vaultBadgeBoundCount(int count) {
+    return '已登记 $count 项';
+  }
+
+  @override
+  String get vaultCardOfflineTitle => '离线运营商与容量工具箱';
+
+  @override
+  String get vaultCardOfflineSubtitle => '离线查询主流运营商 PLMN、APN 与 ePDG 配置';
+
+  @override
+  String get vaultCardVoWifiTitle => '独立 Wi-Fi 通话控制台';
+
+  @override
+  String get vaultCardVoWifiSubtitle => '通过读卡器拉起 VoWiFi 短信、语音与 USSD';
+
+  @override
+  String get vaultCardDisplayTitle => '外观模式与排版设置';
+
+  @override
+  String get vaultCardDisplaySubtitle => '切换浅色/深色外观、卡片密度与显示偏好';
+
+  @override
+  String get vaultCardDiagTitle => '硬件诊断与缓存维护';
+
+  @override
+  String get vaultCardDiagSubtitle => '查看读卡器排查报告与清理本地运行日志';
+
+  @override
+  String get stashToPendingVault => '暂存到未启用卡片保险箱';
+
+  @override
+  String get sortKeepAlive => '保号优先';
+
+  @override
+  String get tempOtpSwitch5Min => '5 分钟临时切卡接码';
+
+  @override
+  String get roamingDataGuardActivePill => '流量卫士';
 }
 
 /// The translations for Chinese, as used in Taiwan (`zh_TW`).
@@ -6566,4 +6707,145 @@ class AppLocalizationsZhTw extends AppLocalizationsZh {
 
   @override
   String get themeObsidianDark => '黑曜暗鈦';
+
+  @override
+  String get navTabCards => '卡片矩陣';
+
+  @override
+  String get navTabLinkage => '3D 聯動';
+
+  @override
+  String get navTabLinkageHint => '基頻監控、代理聯動與虛擬定位';
+
+  @override
+  String get navTabComms => '通訊接碼';
+
+  @override
+  String get navTabCommsHint => 'Wi-Fi 通話、簡訊驗證碼與遠控閘道';
+
+  @override
+  String get navTabVault => '金庫診斷';
+
+  @override
+  String get navTabVaultHint => '保號帳本、LPA 囤卡庫與離線排障';
+
+  @override
+  String get linkageHubTitle => '3D 環境聯動中樞';
+
+  @override
+  String get linkageTabBaseband => '基頻態勢';
+
+  @override
+  String get linkageTabProxy => '代理聯動';
+
+  @override
+  String get linkageTabLocation => '虛擬定位';
+
+  @override
+  String get commsHubTitle => '通訊與接碼中樞';
+
+  @override
+  String get commsTabVoWifi => 'Wi-Fi 通話';
+
+  @override
+  String get commsTabSmsGateway => '簡訊接碼與遠控';
+
+  @override
+  String get vaultHubTitle => '金庫與系統診斷';
+
+  @override
+  String get vaultHubSubtitle => '保號帳本 · 囤卡保險箱 · 離線排障 · 系統診斷';
+
+  @override
+  String get vaultStatPendingCards => '待啟用囤卡';
+
+  @override
+  String get vaultStatDueSoon => '近期需保號';
+
+  @override
+  String get vaultStatBoundServices => '已綁重要服務';
+
+  @override
+  String get vaultChipFreeNvram => '目前晶片可用 NVRAM';
+
+  @override
+  String get vaultReaderQuickActions => '目前讀卡器快捷操作';
+
+  @override
+  String get vaultQuickPlainSim => '實體 SIM 診斷 & 晶片簡訊';
+
+  @override
+  String get vaultQuickSimPin => 'SIM PIN / PUK 管理';
+
+  @override
+  String get vaultCardLedgerTitle => '保號帳本與資費日曆';
+
+  @override
+  String get vaultCardLedgerSubtitle => '記錄海外卡餘額、單次保號成本與到期日曆';
+
+  @override
+  String get vaultBadgeBidirectionalSync => '雙向同步';
+
+  @override
+  String vaultBadgeDueCount(int count) {
+    return '近期到期 $count 張';
+  }
+
+  @override
+  String get vaultCardDormantTitle => '未啟用 LPA 卡片保險箱';
+
+  @override
+  String get vaultCardDormantSubtitle => '加密託管待寫啟用碼，對比晶片容量一鍵寫卡';
+
+  @override
+  String vaultBadgePendingCount(int count) {
+    return '待啟用 $count 張';
+  }
+
+  @override
+  String get vaultCardBindingTitle => '服務綁定與防誤刪台帳';
+
+  @override
+  String get vaultCardBindingSubtitle => '登記重要帳號綁卡關係，刪卡前自動攔截警示';
+
+  @override
+  String vaultBadgeBoundCount(int count) {
+    return '已登記 $count 項';
+  }
+
+  @override
+  String get vaultCardOfflineTitle => '離線電信商與容量工具箱';
+
+  @override
+  String get vaultCardOfflineSubtitle => '離線查詢主流電信商 PLMN、APN 與 ePDG 設定';
+
+  @override
+  String get vaultCardVoWifiTitle => '獨立 Wi-Fi 通話控制台';
+
+  @override
+  String get vaultCardVoWifiSubtitle => '透過讀卡器啟動 VoWiFi 簡訊、語音與 USSD';
+
+  @override
+  String get vaultCardDisplayTitle => '外觀模式與排版設定';
+
+  @override
+  String get vaultCardDisplaySubtitle => '切換淺色/深色外觀、卡片密度與顯示偏好';
+
+  @override
+  String get vaultCardDiagTitle => '硬體診斷與快取維護';
+
+  @override
+  String get vaultCardDiagSubtitle => '檢視讀卡器排查報告與清理本機執行日誌';
+
+  @override
+  String get stashToPendingVault => '暫存到未啟用卡片保險箱';
+
+  @override
+  String get sortKeepAlive => '保號優先';
+
+  @override
+  String get tempOtpSwitch5Min => '5 分鐘臨時切卡接碼';
+
+  @override
+  String get roamingDataGuardActivePill => '流量衛士';
 }

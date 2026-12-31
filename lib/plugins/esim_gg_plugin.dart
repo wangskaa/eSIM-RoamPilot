@@ -125,15 +125,15 @@ class EsimGgPlugin extends ProfilePlugin {
       return Padding(
         padding: const EdgeInsets.only(top: 4.0),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-          decoration: tokens.semanticPillDecoration(tokens.primary, radius: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+          decoration: tokens.neutralPillDecoration(radius: 6),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
                 Icons.verified_user_outlined,
-                size: 12,
-                color: tokens.primary,
+                size: 12.5,
+                color: tokens.cyan,
               ),
               const SizedBox(width: 4),
               Text(
@@ -141,7 +141,7 @@ class EsimGgPlugin extends ProfilePlugin {
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
-                  color: tokens.cyan,
+                  color: tokens.textSecondary,
                 ),
               ),
             ],
@@ -260,7 +260,7 @@ class EsimGgPortalPage extends StatelessWidget {
                     onPressed: () => _launchUrl('https://esim.gg/'),
                     style: FilledButton.styleFrom(
                       backgroundColor: tokens.primarySolid,
-                      foregroundColor: Colors.white,
+                      foregroundColor: tokens.switchThumbOn,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(
                           tokens.smallRadius + 1,

@@ -360,6 +360,10 @@ jobs:
             test/utils/otp_test.dart \
             test/omapi_safety_test.dart \
             test/theme/pilot_v3_ui_test.dart \
+            test/theme/deep_surfaces_audit_test.dart \
+            test/pages/v114_walkthrough_fixes_test.dart \
+            test/vowifi/vowifi_preflight_and_ts43_test.dart \
+            test/vowifi/vowifi_page_test.dart \
             test/vowifi/vowifi_console_and_log_test.dart; do
             if [ -f "$extra_test" ]; then
               TEST_TARGETS="$extra_test $TEST_TARGETS"

@@ -25,7 +25,11 @@ func newReaderSWUProxyTransportFactory(proxy string) func(string, string) (swu.T
 		if err != nil {
 			return nil, err
 		}
-		return &proxyTransport{relay: relay, host: host, port: port, ike: make(chan []byte, 100), esp: make(chan []byte, 1000), events: make(chan ipsec.NetEvent, 4), closed: make(chan struct{})}, nil
+		var initialIP net.IP
+		if parsed := net.ParseIP(host); parsed != nil {
+			initialIP = append(net.IP(nil), parsed...)
+		}
+		return &proxyTransport{relay: relay, host: host, lockedIP: initialIP, port: port, ike: make(chan []byte, 100), esp: make(chan []byte, 1000), events: make(chan ipsec.NetEvent, 4), closed: make(chan struct{})}, nil
 	}
 }
 
@@ -33,6 +37,7 @@ type proxyTransport struct {
 	relay       *socks5.UDPRelay
 	mu          sync.RWMutex
 	host        string
+	lockedIP    net.IP
 	port        int
 	ike, esp    chan []byte
 	events      chan ipsec.NetEvent
@@ -66,7 +71,14 @@ func (t *proxyTransport) SendNATKeepalive() error   { return t.send([]byte{0xff}
 func (t *proxyTransport) send(data []byte) error {
 	t.mu.RLock()
 	host, port := t.host, t.port
+	var locked net.IP
+	if t.lockedIP != nil {
+		locked = append(net.IP(nil), t.lockedIP...)
+	}
 	t.mu.RUnlock()
+	if locked != nil {
+		return t.relay.SendTo(data, locked, port)
+	}
 	if ip := net.ParseIP(host); ip != nil {
 		return t.relay.SendTo(data, ip, port)
 	}
@@ -79,13 +91,45 @@ func (t *proxyTransport) SetRemotePort(port int) {
 		t.mu.Unlock()
 	}
 }
-func (t *proxyTransport) RemotePort() int         { t.mu.RLock(); defer t.mu.RUnlock(); return t.port }
-func (t *proxyTransport) LocalPort() uint16       { return 0 }
-func (t *proxyTransport) LocalIP() net.IP         { return nil }
-func (t *proxyTransport) RemoteIP() net.IP        { return net.ParseIP(t.host) }
+func (t *proxyTransport) RemotePort() int   { t.mu.RLock(); defer t.mu.RUnlock(); return t.port }
+func (t *proxyTransport) LocalPort() uint16 { return 0 }
+func (t *proxyTransport) LocalIP() net.IP   { return nil }
+func (t *proxyTransport) RemoteIP() net.IP {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	if t.lockedIP != nil {
+		return append(net.IP(nil), t.lockedIP...)
+	}
+	return net.ParseIP(t.host)
+}
 func (t *proxyTransport) LocalAddrString() string { return "socks5://dynamic" }
 func (t *proxyTransport) RemoteAddrString() string {
-	return net.JoinHostPort(t.host, strconv.Itoa(t.RemotePort()))
+	t.mu.RLock()
+	target := t.host
+	if t.lockedIP != nil {
+		target = t.lockedIP.String()
+	}
+	port := t.port
+	t.mu.RUnlock()
+	return net.JoinHostPort(target, strconv.Itoa(port))
+}
+func (t *proxyTransport) observeInboundEndpoint(srcIP net.IP, port int, isIKE bool) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.lockedIP != nil {
+		if srcIP != nil && !t.lockedIP.Equal(srcIP) {
+			return false
+		}
+	} else if isIKE && srcIP != nil && !srcIP.IsUnspecified() && !isProxyFakeIP(srcIP) {
+		// Pin the session to the specific ePDG cluster node that answered
+		// IKE_SA_INIT so subsequent IKE_AUTH / ESP packets never round-robin
+		// onto a sibling gateway via ATYP=DOMAINNAME.
+		t.lockedIP = append(net.IP(nil), srcIP...)
+	}
+	if port > 0 && port <= 65535 {
+		t.port = port
+	}
+	return true
 }
 func (t *proxyTransport) readLoop() {
 	defer t.wg.Done()
@@ -107,12 +151,6 @@ func (t *proxyTransport) readLoop() {
 			}
 			return
 		}
-		if expectedIP := t.RemoteIP(); expectedIP != nil && srcIP != nil && !expectedIP.Equal(srcIP) {
-			continue
-		}
-		if port > 0 && (port == 500 || port == 4500 || port == t.RemotePort()) {
-			t.SetRemotePort(port)
-		}
 		if len(data) == 0 || (len(data) == 1 && data[0] == 255) {
 			continue
 		}
@@ -121,6 +159,9 @@ func (t *proxyTransport) readLoop() {
 			packet = packet[4:]
 		}
 		isIKE := len(packet) >= 28 && packet[17]>>4 == 2 && packet[18] >= 34 && packet[18] <= 37 && int(binary.BigEndian.Uint32(packet[24:28])) == len(packet)
+		if !t.observeInboundEndpoint(srcIP, port, isIKE) {
+			continue
+		}
 		target := t.esp
 		if isIKE {
 			target = t.ike

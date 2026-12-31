@@ -11,6 +11,7 @@ class VoWifiSettingsStore {
     'epdg',
     'epdg_port',
     'proxy',
+    'bypass_vpn',
     'imei',
     'smsc',
     'carrier_overrides_yaml',
@@ -22,7 +23,10 @@ class VoWifiSettingsStore {
   }) async {
     final preferences = await SharedPreferences.getInstance();
     final raw = preferences.getString(_key(scope));
-    var values = Map<String, String>.from(defaults);
+    var values = <String, String>{
+      'bypass_vpn': 'true',
+      ...defaults,
+    };
     if (raw != null) {
       try {
         final decoded = jsonDecode(raw);
@@ -30,7 +34,10 @@ class VoWifiSettingsStore {
           values = {
             ...values,
             for (final key in _persistedKeys)
-              if (decoded[key] is String) key: decoded[key] as String,
+              if (key != 'bypass_vpn' && decoded[key] is String)
+                key: decoded[key] as String,
+            if (decoded['bypass_vpn_v2'] is String)
+              'bypass_vpn': decoded['bypass_vpn_v2'] as String,
           };
         }
       } catch (_) {
@@ -50,6 +57,7 @@ class VoWifiSettingsStore {
       'epdg': '',
       'epdg_port': '',
       'proxy': '',
+      'bypass_vpn': 'true',
       'imei': isValidImei(current['imei'] ?? '')
           ? current['imei']!
           : generateRandomImei(),
@@ -68,6 +76,10 @@ class VoWifiSettingsStore {
     final values = await load(scope, defaults: defaults);
     for (final key in _persistedKeys) {
       final incoming = changes[key];
+      if (incoming is bool && key == 'bypass_vpn') {
+        values[key] = incoming ? 'true' : 'false';
+        continue;
+      }
       if (incoming is int && key == 'epdg_port') {
         values[key] = incoming > 0 ? incoming.toString() : '';
         continue;
@@ -102,7 +114,11 @@ class VoWifiSettingsStore {
     String scope,
     Map<String, String> values,
   ) async {
-    if (!await preferences.setString(_key(scope), jsonEncode(values))) {
+    final payload = <String, String>{
+      ...values,
+      'bypass_vpn_v2': values['bypass_vpn'] ?? 'true',
+    };
+    if (!await preferences.setString(_key(scope), jsonEncode(payload))) {
       throw StateError('Could not save Wi-Fi calling settings');
     }
   }

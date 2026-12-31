@@ -1,5 +1,4 @@
 import 'l10n.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/pilot_theme_tokens.dart';
@@ -18,6 +17,7 @@ const _textStyle = TextStyle(
 const _displayStyle = TextStyle(
   inherit: false,
   fontFamily: 'CupertinoSystemDisplay',
+  fontFeatures: [FontFeature.tabularFigures()],
   fontSize: 36,
   fontWeight: FontWeight.w400,
   letterSpacing: 0,
@@ -105,7 +105,7 @@ class AppleDialer extends StatelessWidget {
                         children: [
                           _tab(
                             context,
-                            CupertinoIcons.clock_fill,
+                            Icons.history_rounded,
                             labels[0],
                             false,
                             onBack,
@@ -113,7 +113,7 @@ class AppleDialer extends StatelessWidget {
                           ),
                           _tab(
                             context,
-                            CupertinoIcons.circle_grid_3x3_fill,
+                            Icons.dialpad_rounded,
                             labels[1],
                             true,
                             () {},
@@ -263,13 +263,13 @@ class AppleDialer extends StatelessWidget {
                                     onPressed: onCall,
                                     color: onCall == null
                                         ? tokens.surfaceElevated
-                                        : tokens.success,
+                                        : tokens.successSolid,
                                     borderColor: onCall == null
                                         ? tokens.border
                                         : null,
                                     child: Icon(
-                                      CupertinoIcons.phone_fill,
-                                      size: 34,
+                                      Icons.call_rounded,
+                                      size: 32,
                                       color: tokens.switchThumbOn,
                                     ),
                                   ),
@@ -284,7 +284,7 @@ class AppleDialer extends StatelessWidget {
                                     ).voWifiDeleteDigit,
                                     onPressed: onDelete,
                                     child: Icon(
-                                      CupertinoIcons.delete_left,
+                                      Icons.backspace_rounded,
                                       color: foreground,
                                     ),
                                   ),

@@ -4,6 +4,7 @@ import 'dart:io' as io;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
+import 'package:logging/logging.dart';
 import 'package:path/path.dart' as path;
 
 import '../l10n/app_localizations.dart';
@@ -18,6 +19,7 @@ import '../settings/app_settings.dart';
 import '../theme/app_theme.dart';
 import '../utils/imei_codec.dart';
 import '../utils/platform_adapter.dart';
+import '../utils/swallowed_error.dart';
 import '../utils/update_utils.dart';
 import '../widgets/common/loading_spinner.dart';
 import '../widgets/common/pilot_visuals.dart';
@@ -26,6 +28,7 @@ import '../widgets/glass/glass_surface.dart';
 import '../widgets/styled_header_scaffold.dart';
 import 'adb_bridge_connect_page.dart';
 import 'app_logs_page.dart';
+import 'aram_info_page.dart';
 import 'card_tools_hub_page.dart';
 import 'notification_history_page.dart';
 import 'settings/aid_settings_page.dart';
@@ -72,7 +75,7 @@ mixin _SettingsTileHelpers {
         elevation: 8,
         onSelected: onChanged,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 44),
+          constraints: const BoxConstraints(minHeight: 44, maxWidth: 168),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: tokens.cockpitSurface,
@@ -84,6 +87,8 @@ mixin _SettingsTileHelpers {
             children: [
               Flexible(
                 child: DefaultTextStyle.merge(
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: tokens.textPrimary,
                     fontSize: 13.5,
@@ -294,6 +299,45 @@ mixin _SettingsTileHelpers {
   Widget buildChevron(PilotThemeTokens tokens) =>
       Icon(Icons.chevron_right_rounded, color: tokens.textTertiary);
 
+  Widget buildValueChevron(
+    PilotThemeTokens tokens,
+    String valueLabel, {
+    bool highlight = false,
+  }) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 112),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7.5, vertical: 3),
+            decoration: highlight
+                ? BoxDecoration(
+                    color: tokens.surfaceActive,
+                    borderRadius: BorderRadius.circular(6.5),
+                    border: Border.all(
+                      color: tokens.borderActive.withValues(alpha: 0.65),
+                    ),
+                  )
+                : tokens.neutralPillDecoration(radius: 6.5),
+            child: Text(
+              valueLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: tokens.tabularStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: highlight ? tokens.primary : tokens.textSecondary,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        Icon(Icons.chevron_right_rounded, color: tokens.textTertiary),
+      ],
+    );
+  }
+
   Widget buildStorageCleanupTile(BuildContext context, double screenWidth) {
     final tokens = PilotThemeTokens.of(context);
     final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
@@ -339,10 +383,46 @@ class SettingsPage extends StatelessWidget with _SettingsTileHelpers {
               final isZh = Localizations.localeOf(
                 context,
               ).languageCode.startsWith('zh');
+              final settings = AppSettings();
+              final modeLabel = switch (settings.themeMode) {
+                ThemeMode.system => l10n.themeFollowSystem,
+                ThemeMode.light => l10n.themeCeramicLight,
+                ThemeMode.dark => l10n.themeObsidianDark,
+              };
+              final redactionCount =
+                  (settings.redactEidFirst ||
+                          settings.redactEidMiddle ||
+                          settings.redactEidLast
+                      ? 1
+                      : 0) +
+                  (settings.redactIccidFirst ||
+                          settings.redactIccidMiddle ||
+                          settings.redactIccidLast
+                      ? 1
+                      : 0) +
+                  (settings.nicknameRedactionMode != NicknameRedactionMode.none
+                      ? 1
+                      : 0) +
+                  (settings.operatorRedactionMode != OperatorRedactionMode.none
+                      ? 1
+                      : 0) +
+                  (settings.tagsRedactionMode != TagsRedactionMode.none
+                      ? 1
+                      : 0) +
+                  (settings.iconRedactionMode != IconRedactionMode.none
+                      ? 1
+                      : 0) +
+                  (settings.flagRedactionMode != FlagRedactionMode.none
+                      ? 1
+                      : 0);
+              final redactionBadge = redactionCount > 0
+                  ? (isZh ? '已开 $redactionCount 项' : '$redactionCount on')
+                  : (isZh ? '未遮蔽' : 'Off');
 
               // Common settings first; low-frequency DB / AID / TAC / Developer
               // items are consolidated inside AdvancedSettingsPage.
               final List<Widget> allSections = [
+                _buildHardwareBusBanner(context, tokens, isZh),
                 buildSection(
                   context,
                   title: l10n.appearance,
@@ -355,7 +435,7 @@ class SettingsPage extends StatelessWidget with _SettingsTileHelpers {
                       iconTone: tokens.violet,
                       title: l10n.displaySettings,
                       subtitle: l10n.displaySettingsSubtitle,
-                      child: buildChevron(tokens),
+                      child: buildValueChevron(tokens, modeLabel),
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(
@@ -372,7 +452,11 @@ class SettingsPage extends StatelessWidget with _SettingsTileHelpers {
                       subtitle: isZh
                           ? '卡片列表、通知与日志标识符脱敏策略'
                           : 'Control on-screen privacy for profile data',
-                      child: buildChevron(tokens),
+                      child: buildValueChevron(
+                        tokens,
+                        redactionBadge,
+                        highlight: redactionCount > 0,
+                      ),
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(
@@ -413,6 +497,14 @@ class SettingsPage extends StatelessWidget with _SettingsTileHelpers {
                   context,
                   title: l10n.about,
                   children: [
+                    _buildVersionTile(context, tokens, width),
+                    _buildUpdateCheckSwitcher(context, tokens, width),
+                  ],
+                ),
+                buildSection(
+                  context,
+                  title: l10n.advancedSettings,
+                  children: [
                     buildResponsiveTile(
                       context,
                       screenWidth: width,
@@ -420,7 +512,12 @@ class SettingsPage extends StatelessWidget with _SettingsTileHelpers {
                       iconTone: tokens.primary,
                       title: l10n.advancedSettings,
                       subtitle: l10n.advancedSettingsSubtitle,
-                      child: buildChevron(tokens),
+                      child: buildValueChevron(
+                        tokens,
+                        isZh
+                            ? '${AppSettings().aids.length} 项 AID'
+                            : '${AppSettings().aids.length} AIDs',
+                      ),
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(
@@ -428,8 +525,6 @@ class SettingsPage extends StatelessWidget with _SettingsTileHelpers {
                         ),
                       ),
                     ),
-                    _buildVersionTile(context, tokens, width),
-                    _buildUpdateCheckSwitcher(context, tokens, width),
                   ],
                 ),
               ];
@@ -574,12 +669,123 @@ class SettingsPage extends StatelessWidget with _SettingsTileHelpers {
     );
   }
 
+  Widget _buildHardwareBusBanner(
+    BuildContext context,
+    PilotThemeTokens tokens,
+    bool isZh,
+  ) {
+    final settings = AppSettings();
+    final activeBuses = [
+      settings.enableOmapiConnector,
+      settings.enableTmapiConnector,
+      settings.enableBleConnector,
+      settings.enableCcidConnector,
+      settings.enableRemoteConnector,
+      settings.enableQrtrConnector,
+      settings.enableSeHalConnector,
+    ].where((x) => x).length;
+
+    return Container(
+      decoration: tokens.heroCockpitDecoration(
+        radius: tokens.cardRadius,
+        active: true,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(tokens.cardRadius),
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute<void>(builder: (_) => const AramInfoPage()),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            child: Row(
+              children: [
+                PilotIconBox(
+                  icon: Icons.verified_user_rounded,
+                  tone: tokens.success,
+                  size: 38,
+                  iconSize: 19,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isZh
+                            ? 'OMAPI / Shizuku 总线'
+                            : 'OMAPI & Hardware Bus',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                          color: tokens.textPrimary,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                      const SizedBox(height: 2.5),
+                      Text(
+                        isZh
+                            ? '已激活 $activeBuses 条通道 · 三证书联签'
+                            : '$activeBuses buses active · 3-Cert ARA-M',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: tokens.tabularStyle(
+                          fontSize: 11.5,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8.5,
+                    vertical: 3.5,
+                  ),
+                  decoration: tokens.semanticPillDecoration(
+                    tokens.success,
+                    radius: 999,
+                  ),
+                  child: Text(
+                    'READY',
+                    style: tokens.tabularStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      color: tokens.success,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildReaderTypesLink(
     BuildContext context,
     PilotThemeTokens tokens,
     double screenWidth,
   ) {
     final l10n = AppLocalizations.of(context)!;
+    final settings = AppSettings();
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+    final activeBuses = [
+      settings.enableOmapiConnector,
+      settings.enableTmapiConnector,
+      settings.enableBleConnector,
+      settings.enableCcidConnector,
+      settings.enableRemoteConnector,
+      settings.enableQrtrConnector,
+      settings.enableSeHalConnector,
+    ].where((x) => x).length;
     return buildResponsiveTile(
       context,
       screenWidth: screenWidth,
@@ -587,7 +793,10 @@ class SettingsPage extends StatelessWidget with _SettingsTileHelpers {
       iconTone: tokens.primary,
       title: l10n.readerTypes,
       subtitle: l10n.readerTypesSubtitle,
-      child: buildChevron(tokens),
+      child: buildValueChevron(
+        tokens,
+        isZh ? '$activeBuses 通道' : '$activeBuses on',
+      ),
       onTap: () => Navigator.push(
         context,
         MaterialPageRoute(builder: (_) => const ReaderTypesSettingsPage()),
@@ -734,6 +943,12 @@ class SettingsPage extends StatelessWidget with _SettingsTileHelpers {
                 : '反向代理（未配置）',
           };
 
+    final proxyBadge = switch (proxyConfig.mode) {
+      RspProxyMode.direct => isZh ? '直连' : 'Direct',
+      RspProxyMode.forward => isZh ? '正向代理' : 'Forward',
+      RspProxyMode.reverse => isZh ? '反向代理' : 'Reverse',
+    };
+
     return buildResponsiveTile(
       context,
       screenWidth: screenWidth,
@@ -741,7 +956,11 @@ class SettingsPage extends StatelessWidget with _SettingsTileHelpers {
       iconTone: tokens.secondary,
       title: isZh ? 'RSP 写卡网络代理' : 'RSP proxy',
       subtitle: subLabel,
-      child: buildChevron(tokens),
+      child: buildValueChevron(
+        tokens,
+        proxyBadge,
+        highlight: proxyConfig.mode != RspProxyMode.direct,
+      ),
       onTap: () => showGeneralDialog<void>(
         context: context,
         barrierDismissible: true,
@@ -1007,6 +1226,8 @@ class AdvancedSettingsPage extends StatelessWidget with _SettingsTileHelpers {
     double screenWidth,
   ) {
     final l10n = AppLocalizations.of(context)!;
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+    final aidCount = AppSettings().aids.length;
     return buildResponsiveTile(
       context,
       screenWidth: screenWidth,
@@ -1014,7 +1235,10 @@ class AdvancedSettingsPage extends StatelessWidget with _SettingsTileHelpers {
       iconTone: tokens.secondary,
       title: l10n.manageIsdR,
       subtitle: l10n.manageIsdRSubtitle,
-      child: buildChevron(tokens),
+      child: buildValueChevron(
+        tokens,
+        isZh ? '$aidCount 项启用' : '$aidCount enabled',
+      ),
       onTap: () => Navigator.push(
         context,
         MaterialPageRoute(builder: (_) => const AidSettingsPage()),
@@ -1195,6 +1419,28 @@ class AdvancedSettingsPage extends StatelessWidget with _SettingsTileHelpers {
     );
   }
 
+  static final Logger _dbOpsLog = Logger('SettingsDatabaseOps');
+
+  static String _friendlyDatabaseError(BuildContext context, Object e) {
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+    final raw = e.toString().trim();
+    if (e is FormatException) {
+      return isZh
+          ? '所选备份文件格式不受支持或已损坏，请选择有效的数据库备份文件。'
+          : 'The selected backup file format is invalid or unsupported.';
+    }
+    final cleaned = raw
+        .replaceFirst(
+          RegExp(r'^(Exception|StateError|FileSystemException|DatabaseException):\s*'),
+          '',
+        )
+        .trim();
+    if (cleaned.isNotEmpty && cleaned.length <= 120) {
+      return cleaned;
+    }
+    return isZh ? '本地数据库读写异常，请检查存储空间后重试' : 'Database operation failed.';
+  }
+
   Widget _buildExportDatabase(
     BuildContext context,
     PilotThemeTokens tokens,
@@ -1205,8 +1451,8 @@ class AdvancedSettingsPage extends StatelessWidget with _SettingsTileHelpers {
     return buildResponsiveTile(
       context,
       screenWidth: screenWidth,
-      iconData: Icons.save_alt_rounded,
-      iconTone: tokens.slate,
+      iconData: Icons.ios_share_rounded,
+      iconTone: tokens.cyan,
       title: l10n.exportDatabase,
       subtitle: l10n.exportDatabaseSubtitle,
       child: buildChevron(tokens),
@@ -1237,10 +1483,15 @@ class AdvancedSettingsPage extends StatelessWidget with _SettingsTileHelpers {
               );
             }
           }
-        } catch (e) {
+        } catch (e, st) {
+          logSwallowed(_dbOpsLog, 'exportDatabase', e, st);
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(l10n.exportFailed(e.toString()))),
+              SnackBar(
+                content: Text(
+                  l10n.exportFailed(_friendlyDatabaseError(context, e)),
+                ),
+              ),
             );
           }
         }
@@ -1257,7 +1508,7 @@ class AdvancedSettingsPage extends StatelessWidget with _SettingsTileHelpers {
     return buildResponsiveTile(
       context,
       screenWidth: screenWidth,
-      iconData: Icons.file_download_outlined,
+      iconData: Icons.file_download_rounded,
       iconTone: tokens.info,
       title: l10n.importDatabase,
       subtitle: l10n.importDatabaseSubtitle,
@@ -1328,10 +1579,15 @@ class AdvancedSettingsPage extends StatelessWidget with _SettingsTileHelpers {
               }
             }
           }
-        } catch (e) {
+        } catch (e, st) {
+          logSwallowed(_dbOpsLog, 'importDatabase', e, st);
           if (context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(l10n.importFailed(e.toString()))),
+              SnackBar(
+                content: Text(
+                  l10n.importFailed(_friendlyDatabaseError(context, e)),
+                ),
+              ),
             );
           }
         }
@@ -1348,50 +1604,103 @@ class AdvancedSettingsPage extends StatelessWidget with _SettingsTileHelpers {
     return buildResponsiveTile(
       context,
       screenWidth: screenWidth,
-      iconData: Icons.delete_forever_outlined,
+      iconData: Icons.delete_forever_rounded,
       iconTone: tokens.danger,
       title: l10n.resetDatabase,
       subtitle: l10n.resetDatabaseSubtitle,
       child: buildChevron(tokens),
       onTap: () async {
-        if (context.mounted) {
-          final confirmed = await showGeneralDialog<bool>(
-            context: context,
-            barrierDismissible: true,
-            barrierLabel: l10n.cancel,
-            barrierColor: PilotThemeTokens.of(context).scrim,
-            transitionDuration: PilotThemeTokens.motionDuration(context),
-            pageBuilder: (dialogCtx, anim1, anim2) {
-              final dTokens = PilotThemeTokens.of(dialogCtx);
-              return SimpleDialogContainer(
-                title: l10n.resetDatabaseTitle,
-                secondaryActionLabel: l10n.cancel,
-                onSecondaryAction: () => Navigator.pop(dialogCtx, false),
-                primaryActionLabel: l10n.resetDatabase,
-                isPrimaryDestructive: true,
-                onPrimaryAction: () => Navigator.pop(dialogCtx, true),
-                child: Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Text(
-                    l10n.resetDatabaseContent,
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      height: 1.5,
-                      color: dTokens.textSecondary,
-                    ),
+        if (!context.mounted) return;
+        final isZh = Localizations.localeOf(
+          context,
+        ).languageCode.startsWith('zh');
+        final extraScopeWarning = isZh
+            ? '注意：除卡片本地备注、图标缓存与通知记录外，「保号账本（Keep-Alive Ledger）」、「服务绑定防误删台账」与「未启用 LPA 卡片保险箱」中的本地数据也会一并永久清空且不可恢复！\n\n建议操作前先执行「导出数据库」备份。'
+            : 'Warning: In addition to profile metadata and notification logs, all Keep-Alive Ledger records, Service Bindings, and Pending LPA Vault entries will also be permanently wiped. Export a database backup first if needed.';
+        final fullWarning = '${l10n.resetDatabaseContent}\n\n$extraScopeWarning';
+
+        final confirmed = await showGeneralDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          barrierLabel: l10n.cancel,
+          barrierColor: PilotThemeTokens.of(context).scrim,
+          transitionDuration: PilotThemeTokens.motionDuration(context),
+          pageBuilder: (dialogCtx, anim1, anim2) {
+            final dTokens = PilotThemeTokens.of(dialogCtx);
+            return SimpleDialogContainer(
+              title: l10n.resetDatabaseTitle,
+              secondaryActionLabel: l10n.cancel,
+              onSecondaryAction: () => Navigator.pop(dialogCtx, false),
+              primaryActionLabel: l10n.resetDatabase,
+              isPrimaryDestructive: true,
+              onPrimaryAction: () => Navigator.pop(dialogCtx, true),
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Text(
+                  fullWarning,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.5,
+                    color: dTokens.textSecondary,
                   ),
                 ),
-              );
-            },
-          );
-          if (confirmed == true) {
-            await DatabaseService().resetDatabase();
-            await CardLedgerService().warmCache();
-            if (context.mounted) {
-              ScaffoldMessenger.of(
-                context,
-              ).showSnackBar(SnackBar(content: Text(l10n.success)));
-            }
+              ),
+            );
+          },
+        );
+        if (confirmed != true || !context.mounted) return;
+
+        final secondConfirmed = await showGeneralDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          barrierLabel: l10n.cancel,
+          barrierColor: PilotThemeTokens.of(context).scrim,
+          transitionDuration: PilotThemeTokens.motionDuration(context),
+          pageBuilder: (dialogCtx, anim1, anim2) {
+            final dTokens = PilotThemeTokens.of(dialogCtx);
+            return SimpleDialogContainer(
+              title: isZh ? '最终确认：立即清空本地数据库' : l10n.resetDatabaseTitle,
+              secondaryActionLabel: l10n.resetDatabase,
+              isSecondaryDestructive: true,
+              onSecondaryAction: () => Navigator.pop(dialogCtx, true),
+              primaryActionLabel: l10n.cancel,
+              isPrimaryDestructive: false,
+              onPrimaryAction: () => Navigator.pop(dialogCtx, false),
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Text(
+                  fullWarning,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    height: 1.5,
+                    color: dTokens.textSecondary,
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+        if (secondConfirmed != true || !context.mounted) return;
+
+        try {
+          await DatabaseService().resetDatabase();
+          await CardLedgerService().warmCache();
+          if (context.mounted) {
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(SnackBar(content: Text(l10n.success)));
+          }
+        } catch (e, st) {
+          logSwallowed(_dbOpsLog, 'resetDatabase', e, st);
+          if (context.mounted) {
+            final errSummary = _friendlyDatabaseError(context, e);
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  isZh ? '重置数据库失败：$errSummary' : 'Reset failed: $errSummary',
+                ),
+              ),
+            );
           }
         }
       },
@@ -1665,34 +1974,28 @@ class _RspProxyDialogState extends State<_RspProxyDialog> {
                 ),
               ),
               const SizedBox(height: 12),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              PilotAdaptiveRow(
+                minWidth: 280,
+                flexes: const [72, 28],
                 children: [
-                  Expanded(
-                    flex: 72,
-                    child: PilotLabeledField(
-                      label: isZh ? '代理主机' : 'Proxy host',
-                      child: TextField(
-                        controller: _forwardHostController,
-                        style: tokens.tabularStyle(fontSize: 13),
-                        decoration: const InputDecoration(
-                          hintText: '127.0.0.1',
-                        ),
-                        textInputAction: TextInputAction.next,
+                  PilotLabeledField(
+                    label: isZh ? '代理主机' : 'Proxy host',
+                    child: TextField(
+                      controller: _forwardHostController,
+                      style: tokens.tabularStyle(fontSize: 13),
+                      decoration: const InputDecoration(
+                        hintText: '127.0.0.1',
                       ),
+                      textInputAction: TextInputAction.next,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    flex: 28,
-                    child: PilotLabeledField(
-                      label: isZh ? '端口' : 'Port',
-                      child: TextField(
-                        controller: _forwardPortController,
-                        style: tokens.tabularStyle(fontSize: 13),
-                        decoration: const InputDecoration(hintText: '8080'),
-                        keyboardType: TextInputType.number,
-                      ),
+                  PilotLabeledField(
+                    label: isZh ? '端口' : 'Port',
+                    child: TextField(
+                      controller: _forwardPortController,
+                      style: tokens.tabularStyle(fontSize: 13),
+                      decoration: const InputDecoration(hintText: '8080'),
+                      keyboardType: TextInputType.number,
                     ),
                   ),
                 ],

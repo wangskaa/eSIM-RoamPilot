@@ -22,10 +22,12 @@ class AppLogsPage extends StatefulWidget {
 class _AppLogsPageState extends State<AppLogsPage> {
   final List<LogRecord> _logs = [];
   final ScrollController _scrollController = ScrollController();
+  final TextEditingController _searchController = TextEditingController();
   StreamSubscription<LogRecord>? _subscription;
   StreamSubscription<void>? _clearSubscription;
   Timer? _flushTimer;
   bool _autoScroll = true;
+  String _levelFilter = 'ALL'; // 'ALL' | 'WARN' | 'ERR'
 
   static const Duration _flushInterval = Duration(milliseconds: 100);
 
@@ -79,14 +81,38 @@ class _AppLogsPageState extends State<AppLogsPage> {
     _clearSubscription?.cancel();
     _flushTimer?.cancel();
     _scrollController.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
   Color _levelColor(PilotThemeTokens tokens, Level level) {
     if (level >= Level.SEVERE) return tokens.danger;
     if (level >= Level.WARNING) return tokens.warning;
-    if (level >= Level.INFO) return tokens.textPrimary;
+    if (level >= Level.INFO) return tokens.secondary;
     return tokens.textSecondary;
+  }
+
+  String _levelBadge(Level level) {
+    if (level >= Level.SEVERE) return 'ERR';
+    if (level >= Level.WARNING) return 'WARN';
+    return 'INFO';
+  }
+
+  List<LogRecord> get _filteredLogs {
+    final query = _searchController.text.trim().toLowerCase();
+    return _logs.where((l) {
+      if (_levelFilter == 'WARN' &&
+          !(l.level >= Level.WARNING && l.level < Level.SEVERE)) {
+        return false;
+      }
+      if (_levelFilter == 'ERR' && l.level < Level.SEVERE) {
+        return false;
+      }
+      if (query.isEmpty) return true;
+      return l.loggerName.toLowerCase().contains(query) ||
+          l.message.toLowerCase().contains(query) ||
+          (l.error?.toString().toLowerCase().contains(query) ?? false);
+    }).toList(growable: false);
   }
 
   @override
@@ -94,21 +120,160 @@ class _AppLogsPageState extends State<AppLogsPage> {
     final tokens = PilotThemeTokens.of(context);
     final l10n = AppLocalizations.of(context)!;
     final bottomPad = MediaQuery.paddingOf(context).bottom + 10;
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+    final warnCount = _logs
+        .where((l) => l.level >= Level.WARNING && l.level < Level.SEVERE)
+        .length;
+    final errCount = _logs.where((l) => l.level >= Level.SEVERE).length;
+    final visibleLogs = _filteredLogs;
+
+    Widget buildFilterCard({
+      required String id,
+      required String label,
+      required int count,
+      required Color tone,
+    }) {
+      final selected = _levelFilter == id;
+      return Semantics(
+        button: true,
+        selected: selected,
+        label: '$label $count',
+        child: Material(
+          color: selected
+              ? Color.alphaBlend(
+                  tone.withValues(alpha: tokens.isDark ? 0.20 : 0.10),
+                  tokens.surface,
+                )
+              : tokens.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(tokens.mediumRadius),
+            side: BorderSide(
+              color: selected ? tone : tokens.border,
+              width: selected ? 1.4 : 1.0,
+            ),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(tokens.mediumRadius),
+            onTap: () => setState(() => _levelFilter = id),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '$count',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: tokens.tabularStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: tone,
+                    ),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     return StyledHeaderScaffold(
       title: l10n.applicationLogs,
       subtitle: '${_logs.length} 条内存环形日志 · 实时脱敏追踪',
       body: Column(
         children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: buildFilterCard(
+                        id: 'ALL',
+                        label: isZh ? '全部日志' : 'ALL',
+                        count: _logs.length,
+                        tone: tokens.primary,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: buildFilterCard(
+                        id: 'WARN',
+                        label: isZh ? '告警 WARN' : 'WARN',
+                        count: warnCount,
+                        tone: tokens.warning,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: buildFilterCard(
+                        id: 'ERR',
+                        label: isZh ? '错误 ERR' : 'ERR',
+                        count: errCount,
+                        tone: tokens.danger,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 38,
+                  child: TextField(
+                    controller: _searchController,
+                    onChanged: (_) => setState(() {}),
+                    style: tokens.tabularStyle(
+                      fontSize: 12.5,
+                      color: tokens.textPrimary,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: isZh
+                          ? '筛选模块名或日志关键字…'
+                          : 'Filter logger or keyword…',
+                      prefixIcon: Icon(
+                        Icons.search_rounded,
+                        size: 17,
+                        color: tokens.textSecondary,
+                      ),
+                      contentPadding: EdgeInsets.zero,
+                      suffixIcon: _searchController.text.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: l10n.clear,
+                              icon: const Icon(Icons.close_rounded, size: 16),
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() {});
+                              },
+                            ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
           Expanded(
             child: Container(
-              margin: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+              margin: const EdgeInsets.fromLTRB(12, 10, 12, 10),
               decoration: BoxDecoration(
                 color: tokens.cockpitSurface,
                 borderRadius: BorderRadius.circular(tokens.cardRadius),
                 border: Border.all(color: tokens.border),
               ),
-              child: _logs.isEmpty
+              child: visibleLogs.isEmpty
                   ? Center(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
@@ -121,7 +286,7 @@ class _AppLogsPageState extends State<AppLogsPage> {
                           ),
                           const SizedBox(height: 12),
                           Text(
-                            '暂无运行日志记录',
+                            _logs.isEmpty ? '暂无运行日志记录' : '当前筛选条件下无匹配日志',
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
@@ -135,62 +300,95 @@ class _AppLogsPageState extends State<AppLogsPage> {
                       borderRadius: BorderRadius.circular(tokens.cardRadius),
                       child: ListView.builder(
                         controller: _scrollController,
-                        padding: const EdgeInsets.all(12),
-                        itemCount: _logs.length,
+                        padding: const EdgeInsets.all(10),
+                        itemCount: visibleLogs.length,
                         itemBuilder: (context, index) {
-                          final log = _logs[index];
+                          final log = visibleLogs[index];
                           final levelTone = _levelColor(tokens, log.level);
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 3),
-                            child: SelectableText.rich(
-                              TextSpan(
-                                style: tokens.monoStyle(
-                                  fontSize: 11.5,
-                                  height: 1.48,
+                          final badge = _levelBadge(log.level);
+                          final ms = (log.time.millisecond ~/ 10)
+                              .toString()
+                              .padLeft(2, '0');
+                          final ts =
+                              '${log.time.hour.toString().padLeft(2, '0')}:'
+                              '${log.time.minute.toString().padLeft(2, '0')}:'
+                              '${log.time.second.toString().padLeft(2, '0')}.$ms';
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 6),
+                            clipBehavior: Clip.antiAlias,
+                            decoration: BoxDecoration(
+                              color: tokens.surface,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: tokens.borderSubtle),
+                            ),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                border: Border(
+                                  left: BorderSide(color: levelTone, width: 3),
                                 ),
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  TextSpan(
-                                    text:
-                                        '${log.time.hour.toString().padLeft(2, '0')}:'
-                                        '${log.time.minute.toString().padLeft(2, '0')}:'
-                                        '${log.time.second.toString().padLeft(2, '0')} ',
-                                    style: TextStyle(
-                                      color: tokens.textTertiary,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                  TextSpan(
-                                    text: '[${log.loggerName}] ',
-                                    style: TextStyle(
-                                      color: tokens.accentForKey(log.loggerName),
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  TextSpan(
-                                    text: log.message,
-                                    style: TextStyle(
-                                      color: levelTone,
-                                      fontWeight: log.level >= Level.WARNING
-                                          ? FontWeight.w700
-                                          : FontWeight.w500,
-                                    ),
-                                  ),
-                                  if (log.error != null)
-                                    TextSpan(
-                                      text: '\nERR: ${log.error}',
-                                      style: TextStyle(
-                                        color: tokens.danger,
-                                        fontWeight: FontWeight.w600,
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          '[$badge] ${log.loggerName}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: tokens.monoStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: levelTone,
+                                          ),
+                                        ),
                                       ),
-                                    ),
-                                  if (log.stackTrace != null)
-                                    TextSpan(
-                                      text: '\n${log.stackTrace}',
-                                      style: TextStyle(
-                                        color: tokens.danger,
-                                        fontSize: 10.5,
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        ts,
+                                        style: tokens.tabularStyle(
+                                          fontSize: 11,
+                                          color: tokens.textTertiary,
+                                        ),
                                       ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 3),
+                                  SelectableText.rich(
+                                    TextSpan(
+                                      style: tokens.monoStyle(
+                                        fontSize: 11.5,
+                                        height: 1.44,
+                                        color: log.level >= Level.WARNING
+                                            ? levelTone
+                                            : tokens.textPrimary,
+                                      ),
+                                      children: [
+                                        TextSpan(text: log.message),
+                                        if (log.error != null)
+                                          TextSpan(
+                                            text: '\nERR: ${log.error}',
+                                            style: TextStyle(
+                                              color: tokens.danger,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        if (log.stackTrace != null)
+                                          TextSpan(
+                                            text: '\n${log.stackTrace}',
+                                            style: TextStyle(
+                                              color: tokens.danger,
+                                              fontSize: 10.5,
+                                            ),
+                                          ),
+                                      ],
                                     ),
+                                  ),
                                 ],
                               ),
                             ),

@@ -132,58 +132,59 @@ class _AidSettingsPageState extends State<AidSettingsPage> {
                         color: tokens.primary,
                       ),
                     ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: SizedBox(
-                            height: 44,
-                            child: TextField(
-                              controller: _addController,
-                              style: tokens.monoStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              decoration: InputDecoration(
-                                hintText: l10n.addAidHexHint,
-                                hintStyle: TextStyle(
-                                  fontSize: 12.5,
-                                  color: tokens.textTertiary,
-                                ),
-                                filled: true,
-                                fillColor: tokens.cockpitSurface,
-                                isDense: true,
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 12,
-                                ),
-                                enabledBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(
-                                    tokens.smallRadius,
-                                  ),
-                                  borderSide: BorderSide(color: tokens.border),
-                                ),
-                                focusedBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(
-                                    tokens.smallRadius,
-                                  ),
-                                  borderSide: BorderSide(
-                                    color: tokens.borderActive,
-                                    width: 1.4,
-                                  ),
-                                ),
-                              ),
-                              onSubmitted: (_) => _addAid(),
+                    child: LayoutBuilder(
+                      builder: (context, box) {
+                        final stack =
+                            box.maxWidth < 310 ||
+                            MediaQuery.textScalerOf(context).scale(1.0) > 1.2;
+                        final field = SizedBox(
+                          height: 44,
+                          child: TextField(
+                            controller: _addController,
+                            style: tokens.monoStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
                             ),
+                            decoration: InputDecoration(
+                              hintText: l10n.addAidHexHint,
+                              hintStyle: TextStyle(
+                                fontSize: 12.5,
+                                color: tokens.textTertiary,
+                              ),
+                              filled: true,
+                              fillColor: tokens.cockpitSurface,
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 12,
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(
+                                  tokens.smallRadius,
+                                ),
+                                borderSide: BorderSide(color: tokens.border),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(
+                                  tokens.smallRadius,
+                                ),
+                                borderSide: BorderSide(
+                                  color: tokens.borderActive,
+                                  width: 1.4,
+                                ),
+                              ),
+                            ),
+                            onSubmitted: (_) => _addAid(),
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        SizedBox(
+                        );
+                        final addBtn = SizedBox(
+                          width: stack ? double.infinity : null,
                           height: 44,
                           child: FilledButton.icon(
                             onPressed: _addAid,
                             style: FilledButton.styleFrom(
                               backgroundColor: tokens.primarySolid,
-                              foregroundColor: Colors.white,
+                              foregroundColor: tokens.switchThumbOn,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 14,
                               ),
@@ -202,8 +203,25 @@ class _AidSettingsPageState extends State<AidSettingsPage> {
                               ),
                             ),
                           ),
-                        ),
-                      ],
+                        );
+                        if (stack) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              field,
+                              const SizedBox(height: 10),
+                              addBtn,
+                            ],
+                          );
+                        }
+                        return Row(
+                          children: [
+                            Expanded(child: field),
+                            const SizedBox(width: 10),
+                            addBtn,
+                          ],
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -224,14 +242,14 @@ class _AidSettingsPageState extends State<AidSettingsPage> {
                         alignment: Alignment.centerRight,
                         padding: const EdgeInsets.only(right: 18),
                         decoration: BoxDecoration(
-                          color: tokens.danger,
+                          color: tokens.dangerSolid,
                           borderRadius: BorderRadius.circular(
                             tokens.mediumRadius,
                           ),
                         ),
-                        child: const Icon(
+                        child: Icon(
                           Icons.delete_outline_rounded,
-                          color: Colors.white,
+                          color: tokens.switchThumbOn,
                         ),
                       ),
                       child: Container(

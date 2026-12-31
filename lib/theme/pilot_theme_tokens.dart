@@ -53,6 +53,7 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
     required this.onPrimary,
     required this.secondary,
     required this.success,
+    Color? successSolid,
     required this.warning,
     required this.danger,
     required this.info,
@@ -88,7 +89,8 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
     this.hasCornerReticles = false,
     this.hasSimBevel = false,
     this.hasPassportNotch = false,
-  }) : violet = violet ?? (isDark ? const Color(0xFFA78BFA) : const Color(0xFF7C3AED)),
+  }) : successSolid = successSolid ?? const Color(0xFF047857),
+       violet = violet ?? (isDark ? const Color(0xFFA78BFA) : const Color(0xFF7C3AED)),
        cyan = cyan ?? (isDark ? const Color(0xFF22D3EE) : const Color(0xFF0284C7)),
        gold = gold ?? (isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309)),
        rose = rose ?? (isDark ? const Color(0xFFFB7185) : const Color(0xFFBE123C)),
@@ -130,8 +132,10 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
   final Color onPrimary;
   final Color secondary;
   final Color success;
+  final Color successSolid;
   final Color warning;
   final Color danger;
+  Color get dangerSolid => const Color(0xFFDC2626);
   final Color info;
   final Color violet;
   final Color cyan;
@@ -212,7 +216,7 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
         borderSubtle: const Color(0xFF19202F),
         borderActive: const Color(0xFF6366F1),
         primary: const Color(0xFF818CF8),
-        primarySolid: const Color(0xFF6366F1),
+        primarySolid: const Color(0xFF5B55F0),
         onPrimary: const Color(0xFF080C16),
         secondary: const Color(0xFF2DD4BF),
         success: const Color(0xFF34D399),
@@ -284,6 +288,95 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
     colors: [heroGradientStart, heroGradientMid, heroGradientEnd],
     stops: const [0.0, 0.54, 1.0],
   );
+
+  /// Anodized brushed-titanium Hero cockpit container decoration (V3 Gold-Balance).
+  BoxDecoration heroCockpitDecoration({double? radius, bool active = true}) {
+    final r = radius ?? cardRadius;
+    return BoxDecoration(
+      gradient: heroCardGradient,
+      borderRadius: BorderRadius.circular(r),
+      border: Border.all(
+        color: active ? borderActive : border,
+        width: active ? 1.5 : 1.0,
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: isDark
+              ? const Color(0x66060A14)
+              : borderActive.withValues(alpha: 0.10),
+          blurRadius: isDark ? 20 : 16,
+          offset: Offset(0, isDark ? 8 : 5),
+        ),
+      ],
+    );
+  }
+
+  /// Standard elevated Titanium surface card with soft tinted depth shadow.
+  BoxDecoration elevatedCardDecoration({
+    double? radius,
+    Color? borderColor,
+    double borderWidth = 1.0,
+    Color? fillColor,
+  }) {
+    final r = radius ?? cardRadius;
+    return BoxDecoration(
+      color: fillColor ?? surface,
+      borderRadius: BorderRadius.circular(r),
+      border: Border.all(
+        color: borderColor ?? border,
+        width: borderWidth,
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: cardShadow,
+          blurRadius: isDark ? 14 : 10,
+          offset: Offset(0, isDark ? 4 : 2.5),
+        ),
+      ],
+    );
+  }
+
+  /// Recessed instrument bay / inner telemetry slot decoration.
+  BoxDecoration recessedBayDecoration({
+    double? radius,
+    bool inHero = false,
+    Color? borderColor,
+  }) {
+    final r = radius ?? (mediumRadius - 1);
+    return BoxDecoration(
+      color: inHero ? heroBaySurface : cockpitSurface,
+      borderRadius: BorderRadius.circular(r),
+      border: Border.all(color: borderColor ?? borderSubtle),
+    );
+  }
+
+  /// Mechanical 2.5px bottom-ledge keycap decoration for OTP, PIN, ISO & hex badges.
+  BoxDecoration keycapDecoration({
+    double radius = 8,
+    bool active = false,
+    Color? accent,
+  }) {
+    final activeTone = accent ?? borderActive;
+    return BoxDecoration(
+      color: active ? surfaceActive : keycapBg,
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(
+        color: active ? activeTone : keycapBorder,
+        width: active ? 1.35 : 1.0,
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: active
+              ? activeTone.withValues(alpha: isDark ? 0.32 : 0.22)
+              : (isDark
+                    ? const Color(0xFF1A2336)
+                    : const Color(0xFFCBD5E1)),
+          offset: const Offset(0, 2.5),
+          blurRadius: 0,
+        ),
+      ],
+    );
+  }
 
   /// Calm semantic pill decoration following the 90-8-2 Dark-Cockpit rule.
   BoxDecoration semanticPillDecoration(Color tone, {double radius = 6}) {
@@ -464,6 +557,7 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
     Color? onPrimary,
     Color? secondary,
     Color? success,
+    Color? successSolid,
     Color? warning,
     Color? danger,
     Color? info,
@@ -522,6 +616,7 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
       onPrimary: onPrimary ?? this.onPrimary,
       secondary: secondary ?? this.secondary,
       success: success ?? this.success,
+      successSolid: successSolid ?? this.successSolid,
       warning: warning ?? this.warning,
       danger: danger ?? this.danger,
       info: info ?? this.info,
@@ -586,6 +681,7 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
       onPrimary: Color.lerp(onPrimary, other.onPrimary, t)!,
       secondary: Color.lerp(secondary, other.secondary, t)!,
       success: Color.lerp(success, other.success, t)!,
+      successSolid: Color.lerp(successSolid, other.successSolid, t)!,
       warning: Color.lerp(warning, other.warning, t)!,
       danger: Color.lerp(danger, other.danger, t)!,
       info: Color.lerp(info, other.info, t)!,

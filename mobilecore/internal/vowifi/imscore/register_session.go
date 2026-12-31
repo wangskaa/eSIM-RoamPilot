@@ -145,7 +145,10 @@ func (s *registerSession) dialRegisterConn(ctx context.Context) (*connRegisterTr
 	raddr := &net.TCPAddr{IP: rip, Port: port}
 
 	var rawConn net.Conn
-	dialCtx := withLocalPort(ctx, s.localPort)
+	const registerTCPDialTimeout = 8 * time.Second
+	dialBaseCtx, dialCancel := context.WithTimeout(ctx, registerTCPDialTimeout)
+	defer dialCancel()
+	dialCtx := withLocalPort(dialBaseCtx, s.localPort)
 	dialOptions := DialOptions{}
 	if s.cfg.TCPKeepaliveSeconds > 0 {
 		dialOptions.KeepAlive = int64(time.Duration(s.cfg.TCPKeepaliveSeconds) * time.Second)
@@ -166,7 +169,7 @@ func (s *registerSession) dialRegisterConn(ctx context.Context) (*connRegisterTr
 		if dialOptions.KeepAlive > 0 {
 			d.KeepAlive = time.Duration(dialOptions.KeepAlive)
 		}
-		rawConn, err = d.DialContext(ctx, "tcp", transportAddr)
+		rawConn, err = d.DialContext(dialBaseCtx, "tcp", transportAddr)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("register dial %s: %w", transportAddr, err)

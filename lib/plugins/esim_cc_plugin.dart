@@ -34,27 +34,30 @@ class EsimCcPlugin extends ProfilePlugin {
         child: InkWell(
           borderRadius: BorderRadius.circular(6),
           onTap: () => _launchUrl('https://www.esim.cc/card-bonus'),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: tokens.semanticPillDecoration(tokens.warning, radius: 6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.card_giftcard_rounded,
-                  size: 13,
-                  color: tokens.warning,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  AppLocalizations.of(context)!.pluginEsimCcRewards,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 32),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: tokens.neutralPillDecoration(radius: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.card_giftcard_rounded,
+                    size: 13,
                     color: tokens.gold,
                   ),
-                ),
-              ],
+                  const SizedBox(width: 4),
+                  Text(
+                    AppLocalizations.of(context)!.pluginEsimCcRewards,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

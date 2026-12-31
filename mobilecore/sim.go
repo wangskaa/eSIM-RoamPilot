@@ -259,6 +259,9 @@ func (e *Engine) readCard(ctx context.Context, generation int64) (cardConfig, er
 	if card.SMSC != "" {
 		card.SMSCTarget = "tel:" + card.SMSC
 	}
+	if value, err := e.readEF(ctx, generation, card.USIMAID, 0x6fe5, 1); err == nil {
+		applyPSISMSCRecord(&card, value)
+	}
 	if value, err := e.readEF(ctx, generation, card.USIMAID, 0x6f40, 1); err == nil && len(value) >= 14 {
 		card.MSISDN = numberFromBytes(value[len(value)-14:])
 	}
@@ -280,6 +283,9 @@ func (e *Engine) readCard(ctx context.Context, generation int64) (cardConfig, er
 		}
 		if value, err := e.readEF(ctx, generation, card.ISIMAID, 0x6f04, 1); err == nil {
 			card.PublicIdentity = firstTextTLV(value)
+		}
+		if value, err := e.readEF(ctx, generation, card.ISIMAID, 0x6fe5, 1); err == nil {
+			applyPSISMSCRecord(&card, value)
 		}
 	}
 	if err := ctx.Err(); err != nil {
@@ -353,6 +359,76 @@ func smscFromRecord(data []byte) string {
 		return ""
 	}
 	return numberFromBytes(tail[13:25])
+}
+
+// applyPSISMSCRecord parses 3GPP TS 31.102 §4.2.86 / TS 31.103 §4.2.11
+// EF_PSISMSC (0x6FE5, Public Service Identity of the SM-SC) when present on
+// USIM or ISIM, falling back cleanly to EF_SMSP (0x6F42) when absent/empty.
+func applyPSISMSCRecord(card *cardConfig, data []byte) bool {
+	if card == nil || len(data) == 0 {
+		return false
+	}
+	text := firstTextTLV(data)
+	if text == "" {
+		trimmed := strings.TrimSpace(string(trimPadding(data)))
+		if strings.HasPrefix(strings.ToLower(trimmed), "sip:") || strings.HasPrefix(strings.ToLower(trimmed), "tel:") || strings.HasPrefix(trimmed, "+") {
+			text = trimmed
+		}
+	}
+	if text != "" && !strings.ContainsAny(text, "\r\n\x00\t ") {
+		lower := strings.ToLower(text)
+		switch {
+		case strings.HasPrefix(lower, "tel:"):
+			num := cleanE164Digits(strings.SplitN(text[4:], ";", 2)[0])
+			if num != "" {
+				card.SMSC = num
+				card.SMSCTarget = "tel:" + num
+				return true
+			}
+		case strings.HasPrefix(lower, "sip:"):
+			body := strings.SplitN(text[4:], ";", 2)[0]
+			if at := strings.IndexByte(body, '@'); at > 0 && at+1 < len(body) {
+				card.SMSCTarget = text
+				if num := cleanE164Digits(body[:at]); num != "" && card.SMSC == "" {
+					card.SMSC = num
+				}
+				return true
+			}
+		default:
+			if num := cleanE164Digits(text); num != "" {
+				card.SMSC = num
+				card.SMSCTarget = "tel:" + num
+				return true
+			}
+		}
+	}
+	if bcd := smscFromRecord(data); bcd != "" {
+		card.SMSC = bcd
+		card.SMSCTarget = "tel:" + bcd
+		return true
+	}
+	return false
+}
+
+func cleanE164Digits(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	hasPlus := strings.HasPrefix(raw, "+")
+	digits := strings.TrimPrefix(raw, "+")
+	if len(digits) < 3 || len(digits) > 20 {
+		return ""
+	}
+	for _, ch := range digits {
+		if ch < '0' || ch > '9' {
+			return ""
+		}
+	}
+	if hasPlus {
+		return "+" + digits
+	}
+	return digits
 }
 func firstTextTLV(data []byte) string {
 	values := tlvValues(data, 0x80)

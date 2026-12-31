@@ -42,7 +42,8 @@ class LocalVoWifiNotifications implements VoWifiNotifications {
   }) async {
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       try {
-        final otp = extractOtpCode(content);
+        final rawOtp = extractOtpCode(content);
+        final otp = rawOtp == null ? null : otp_utils.stripOtpPrefix(rawOtp);
         await _vowifiChannel.invokeMethod<dynamic>(
           'notifySms',
           jsonEncode({

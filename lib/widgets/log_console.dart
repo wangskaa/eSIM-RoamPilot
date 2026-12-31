@@ -357,20 +357,24 @@ class _LogConsoleState extends State<LogConsole> {
 
     return Container(
       margin: const EdgeInsets.only(bottom: 1),
-      padding: const EdgeInsets.fromLTRB(8, 2, 6, 2),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: highlight
             ? palette.colour.withValues(alpha: tokens.isDark ? 0.11 : 0.08)
             : null,
-        border: Border(
-          left: BorderSide(
-            color: highlight ? palette.colour : Colors.transparent,
-            width: 2,
-          ),
-        ),
         borderRadius: const BorderRadius.horizontal(right: Radius.circular(4)),
       ),
-      child: SelectableText.rich(
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(8, 2, 6, 2),
+        decoration: BoxDecoration(
+          border: Border(
+            left: BorderSide(
+              color: highlight ? palette.colour : Colors.transparent,
+              width: 2,
+            ),
+          ),
+        ),
+        child: SelectableText.rich(
         TextSpan(
           children: [
             TextSpan(
@@ -395,6 +399,7 @@ class _LogConsoleState extends State<LogConsole> {
           ],
         ),
         style: _monoStyle,
+      ),
       ),
     );
   }

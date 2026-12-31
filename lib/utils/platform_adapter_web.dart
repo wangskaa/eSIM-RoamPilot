@@ -1,7 +1,10 @@
 import 'package:flutter/foundation.dart';
 
 class PlatformX {
-  static bool get isAndroid => false;
+  @visibleForTesting
+  static bool? debugIsAndroidOverride;
+
+  static bool get isAndroid => debugIsAndroidOverride ?? false;
   static bool get isIOS => false;
   static bool get isMacOS => false;
   static bool get isWindows => false;

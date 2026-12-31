@@ -4,8 +4,10 @@ import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/euicc_profile.dart';
 import '../../plugins/plugin_manager.dart';
+import '../../services/card_ledger_service.dart';
 import '../../settings/app_settings.dart';
 import '../../theme/pilot_theme_tokens.dart';
+import '../../utils/profile_tag_utils.dart';
 import '../../vowifi/session_owner.dart';
 import '../profile_card.dart';
 
@@ -140,6 +142,29 @@ class _ProfileListSectionState extends State<ProfileListSection> {
     );
   }
 
+  (int urgentCount, bool hasExpired) _computeStandbyUrgency() {
+    var urgent = 0;
+    var expired = false;
+    for (final p in widget.profiles) {
+      if (p.enabled) continue;
+      int? best = CardLedgerService.badgeForIccid(p.iccid).daysUntilExpiry;
+      for (final raw in p.tags) {
+        final parsed = ProfileTag.parse(raw);
+        if (parsed is DateTag) {
+          final d = parsed.countdown.isNegative
+              ? (parsed.countdown.inDays - 1)
+              : parsed.countdown.inDays;
+          if (best == null || d < best) best = d;
+        }
+      }
+      if (best != null && best <= 7) {
+        urgent++;
+        if (best < 0) expired = true;
+      }
+    }
+    return (urgent, expired);
+  }
+
   Widget _buildVaultHeader({
     required PilotThemeTokens tokens,
     required String title,
@@ -161,6 +186,48 @@ class _ProfileListSectionState extends State<ProfileListSection> {
                   color: tokens.textSecondary,
                   letterSpacing: 0.15,
                 ),
+              ),
+              ValueListenableBuilder<int>(
+                valueListenable: CardLedgerService.revision,
+                builder: (context, _, _) {
+                  final (urgentCount, hasExpired) = _computeStandbyUrgency();
+                  if (urgentCount <= 0) return const SizedBox.shrink();
+                  final tone = hasExpired ? tokens.danger : tokens.warning;
+                  final isZh = Localizations.localeOf(
+                    context,
+                  ).languageCode.startsWith('zh');
+                  return Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: () {
+                        AppSettings()
+                          ..setProfileSortType(ProfileSortType.keepAlive)
+                          ..setSortAscending(true);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2.5,
+                        ),
+                        decoration: tokens.semanticPillDecoration(
+                          tone,
+                          radius: 6,
+                        ),
+                        child: Text(
+                          isZh
+                              ? '$urgentCount 张临期'
+                              : '$urgentCount due soon',
+                          style: tokens.tabularStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: tone,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
               ),
               const Spacer(),
               if (canCollapseSearch)

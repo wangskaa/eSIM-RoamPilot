@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:logging/logging.dart';
 
 import '../adapter/ble/bee_sim_adapter.dart';
 import '../adapter/ble/nble_sim_adapter.dart';
@@ -21,6 +22,7 @@ import '../services/sim_pin_service.dart';
 import 'session_owner.dart';
 import '../utils/mcc_mapper.dart';
 import '../utils/platform_adapter.dart';
+import '../utils/swallowed_error.dart';
 import '../utils/vowifi_reader_support.dart';
 import 'apdu_exchange.dart';
 import 'call_store.dart';
@@ -34,6 +36,8 @@ import 'subscriber_number.dart';
 import 'vowifi_log_store.dart';
 
 class VoWifiService extends ChangeNotifier {
+  static final Logger _log = Logger('VoWifiService');
+
   VoWifiService({
     required this.adapter,
     required this.reader,
@@ -78,6 +82,7 @@ class VoWifiService extends ChangeNotifier {
   String? _lastLoggedIkeStage;
   String? _lastLoggedEpdg;
   bool _lastLoggedRegistered = false;
+  bool _userConfiguredExplicitProxy = false;
   String? _lastLoggedError;
   String? _lastLoggedCallState;
   String? _lastSyncedMsisdnKey;
@@ -117,6 +122,7 @@ class VoWifiService extends ChangeNotifier {
   bool get registered => status['registered'] == true;
   DateTime? get registeredSince => registered ? _registeredSince : null;
   String? get ownPhoneNumber => _ownNumber?.number;
+  String? get ownNumberCountryCode => _ownNumber?.countryCode;
   String? get ownNumberDisplay => _ownNumber?.display;
 
   SubscriberNumber? get _ownNumber {
@@ -244,15 +250,22 @@ class VoWifiService extends ChangeNotifier {
     try {
       var savedSettings = await _settings.save(_lineKey, configuration);
       if (_cancelStart) return;
-      final proxyDesc = (savedSettings['proxy'] ?? '').trim().isEmpty
-          ? '直连免代理'
-          : 'SOCKS5 (${savedSettings['proxy']!.trim()})';
+      final hasExplicitProxy = (savedSettings['proxy'] ?? '').trim().isNotEmpty;
+      _userConfiguredExplicitProxy = hasExplicitProxy;
+      final bypassVpn =
+          !hasExplicitProxy &&
+          (configuration['bypass_vpn'] is bool
+              ? configuration['bypass_vpn'] == true
+              : savedSettings['bypass_vpn'] != 'false');
+      final proxyDesc = hasExplicitProxy
+          ? 'SOCKS5 (${savedSettings['proxy']!.trim()})'
+          : (bypassVpn ? '直连免代理（绕过本机 VPN 直连物理网卡）' : '直连免代理');
       final epdgDesc = (savedSettings['epdg'] ?? '').trim().isEmpty
           ? '自动按 SIM MCC/MNC 推导'
           : savedSettings['epdg']!.trim();
       VoWifiLogStore.instance.add(
         'CFG',
-        '生效参数 · 代理: $proxyDesc · ePDG: $epdgDesc · SMSC: ${(savedSettings['smsc'] ?? '').trim().isEmpty ? '自动读取 EF_SMSP' : savedSettings['smsc']!.trim()}',
+        '生效参数 · 代理: $proxyDesc · ePDG: $epdgDesc · SMSC: ${(savedSettings['smsc'] ?? '').trim().isEmpty ? '自动读取 EF_PSISMSC/EF_SMSP' : savedSettings['smsc']!.trim()}',
       );
       // If the user previously saved a KeyStore-encrypted PIN for this card,
       // silently unlock PIN1 before handing the reader lease to mobilecore
@@ -302,10 +315,27 @@ class VoWifiService extends ChangeNotifier {
       _changed();
       // readCard also creates a native engine/Host and must be cancellable.
       _nativeMayBeRunning = true;
-      final identity = await _invoke('command', {
-        'action': 'readCard',
-        'generation': _generation,
-      });
+      final Map<String, dynamic> identity;
+      try {
+        identity = await _invoke('command', {
+          'action': 'readCard',
+          'generation': _generation,
+        });
+      } finally {
+        // Release the OMAPI USIM logical channel immediately after EF reads so
+        // zero channels remain open during outer IKE_SA_INIT negotiation.
+        // Must execute inside lease.runBatch() so OmapiAdapter.runExclusive()
+        // inherits the lease reservation zone instead of deadlocking behind it.
+        final bridge = _omapiBridge;
+        final lease = _lease;
+        if (bridge != null && lease != null) {
+          try {
+            await lease.runBatch(() => bridge.close());
+          } catch (e, st) {
+            logSwallowed(_log, 'closeOmapiBridgeAfterReadCard', e, st);
+          }
+        }
+      }
       if (_cancelStart) return;
       final card = identity['card'] is Map
           ? Map<String, dynamic>.from(identity['card'] as Map)
@@ -421,10 +451,17 @@ class VoWifiService extends ChangeNotifier {
         '启动底层 VoWiFi 引擎，开始建立 IKEv2 / IPsec 隧道与 IMS 注册（NAT-T 20s 保活，被动响应 SIP）…',
         level: VoWifiLogLevel.stage,
       );
+      final effectiveBypassVpn =
+          (effectiveSaved['proxy'] ?? '').trim().isEmpty &&
+          (configuration['bypass_vpn'] is bool
+              ? configuration['bypass_vpn'] == true
+              : effectiveSaved['bypass_vpn'] != 'false');
+      effectiveSaved.remove('bypass_vpn');
       final startPayload = <String, dynamic>{
         ...card,
         ...configuration,
         ...effectiveSaved,
+        'bypass_vpn': effectiveBypassVpn,
         'epdg_port': ?parsedPort,
         'carrier_overrides_yaml': ?effectiveOverridesYaml,
         'generation': _generation,
@@ -1149,7 +1186,10 @@ class VoWifiService extends ChangeNotifier {
         level: VoWifiLogLevel.error,
       );
       final policy = event['connection_policy'];
-      final proxyEnabled = policy is Map && policy['proxy_enabled'] == true;
+      final proxyEnabled =
+          _userConfiguredExplicitProxy &&
+          policy is Map &&
+          policy['proxy_enabled'] == true;
       final effectiveStage = newStage.isNotEmpty
           ? newStage
           : (_lastLoggedIkeStage ?? '');
@@ -1161,7 +1201,19 @@ class VoWifiService extends ChangeNotifier {
       if (proxyEnabled && effectiveStage == 'ike_sa_init' && isTimeout) {
         VoWifiLogStore.instance.add(
           'IKEv2',
-          '排查提示：当前已启用 SOCKS5 代理且卡在 IKE_SA_INIT 握手超时，通常表示所选代理节点不支持 UDP 转发（端口 500/4500）或出口受限，建议切换支持 UDP 的代理节点或尝试直连免代理。',
+          '排查提示：当前已启用 SOCKS5 代理且卡在 IKE_SA_INIT 握手超时，通常表示所选代理节点不支持 UDP 转发（端口 500/4500）或出口地区受限，建议切换支持 UDP 的目标归属地节点或检查代理分流规则。',
+          level: VoWifiLogLevel.warn,
+        );
+      }
+      final currentMcc = status['mcc']?.toString() ?? '';
+      final currentEpdg =
+          (newEpdg.isNotEmpty ? newEpdg : (_lastLoggedEpdg ?? '')).toLowerCase();
+      if (effectiveStage == 'ike_sa_init' &&
+          isTimeout &&
+          (currentMcc == '262' || currentEpdg.contains('.mcc262.'))) {
+        VoWifiLogStore.instance.add(
+          'IKEv2',
+          '排查提示：德国运营商（如 Vodafone DE 262-02）严格封锁非德国出口 IP；请在代理软件选择支持 UDP 的德国 (DE) 节点（确保 +.mcc262.pub.3gppnetwork.org 走代理而非 DIRECT），并在配置中填入本地 SOCKS5 端口。',
           level: VoWifiLogLevel.warn,
         );
       }

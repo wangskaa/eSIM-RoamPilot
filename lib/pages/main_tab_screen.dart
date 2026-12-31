@@ -143,7 +143,7 @@ class _MainTabScreenState extends State<MainTabScreen>
     final tabEntries = <_MainTabEntry>[
       _MainTabEntry(
         id: 'profiles',
-        label: '卡片矩阵',
+        label: l10n.navTabCards,
         semanticHint: l10n.manage,
         icon: Icons.sim_card_outlined,
         activeIcon: Icons.sim_card_rounded,
@@ -151,8 +151,8 @@ class _MainTabScreenState extends State<MainTabScreen>
       ),
       _MainTabEntry(
         id: 'linkage-hub',
-        label: '3D 联动',
-        semanticHint: '基带监控、代理联动与虚拟定位',
+        label: l10n.navTabLinkage,
+        semanticHint: l10n.navTabLinkageHint,
         icon: Icons.radar_outlined,
         activeIcon: Icons.radar_rounded,
         pageBuilder: (_) => const LinkageHubPage(),
@@ -160,8 +160,8 @@ class _MainTabScreenState extends State<MainTabScreen>
       if (PlatformX.isAndroid || PlatformX.isIOS || _smsRelayAvailable)
         _MainTabEntry(
           id: 'comms-hub',
-          label: '通信接码',
-          semanticHint: 'Wi-Fi 通话、短信验证码与远控网关',
+          label: l10n.navTabComms,
+          semanticHint: l10n.navTabCommsHint,
           icon: Icons.perm_phone_msg_outlined,
           activeIcon: Icons.perm_phone_msg_rounded,
           showLiveDot: voWifiLive || RemoteGatewayService.instance.isRunning,
@@ -170,8 +170,8 @@ class _MainTabScreenState extends State<MainTabScreen>
         ),
       _MainTabEntry(
         id: 'vault-diagnostics',
-        label: '金库诊断',
-        semanticHint: '保号账本、LPA 囤卡库与离线排障',
+        label: l10n.navTabVault,
+        semanticHint: l10n.navTabVaultHint,
         icon: Icons.verified_user_outlined,
         activeIcon: Icons.verified_user_rounded,
         pageBuilder: (_) => const CardToolsHubPage(),
@@ -798,7 +798,7 @@ class _MainTabScreenState extends State<MainTabScreen>
                       Text(
                         'OMAPI 0 闲置通道占用',
                         style: tokens.tabularStyle(
-                          fontSize: 10.5,
+                          fontSize: 11,
                           color: tokens.textTertiary,
                         ),
                       ),

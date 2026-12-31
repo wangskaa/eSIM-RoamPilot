@@ -119,11 +119,15 @@ class VoWifiLogStore extends ChangeNotifier {
     return out;
   }
 
+  static final RegExp _bcdTrailingFillerPattern = RegExp(r'^([0-9]+)[Ff]+$');
+
   static String maskTail(String value, {int keep = 4}) {
-    final trimmed = value.trim();
-    if (trimmed.isEmpty) return '—';
+    final rawTrimmed = value.trim();
+    if (rawTrimmed.isEmpty) return '—';
+    final bcdMatch = _bcdTrailingFillerPattern.firstMatch(rawTrimmed);
+    final trimmed = bcdMatch != null ? bcdMatch.group(1)! : rawTrimmed;
     if (trimmed.length <= keep) return trimmed;
-    return '****${trimmed.substring(trimmed.length - keep)}';
+    return '…${trimmed.substring(trimmed.length - keep)}';
   }
 
   /// Summarizes an APDU batch without ever exposing challenge/key payloads.

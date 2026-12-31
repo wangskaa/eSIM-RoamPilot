@@ -219,7 +219,7 @@ Widget recordSwipe(
         ? DismissDirection.none
         : DismissDirection.horizontal,
     background: Container(
-      color: tokens.danger,
+      color: tokens.dangerSolid,
       alignment: Alignment.centerLeft,
       padding: const EdgeInsets.all(20),
       child: Text(

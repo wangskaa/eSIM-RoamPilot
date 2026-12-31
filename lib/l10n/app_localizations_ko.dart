@@ -3380,4 +3380,156 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get themeObsidianDark => 'Obsidian Dark';
+
+  @override
+  String get navTabCards => 'Cards';
+
+  @override
+  String get navTabLinkage => '3D Link';
+
+  @override
+  String get navTabLinkageHint =>
+      'Baseband telemetry, proxy linkage, and mock location';
+
+  @override
+  String get navTabComms => 'Comms';
+
+  @override
+  String get navTabCommsHint =>
+      'Wi-Fi Calling, SMS OTP relay, and remote gateway';
+
+  @override
+  String get navTabVault => 'Vault';
+
+  @override
+  String get navTabVaultHint =>
+      'Keep-Alive Ledger, LPA vault, and offline diagnostics';
+
+  @override
+  String get linkageHubTitle => '3D Environment Orchestration';
+
+  @override
+  String get linkageTabBaseband => 'Baseband';
+
+  @override
+  String get linkageTabProxy => 'Proxy';
+
+  @override
+  String get linkageTabLocation => 'Location';
+
+  @override
+  String get commsHubTitle => 'Comms & OTP Hub';
+
+  @override
+  String get commsTabVoWifi => 'Wi-Fi Calling';
+
+  @override
+  String get commsTabSmsGateway => 'SMS & Remote Gateway';
+
+  @override
+  String get vaultHubTitle => 'Vault & Diagnostics';
+
+  @override
+  String get vaultHubSubtitle =>
+      'Keep-Alive Ledger · LPA Vault · Offline Tools · Diagnostics';
+
+  @override
+  String get vaultStatPendingCards => 'Pending Cards';
+
+  @override
+  String get vaultStatDueSoon => 'Due Soon';
+
+  @override
+  String get vaultStatBoundServices => 'Bound Accounts';
+
+  @override
+  String get vaultChipFreeNvram => 'Available eUICC NVRAM';
+
+  @override
+  String get vaultReaderQuickActions => 'CURRENT READER QUICK ACTIONS';
+
+  @override
+  String get vaultQuickPlainSim => 'Physical SIM & On-Card SMS';
+
+  @override
+  String get vaultQuickSimPin => 'SIM PIN / PUK Vault';
+
+  @override
+  String get vaultCardLedgerTitle => 'Keep-Alive Ledger & Calendar';
+
+  @override
+  String get vaultCardLedgerSubtitle =>
+      'Track balances, cycle costs, and expiry deadlines';
+
+  @override
+  String get vaultBadgeBidirectionalSync => '2-Way Sync';
+
+  @override
+  String vaultBadgeDueCount(int count) {
+    return '$count Due';
+  }
+
+  @override
+  String get vaultCardDormantTitle => 'Pending LPA Card Vault';
+
+  @override
+  String get vaultCardDormantSubtitle =>
+      'Encrypt uninstalled activation codes with NVRAM fit checks';
+
+  @override
+  String vaultBadgePendingCount(int count) {
+    return '$count Pending';
+  }
+
+  @override
+  String get vaultCardBindingTitle => 'Account Binding Anti-Delete Registry';
+
+  @override
+  String get vaultCardBindingSubtitle =>
+      'Register linked accounts and warn before profile deletion';
+
+  @override
+  String vaultBadgeBoundCount(int count) {
+    return '$count Linked';
+  }
+
+  @override
+  String get vaultCardOfflineTitle => 'Offline Carrier & Capacity Toolbox';
+
+  @override
+  String get vaultCardOfflineSubtitle =>
+      'Look up carrier PLMN, APN, and 3GPP ePDG offline';
+
+  @override
+  String get vaultCardVoWifiTitle => 'Standalone Wi-Fi Calling Console';
+
+  @override
+  String get vaultCardVoWifiSubtitle =>
+      'Launch VoWiFi SMS, voice calls, and USSD via reader';
+
+  @override
+  String get vaultCardDisplayTitle => 'Appearance & Typography';
+
+  @override
+  String get vaultCardDisplaySubtitle =>
+      'Switch light/dark mode, card density, and display options';
+
+  @override
+  String get vaultCardDiagTitle => 'Hardware Diagnostics & Cache';
+
+  @override
+  String get vaultCardDiagSubtitle =>
+      'Inspect reader diagnostic reports and clear local logs';
+
+  @override
+  String get stashToPendingVault => 'Save to Pending LPA Vault';
+
+  @override
+  String get sortKeepAlive => 'Keep-alive';
+
+  @override
+  String get tempOtpSwitch5Min => '5-Min Temp OTP Switch';
+
+  @override
+  String get roamingDataGuardActivePill => 'Data Guard';
 }

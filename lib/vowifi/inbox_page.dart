@@ -2,9 +2,7 @@ import 'l10n.dart';
 import 'dart:async';
 import 'record_actions.dart';
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'glass_surface.dart';
 
 import 'message_store.dart';
 import 'conversations.dart';
@@ -43,6 +41,7 @@ class _VoWifiInboxPageState extends State<VoWifiInboxPage> {
   String _direction = 'all';
   (String, String)? _conversation;
   String _query = '';
+  final TextEditingController _searchController = TextEditingController();
   bool _loading = true;
   final _selection = RecordSelection();
   void _selectionChanged() {
@@ -138,6 +137,7 @@ class _VoWifiInboxPageState extends State<VoWifiInboxPage> {
 
   @override
   void dispose() {
+    _searchController.dispose();
     _selection.removeListener(_selectionChanged);
     _selection.dispose();
     _updates?.cancel();
@@ -168,8 +168,336 @@ class _VoWifiInboxPageState extends State<VoWifiInboxPage> {
         )
         .toList();
     final tokens = PilotThemeTokens.of(context);
-    if (_conversation != null) return _conversationView();
-    return StyledHeaderScaffold(
+    final viewportWidth = MediaQuery.sizeOf(context).width;
+    final isDualPane = viewportWidth >= 600;
+    if (!isDualPane && _conversation != null) return _conversationView();
+
+    Widget buildSearchStrip({EdgeInsetsGeometry? outerPadding}) {
+      return Padding(
+        padding: outerPadding ?? const EdgeInsets.fromLTRB(20, 8, 16, 12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            borderRadius: BorderRadius.circular(tokens.mediumRadius),
+            border: Border.all(color: tokens.border),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 38,
+                  child: TextField(
+                    key: const ValueKey('vowifi-inbox-search-field'),
+                    controller: _searchController,
+                    enabled: !_isMasked,
+                    style: TextStyle(fontSize: 13.5, color: tokens.textPrimary),
+                    decoration: InputDecoration(
+                      hintText: _isMasked
+                          ? voWifiL10n(context).voWifiUnhideToSearch
+                          : voWifiL10n(context).voWifiSearch,
+                      hintStyle: TextStyle(
+                        fontSize: 13,
+                        color: tokens.textTertiary,
+                      ),
+                      prefixIcon: Icon(
+                        Icons.search_rounded,
+                        size: 18,
+                        color: tokens.textSecondary,
+                      ),
+                      prefixIconConstraints: const BoxConstraints(
+                        minWidth: 36,
+                        minHeight: 38,
+                      ),
+                      suffixIcon: !_isMasked && _query.isNotEmpty
+                          ? IconButton(
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 34,
+                                minHeight: 34,
+                              ),
+                              icon: Icon(
+                                Icons.cancel_rounded,
+                                size: 16,
+                                color: tokens.textTertiary,
+                              ),
+                              onPressed: () {
+                                _searchController.clear();
+                                _selection.clear();
+                                setState(() => _query = '');
+                              },
+                            )
+                          : null,
+                      filled: true,
+                      fillColor: tokens.cockpitSurface,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 9,
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(tokens.smallRadius),
+                        borderSide: BorderSide(color: tokens.borderSubtle),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(tokens.smallRadius),
+                        borderSide: BorderSide(
+                          color: tokens.borderActive,
+                          width: 1.4,
+                        ),
+                      ),
+                      disabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(tokens.smallRadius),
+                        borderSide: BorderSide(color: tokens.borderSubtle),
+                      ),
+                    ),
+                    onChanged: (value) {
+                      if (value == _query) return;
+                      _selection.clear();
+                      setState(() => _query = value);
+                    },
+                  ),
+                ),
+              ),
+              if (widget.onCompose != null) ...[
+                const SizedBox(width: 8),
+                IconButton(
+                  constraints: const BoxConstraints(
+                    minWidth: 44,
+                    minHeight: 44,
+                  ),
+                  onPressed: widget.onCompose,
+                  tooltip: voWifiL10n(context).voWifiNewMessage,
+                  icon: Icon(
+                    Icons.edit_note_rounded,
+                    size: 24,
+                    color: tokens.primary,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+
+    Widget buildMasterColumn() {
+      return Column(
+        children: [
+          recordToolbar(
+            context,
+            _selection,
+            groups
+                .expand((group) => group.messages)
+                .map((row) => row['id'])
+                .whereType<int>()
+                .toSet(),
+            _store.deleteRecords,
+          ),
+          if (_loading && groups.isNotEmpty) const LinearProgressIndicator(),
+          if (_failed)
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text(
+                voWifiL10n(context).voWifiCouldNotLoadMessagesPullDownToRetry,
+                style: TextStyle(color: tokens.danger),
+              ),
+            ),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: _load,
+              child: ListView.separated(
+                separatorBuilder: (_, _) => Divider(
+                  height: 1,
+                  indent: isDualPane ? 16 : 64,
+                  color: tokens.borderSubtle,
+                ),
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.all(isDualPane ? 12 : 20),
+                itemCount: groups.isEmpty ? 1 : groups.length,
+                itemBuilder: (context, index) {
+                  if (groups.isEmpty) {
+                    if (_loading) {
+                      return const Column(
+                        children: [
+                          PilotSkeletonCard(lines: 2),
+                          PilotSkeletonCard(lines: 2),
+                          PilotSkeletonCard(lines: 2),
+                        ],
+                      );
+                    }
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 24),
+                      child: PilotEmptyState(
+                        icon: _direction == 'incoming'
+                            ? Icons.inbox_rounded
+                            : Icons.send_rounded,
+                        tone: tokens.primary,
+                        title: _direction == 'all'
+                            ? voWifiL10n(context).voWifiNoConversations
+                            : _direction == 'incoming'
+                            ? voWifiL10n(context).voWifiNoReceivedMessagesYet
+                            : voWifiL10n(context).voWifiNoSentMessagesYet,
+                        subtitle: voWifiL10n(
+                          context,
+                        ).voWifiConnectWiFiCallingAndKeepTheAppIn,
+                      ),
+                    );
+                  }
+                  final group = groups[index];
+                  final latest = group.messages.first;
+                  final suffix = group.lineKey.length > 4
+                      ? group.lineKey.substring(group.lineKey.length - 4)
+                      : group.lineKey;
+                  final isSelected =
+                      isDualPane &&
+                      _conversation == (group.lineKey, group.peer);
+                  final isZh = Localizations.localeOf(
+                    context,
+                  ).languageCode.startsWith('zh');
+                  return recordSwipe(
+                    context,
+                    identity: '${group.lineKey}|${group.peer}',
+                    ids: group.messages
+                        .map((m) => m['id'])
+                        .whereType<int>()
+                        .toSet(),
+                    unread: group.messages.any(
+                      (m) => m['is_read'] == 0 && m['direction'] == 'incoming',
+                    ),
+                    selection: _selection,
+                    read: _store.markRead,
+                    remove: _store.deleteRecords,
+                    child: Builder(
+                      builder: (context) {
+                        final hasUnread = group.messages.any(
+                          (m) =>
+                              m['is_read'] == 0 &&
+                              m['direction'] == 'incoming',
+                        );
+                        return Material(
+                          type: MaterialType.transparency,
+                          child: ListTile(
+                            selected: isSelected,
+                            selectedTileColor: tokens.surfaceActive,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                tokens.mediumRadius,
+                              ),
+                              side: isSelected
+                                  ? BorderSide(
+                                      color: tokens.borderActive,
+                                      width: 1.3,
+                                    )
+                                  : BorderSide.none,
+                            ),
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: isDualPane ? 10 : 0,
+                              vertical: 8,
+                            ),
+                            leading: PilotIconBox(
+                              icon: hasUnread
+                                  ? Icons.mark_chat_unread_rounded
+                                  : Icons.chat_bubble_outline_rounded,
+                              tone: hasUnread ? tokens.success : tokens.cyan,
+                              size: 40,
+                              iconSize: 19,
+                            ),
+                            title: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _phone(group.peer),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: tokens.tabularStyle(
+                                      fontSize: 15,
+                                      weight: FontWeight.w700,
+                                      color: tokens.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  _conversationDate(
+                                    latest['at'] as String? ?? '',
+                                  ),
+                                  style: tokens.tabularStyle(
+                                    fontSize: 11.5,
+                                    color: tokens.textTertiary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            subtitle: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  isSelected
+                                      ? (isZh
+                                            ? '共 ${group.messages.length} 条消息'
+                                            : '${group.messages.length} messages')
+                                      : _privateText(
+                                          latest['content'] as String? ?? '',
+                                          voWifiL10n(
+                                            context,
+                                          ).voWifiMessageHidden,
+                                        ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: isSelected
+                                        ? tokens.primary
+                                        : tokens.textSecondary,
+                                    fontWeight: isSelected
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                  ),
+                                ),
+                                if (widget.lineKey == null)
+                                  Text(
+                                    'SIM ····${_lineSuffix(suffix)}',
+                                    style: tokens.tabularStyle(
+                                      fontSize: 11.5,
+                                      color: tokens.textTertiary,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            trailing: Icon(
+                              Icons.chevron_right_rounded,
+                              size: 18,
+                              color: isSelected
+                                  ? tokens.primary
+                                  : tokens.textTertiary,
+                            ),
+                            onTap: () {
+                              _selection.clear();
+                              setState(
+                                () =>
+                                    _conversation = (group.lineKey, group.peer),
+                              );
+                            },
+                          ),
+                        );
+                      },
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+          if (isDualPane)
+            buildSearchStrip(
+              outerPadding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+            ),
+        ],
+      );
+    }
+
+    final scaffold = StyledHeaderScaffold(
       showBackButton: Navigator.canPop(context),
       title: voWifiL10n(context).voWifiMessages,
       actions: [
@@ -199,211 +527,141 @@ class _VoWifiInboxPageState extends State<VoWifiInboxPage> {
         ),
         _buildPrivacyButton(context),
       ],
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 16, 12),
-          child: CommunicationGlass(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(
+      bottomNavigationBar: isDualPane
+          ? null
+          : SafeArea(top: false, child: buildSearchStrip()),
+      body: SafeArea(
+        child: isDualPane
+            ? Row(
+                key: const ValueKey('vowifi-inbox-dual-pane'),
                 children: [
+                  SizedBox(
+                    key: const ValueKey('vowifi-inbox-master-pane'),
+                    width: (viewportWidth * 0.40).clamp(260.0, 360.0),
+                    child: buildMasterColumn(),
+                  ),
+                  Container(width: 1, color: tokens.borderSubtle),
                   Expanded(
-                    child: CupertinoSearchTextField(
-                      placeholder: _isMasked
-                          ? voWifiL10n(context).voWifiUnhideToSearch
-                          : voWifiL10n(context).voWifiSearch,
-                      enabled: !_isMasked,
-                      onChanged: (value) {
-                        if (value == _query) return;
-                        _selection.clear();
-                        setState(() => _query = value);
-                      },
+                    key: const ValueKey('vowifi-inbox-detail-pane'),
+                    child: _buildDualPaneDetail(tokens),
+                  ),
+                ],
+              )
+            : buildMasterColumn(),
+      ),
+    );
+
+    if (isDualPane && _conversation != null) {
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) setState(() => _conversation = null);
+        },
+        child: scaffold,
+      );
+    }
+    return scaffold;
+  }
+
+  Widget _buildDualPaneDetail(PilotThemeTokens tokens) {
+    final key = _conversation;
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+    if (key == null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: PilotEmptyState(
+            icon: Icons.forum_outlined,
+            tone: tokens.primary,
+            title: isZh ? '选择左侧会话查看详情' : 'Select a conversation',
+            subtitle: isZh
+                ? '在左侧点选任意号码即可并排阅读完整短信记录。'
+                : 'Choose a thread on the left to inspect its messages side by side.',
+          ),
+        ),
+      );
+    }
+    final rows =
+        _messages
+            .where((m) => m['line_key'] == key.$1 && m['peer'] == key.$2)
+            .toList()
+          ..sort(
+            (a, b) =>
+                (a['at'] as String? ?? '').compareTo(b['at'] as String? ?? ''),
+          );
+    return Column(
+      children: [
+        Container(
+          height: 52,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            border: Border(bottom: BorderSide(color: tokens.borderSubtle)),
+          ),
+          child: Row(
+            children: [
+              PilotIconBox(
+                icon: Icons.sms_outlined,
+                tone: tokens.primary,
+                size: 32,
+                iconSize: 16,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  _phone(key.$2),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tokens.tabularStyle(
+                    fontSize: 15.5,
+                    weight: FontWeight.w800,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: voWifiL10n(context).voWifiConversations,
+                icon: Icon(
+                  Icons.close_rounded,
+                  size: 20,
+                  color: tokens.textSecondary,
+                ),
+                onPressed: () => setState(() => _conversation = null),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: rows
+                .map(
+                  (row) => Align(
+                    alignment: row['direction'] == 'outgoing'
+                        ? Alignment.centerRight
+                        : Alignment.centerLeft,
+                    child: FractionallySizedBox(
+                      widthFactor: .88,
+                      child: _messageTile(row),
                     ),
                   ),
-                  if (widget.onCompose != null) ...[
-                    const SizedBox(width: 12),
-                    IconButton(
-                      onPressed: widget.onCompose,
-                      tooltip: voWifiL10n(context).voWifiNewMessage,
-                      icon: const Icon(CupertinoIcons.square_pencil, size: 28),
-                    ),
-                  ],
-                ],
+                )
+                .toList(),
+          ),
+        ),
+        if (widget.onReply != null)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                icon: const Icon(Icons.reply_rounded),
+                label: Text(voWifiL10n(context).voWifiReply),
+                onPressed: () => widget.onReply!(key.$1, key.$2),
               ),
             ),
           ),
-        ),
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            recordToolbar(
-              context,
-              _selection,
-              groups
-                  .expand((group) => group.messages)
-                  .map((row) => row['id'])
-                  .whereType<int>()
-                  .toSet(),
-              _store.deleteRecords,
-            ),
-            if (_loading && groups.isNotEmpty) const LinearProgressIndicator(),
-            if (_failed)
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: Text(
-                  voWifiL10n(context).voWifiCouldNotLoadMessagesPullDownToRetry,
-                  style: TextStyle(color: tokens.danger),
-                ),
-              ),
-            Expanded(
-              child: RefreshIndicator(
-                onRefresh: _load,
-                child: ListView.separated(
-                  separatorBuilder: (_, _) =>
-                      Divider(height: 1, indent: 64, color: tokens.borderSubtle),
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.all(20),
-                  itemCount: groups.isEmpty ? 1 : groups.length,
-                  itemBuilder: (context, index) {
-                    if (groups.isEmpty) {
-                      if (_loading) {
-                        return const Column(
-                          children: [
-                            PilotSkeletonCard(lines: 2),
-                            PilotSkeletonCard(lines: 2),
-                            PilotSkeletonCard(lines: 2),
-                          ],
-                        );
-                      }
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 24),
-                        child: PilotEmptyState(
-                          icon: _direction == 'incoming'
-                              ? Icons.inbox_rounded
-                              : Icons.send_rounded,
-                          tone: tokens.primary,
-                          title: _direction == 'all'
-                              ? voWifiL10n(context).voWifiNoConversations
-                              : _direction == 'incoming'
-                              ? voWifiL10n(context).voWifiNoReceivedMessagesYet
-                              : voWifiL10n(context).voWifiNoSentMessagesYet,
-                          subtitle: voWifiL10n(
-                            context,
-                          ).voWifiConnectWiFiCallingAndKeepTheAppIn,
-                        ),
-                      );
-                    }
-                    final group = groups[index];
-                    final latest = group.messages.first;
-                    final suffix = group.lineKey.length > 4
-                        ? group.lineKey.substring(group.lineKey.length - 4)
-                        : group.lineKey;
-                    return recordSwipe(
-                      context,
-                      identity: '${group.lineKey}|${group.peer}',
-                      ids: group.messages
-                          .map((m) => m['id'])
-                          .whereType<int>()
-                          .toSet(),
-                      unread: group.messages.any(
-                        (m) =>
-                            m['is_read'] == 0 && m['direction'] == 'incoming',
-                      ),
-                      selection: _selection,
-                      read: _store.markRead,
-                      remove: _store.deleteRecords,
-                      child: Builder(
-                        builder: (context) {
-                          final hasUnread = group.messages.any(
-                            (m) =>
-                                m['is_read'] == 0 &&
-                                m['direction'] == 'incoming',
-                          );
-                          return ListTile(
-                            contentPadding: const EdgeInsets.symmetric(
-                              vertical: 8,
-                            ),
-                            leading: PilotIconBox(
-                              icon: hasUnread
-                                  ? Icons.mark_chat_unread_rounded
-                                  : Icons.chat_bubble_outline_rounded,
-                              tone: hasUnread ? tokens.success : tokens.cyan,
-                              size: 40,
-                              iconSize: 19,
-                            ),
-                            title: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                _phone(group.peer),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: tokens.tabularStyle(
-                                  fontSize: 15,
-                                  weight: FontWeight.w700,
-                                  color: tokens.textPrimary,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              _conversationDate(latest['at'] as String? ?? ''),
-                              style: tokens.tabularStyle(
-                                fontSize: 11.5,
-                                color: tokens.textTertiary,
-                              ),
-                            ),
-                          ],
-                        ),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _privateText(
-                                latest['content'] as String? ?? '',
-                                voWifiL10n(context).voWifiMessageHidden,
-                              ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: tokens.textSecondary,
-                              ),
-                            ),
-                            if (widget.lineKey == null)
-                              Text(
-                                'SIM ····${_lineSuffix(suffix)}',
-                                style: tokens.tabularStyle(
-                                  fontSize: 11.5,
-                                  color: tokens.textTertiary,
-                                ),
-                              ),
-                          ],
-                        ),
-                        trailing: Icon(
-                          Icons.chevron_right_rounded,
-                          size: 18,
-                          color: tokens.textTertiary,
-                        ),
-                        onTap: () {
-                          _selection.clear();
-                          setState(
-                            () => _conversation = (group.lineKey, group.peer),
-                          );
-                        },
-                      );
-                        },
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+      ],
     );
   }
 

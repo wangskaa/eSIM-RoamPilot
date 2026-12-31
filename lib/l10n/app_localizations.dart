@@ -6316,6 +6316,276 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Obsidian Dark'**
   String get themeObsidianDark;
+
+  /// No description provided for @navTabCards.
+  ///
+  /// In en, this message translates to:
+  /// **'Cards'**
+  String get navTabCards;
+
+  /// No description provided for @navTabLinkage.
+  ///
+  /// In en, this message translates to:
+  /// **'3D Link'**
+  String get navTabLinkage;
+
+  /// No description provided for @navTabLinkageHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Baseband telemetry, proxy linkage, and mock location'**
+  String get navTabLinkageHint;
+
+  /// No description provided for @navTabComms.
+  ///
+  /// In en, this message translates to:
+  /// **'Comms'**
+  String get navTabComms;
+
+  /// No description provided for @navTabCommsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Wi-Fi Calling, SMS OTP relay, and remote gateway'**
+  String get navTabCommsHint;
+
+  /// No description provided for @navTabVault.
+  ///
+  /// In en, this message translates to:
+  /// **'Vault'**
+  String get navTabVault;
+
+  /// No description provided for @navTabVaultHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep-Alive Ledger, LPA vault, and offline diagnostics'**
+  String get navTabVaultHint;
+
+  /// No description provided for @linkageHubTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'3D Environment Orchestration'**
+  String get linkageHubTitle;
+
+  /// No description provided for @linkageTabBaseband.
+  ///
+  /// In en, this message translates to:
+  /// **'Baseband'**
+  String get linkageTabBaseband;
+
+  /// No description provided for @linkageTabProxy.
+  ///
+  /// In en, this message translates to:
+  /// **'Proxy'**
+  String get linkageTabProxy;
+
+  /// No description provided for @linkageTabLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Location'**
+  String get linkageTabLocation;
+
+  /// No description provided for @commsHubTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Comms & OTP Hub'**
+  String get commsHubTitle;
+
+  /// No description provided for @commsTabVoWifi.
+  ///
+  /// In en, this message translates to:
+  /// **'Wi-Fi Calling'**
+  String get commsTabVoWifi;
+
+  /// No description provided for @commsTabSmsGateway.
+  ///
+  /// In en, this message translates to:
+  /// **'SMS & Remote Gateway'**
+  String get commsTabSmsGateway;
+
+  /// No description provided for @vaultHubTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Vault & Diagnostics'**
+  String get vaultHubTitle;
+
+  /// No description provided for @vaultHubSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep-Alive Ledger · LPA Vault · Offline Tools · Diagnostics'**
+  String get vaultHubSubtitle;
+
+  /// No description provided for @vaultStatPendingCards.
+  ///
+  /// In en, this message translates to:
+  /// **'Pending Cards'**
+  String get vaultStatPendingCards;
+
+  /// No description provided for @vaultStatDueSoon.
+  ///
+  /// In en, this message translates to:
+  /// **'Due Soon'**
+  String get vaultStatDueSoon;
+
+  /// No description provided for @vaultStatBoundServices.
+  ///
+  /// In en, this message translates to:
+  /// **'Bound Accounts'**
+  String get vaultStatBoundServices;
+
+  /// No description provided for @vaultChipFreeNvram.
+  ///
+  /// In en, this message translates to:
+  /// **'Available eUICC NVRAM'**
+  String get vaultChipFreeNvram;
+
+  /// No description provided for @vaultReaderQuickActions.
+  ///
+  /// In en, this message translates to:
+  /// **'CURRENT READER QUICK ACTIONS'**
+  String get vaultReaderQuickActions;
+
+  /// No description provided for @vaultQuickPlainSim.
+  ///
+  /// In en, this message translates to:
+  /// **'Physical SIM & On-Card SMS'**
+  String get vaultQuickPlainSim;
+
+  /// No description provided for @vaultQuickSimPin.
+  ///
+  /// In en, this message translates to:
+  /// **'SIM PIN / PUK Vault'**
+  String get vaultQuickSimPin;
+
+  /// No description provided for @vaultCardLedgerTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep-Alive Ledger & Calendar'**
+  String get vaultCardLedgerTitle;
+
+  /// No description provided for @vaultCardLedgerSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Track balances, cycle costs, and expiry deadlines'**
+  String get vaultCardLedgerSubtitle;
+
+  /// No description provided for @vaultBadgeBidirectionalSync.
+  ///
+  /// In en, this message translates to:
+  /// **'2-Way Sync'**
+  String get vaultBadgeBidirectionalSync;
+
+  /// No description provided for @vaultBadgeDueCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} Due'**
+  String vaultBadgeDueCount(int count);
+
+  /// No description provided for @vaultCardDormantTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pending LPA Card Vault'**
+  String get vaultCardDormantTitle;
+
+  /// No description provided for @vaultCardDormantSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Encrypt uninstalled activation codes with NVRAM fit checks'**
+  String get vaultCardDormantSubtitle;
+
+  /// No description provided for @vaultBadgePendingCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} Pending'**
+  String vaultBadgePendingCount(int count);
+
+  /// No description provided for @vaultCardBindingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Account Binding Anti-Delete Registry'**
+  String get vaultCardBindingTitle;
+
+  /// No description provided for @vaultCardBindingSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Register linked accounts and warn before profile deletion'**
+  String get vaultCardBindingSubtitle;
+
+  /// No description provided for @vaultBadgeBoundCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} Linked'**
+  String vaultBadgeBoundCount(int count);
+
+  /// No description provided for @vaultCardOfflineTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline Carrier & Capacity Toolbox'**
+  String get vaultCardOfflineTitle;
+
+  /// No description provided for @vaultCardOfflineSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Look up carrier PLMN, APN, and 3GPP ePDG offline'**
+  String get vaultCardOfflineSubtitle;
+
+  /// No description provided for @vaultCardVoWifiTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Standalone Wi-Fi Calling Console'**
+  String get vaultCardVoWifiTitle;
+
+  /// No description provided for @vaultCardVoWifiSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Launch VoWiFi SMS, voice calls, and USSD via reader'**
+  String get vaultCardVoWifiSubtitle;
+
+  /// No description provided for @vaultCardDisplayTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Appearance & Typography'**
+  String get vaultCardDisplayTitle;
+
+  /// No description provided for @vaultCardDisplaySubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch light/dark mode, card density, and display options'**
+  String get vaultCardDisplaySubtitle;
+
+  /// No description provided for @vaultCardDiagTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Hardware Diagnostics & Cache'**
+  String get vaultCardDiagTitle;
+
+  /// No description provided for @vaultCardDiagSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Inspect reader diagnostic reports and clear local logs'**
+  String get vaultCardDiagSubtitle;
+
+  /// No description provided for @stashToPendingVault.
+  ///
+  /// In en, this message translates to:
+  /// **'Save to Pending LPA Vault'**
+  String get stashToPendingVault;
+
+  /// No description provided for @sortKeepAlive.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep-alive'**
+  String get sortKeepAlive;
+
+  /// No description provided for @tempOtpSwitch5Min.
+  ///
+  /// In en, this message translates to:
+  /// **'5-Min Temp OTP Switch'**
+  String get tempOtpSwitch5Min;
+
+  /// No description provided for @roamingDataGuardActivePill.
+  ///
+  /// In en, this message translates to:
+  /// **'Data Guard'**
+  String get roamingDataGuardActivePill;
 }
 
 class _AppLocalizationsDelegate

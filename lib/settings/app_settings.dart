@@ -50,7 +50,7 @@ enum PhoneFormatStrategy {
   off, // Off
 }
 
-enum ProfileSortType { none, iccid, country, nickname }
+enum ProfileSortType { none, iccid, country, nickname, keepAlive }
 
 enum AppThemeType { custom, stock }
 

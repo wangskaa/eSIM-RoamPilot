@@ -343,18 +343,20 @@ class _PlainSimInspectorPageState extends State<PlainSimInspectorPage> {
                       ),
                       _kvRow(
                         tokens,
-                        'ICCID',
+                        'EF_ICCID',
                         details.iccid ?? '未读取',
+                        efHex: '6FE2',
                         copyable: details.iccid != null,
                       ),
                       _kvRow(
                         tokens,
-                        'IMSI',
+                        'EF_IMSI',
                         details.imsi == null
                             ? '未读取'
                             : (_revealImsi
                                   ? details.imsi!
                                   : '${details.imsi!.substring(0, 5)}••••••${details.imsi!.substring(details.imsi!.length - 3)}'),
+                        efHex: '6F07',
                         copyable: details.imsi != null,
                         rawCopy: details.imsi,
                         trailing: details.imsi == null
@@ -375,16 +377,23 @@ class _PlainSimInspectorPageState extends State<PlainSimInspectorPage> {
                       ),
                       _kvRow(
                         tokens,
-                        'PLMN (MCC/MNC)',
+                        'EF_AD / PLMN',
                         details.mcc != null && details.mnc != null
                             ? '${details.mcc}/${details.mnc}'
                             : '未读取',
+                        efHex: '6FAD',
                       ),
-                      _kvRow(tokens, '运营商名 (SPN)', details.spn ?? '未写入'),
                       _kvRow(
                         tokens,
-                        '本机号码 (EF_MSISDN)',
+                        'EF_SPN (运营商)',
+                        details.spn ?? '未写入',
+                        efHex: '6F46',
+                      ),
+                      _kvRow(
+                        tokens,
+                        'EF_MSISDN (本机号)',
                         details.msisdn ?? '卡内未预写（连接 VoWiFi 后可自动获取）',
+                        efHex: '6F40',
                         copyable: details.msisdn != null,
                       ),
                       if (details.matchedCarrier != null) ...[
@@ -413,7 +422,7 @@ class _PlainSimInspectorPageState extends State<PlainSimInspectorPage> {
                               onPressed: widget.onOpenVoWifi,
                               style: FilledButton.styleFrom(
                                 backgroundColor: tokens.primarySolid,
-                                foregroundColor: Colors.white,
+                                foregroundColor: tokens.switchThumbOn,
                               ),
                               icon: const Icon(
                                 Icons.wifi_calling_3_rounded,
@@ -450,13 +459,35 @@ class _PlainSimInspectorPageState extends State<PlainSimInspectorPage> {
                 const SizedBox(height: 18),
                 Padding(
                   padding: const EdgeInsets.only(left: 4, bottom: 8),
-                  child: Text(
-                    'SIM 芯片内置短信 EF_SMS（已占 ${details.storedSms.length} / ${details.smsSlotsTotal} 槽）',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: tokens.textSecondary,
-                    ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: tokens.keycapDecoration(radius: 6),
+                        child: Text(
+                          '6F3C',
+                          style: tokens.monoStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            color: tokens.cyan,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Text(
+                          'SIM 芯片内置短信 EF_SMS（已占 ${details.storedSms.length} / ${details.smsSlotsTotal} 槽）',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 if (details.storedSms.isEmpty)
@@ -609,22 +640,47 @@ class _PlainSimInspectorPageState extends State<PlainSimInspectorPage> {
     PilotThemeTokens tokens,
     String label,
     String value, {
+    String? efHex,
     bool copyable = false,
     String? rawCopy,
     Widget? trailing,
   }) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
+      padding: const EdgeInsets.symmetric(vertical: 5.5),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: tokens.textSecondary,
-            ),
+          Row(
+            children: [
+              if (efHex != null) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5.5,
+                    vertical: 1.5,
+                  ),
+                  decoration: tokens.keycapDecoration(radius: 5.5),
+                  child: Text(
+                    efHex,
+                    style: tokens.monoStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      color: tokens.cyan,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.textSecondary,
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 2),
           Row(

@@ -310,4 +310,52 @@ func TestReconnectPolicyBoundsAuthenticationAttempts(t *testing.T) {
 	if next, retry, _ := reconnectPolicy(2, true, nil); next != 0 || !retry {
 		t.Fatal("planned registration renewal exhausted retry budget")
 	}
+
+	// Once a session has registered at least once (everRegistered=true),
+	// prolonged transient outages (>3 attempts, e.g. elevator / Wi-Fi->5G)
+	// must keep retrying with bounded 60s max backoff instead of giving up,
+	// while permanent SIM/auth errors still halt immediately.
+	failures := 0
+	for i := 1; i <= 6; i++ {
+		var retry bool
+		var delay time.Duration
+		failures, retry, delay = reconnectPolicyForSession(failures, false, true, transient)
+		if !retry || failures != i || delay <= 0 || delay > 60*time.Second {
+			t.Fatalf("everRegistered cycle %d unexpectedly stopped or bad delay: retry=%v failures=%d delay=%s", i, retry, failures, delay)
+		}
+	}
+	if _, retry, _ := reconnectPolicyForSession(4, false, true, errors.New("SIM status 6982")); retry {
+		t.Fatal("permanent SIM failure must not retry even when everRegistered=true")
+	}
+}
+
+func TestApplyPSISMSCRecordSupportsURIAndFallsBackToEFSMSP(t *testing.T) {
+	card := cardConfig{SMSC: "+447785016005", SMSCTarget: "tel:+447785016005"}
+	if applyPSISMSCRecord(&card, []byte{0xff, 0xff}) {
+		t.Fatal("padding-only EF_PSISMSC should be ignored")
+	}
+	if card.SMSC != "+447785016005" || card.SMSCTarget != "tel:+447785016005" {
+		t.Fatalf("EF_SMSP fallback clobbered: %+v", card)
+	}
+
+	// SIP PSI URI overrides SIP Request-URI while preserving numeric RP-DA SMSC.
+	psi := []byte("sip:ipsmgw@ims.mnc015.mcc234.3gppnetwork.org")
+	tlv := append([]byte{0x80, byte(len(psi))}, psi...)
+	if !applyPSISMSCRecord(&card, tlv) {
+		t.Fatal("valid SIP EF_PSISMSC rejected")
+	}
+	if card.SMSCTarget != "sip:ipsmgw@ims.mnc015.mcc234.3gppnetwork.org" || card.SMSC != "+447785016005" {
+		t.Fatalf("unexpected SIP EF_PSISMSC merge: %+v", card)
+	}
+
+	// tel: URI in EF_PSISMSC populates both numeric SMSC and SMSCTarget when EF_SMSP is empty.
+	cardNoSmsp := cardConfig{}
+	telURI := []byte("tel:+12063130004")
+	telTLV := append([]byte{0x80, byte(len(telURI))}, telURI...)
+	if !applyPSISMSCRecord(&cardNoSmsp, telTLV) {
+		t.Fatal("valid tel: EF_PSISMSC rejected")
+	}
+	if cardNoSmsp.SMSC != "+12063130004" || cardNoSmsp.SMSCTarget != "tel:+12063130004" {
+		t.Fatalf("unexpected tel: EF_PSISMSC parse: %+v", cardNoSmsp)
+	}
 }

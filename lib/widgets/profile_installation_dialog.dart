@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:logging/logging.dart';
 
 import '../services/card_vault_service.dart';
 import '../services/deep_link_service.dart';
 import '../services/profile_size_prediction_service.dart';
 import '../theme/pilot_theme_tokens.dart';
+import '../utils/swallowed_error.dart';
 import 'common/pilot_visuals.dart';
 
 /// Titanium modal dialog for incoming `LPA:1$` deep-links, using a 2-tier
@@ -20,53 +24,67 @@ class ProfileInstallationDialog extends StatefulWidget {
 }
 
 class _ProfileInstallationDialogState extends State<ProfileInstallationDialog> {
+  static final Logger _log = Logger('ProfileInstallationDialog');
+  bool _stashing = false;
+
   Future<void> _stashToVault() async {
+    if (_stashing) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     final parsed = LpaClipboardParser.parse(widget.lpaCode);
-    if (parsed != null) {
-      try {
-        final vault = CardVaultService();
-        final existing = await vault.findByLpa(parsed.canonical);
-        if (existing == null) {
-          final sizeService = ProfileSizePredictionService();
-          await sizeService.ensureLoaded();
-          final carrier = sizeService.inferCarrierForSmdp(parsed.smdpAddress);
-          final predicted = sizeService.predictSize(
-            eid: null,
+    if (parsed == null) {
+      messenger?.showSnackBar(
+        const SnackBar(content: Text('激活码格式无效，无法存入未启用卡片保险箱')),
+      );
+      return;
+    }
+    setState(() => _stashing = true);
+    try {
+      final vault = CardVaultService();
+      final existing = await vault.findByLpa(parsed.canonical);
+      if (existing == null) {
+        final sizeService = ProfileSizePredictionService();
+        await sizeService.ensureLoaded();
+        final carrier = sizeService.inferCarrierForSmdp(parsed.smdpAddress);
+        final predicted = sizeService.predictSize(
+          eid: null,
+          smdpAddress: parsed.smdpAddress,
+          serviceProviderName: carrier,
+        );
+        final now = DateTime.now().millisecondsSinceEpoch;
+        await vault.addEntry(
+          DormantEsimEntry(
+            nickname: carrier ?? parsed.smdpAddress,
+            lpaCode: parsed.canonical,
             smdpAddress: parsed.smdpAddress,
-            serviceProviderName: carrier,
-          );
-          final now = DateTime.now().millisecondsSinceEpoch;
-          await vault.addEntry(
-            DormantEsimEntry(
-              nickname: carrier ?? parsed.smdpAddress,
-              lpaCode: parsed.canonical,
-              smdpAddress: parsed.smdpAddress,
-              matchingId: parsed.matchingId,
-              smdpOid: parsed.smdpOid,
-              confirmationCode: parsed.confirmationCodeHint,
-              carrierName: carrier,
-              predictedSizeBytes: predicted,
-              createdAtMs: now,
-              updatedAtMs: now,
-            ),
-          );
-        }
-        await DeepLinkService().clearPendingLpa();
-        if (mounted) Navigator.of(context).pop();
-        messenger?.showSnackBar(
-          SnackBar(
-            content: Text(
-              existing == null
-                  ? '已加密存入「未启用 LPA 卡片保险箱」'
-                  : '该 LPA 已在保险箱中（${existing.nickname}）',
-            ),
+            matchingId: parsed.matchingId,
+            smdpOid: parsed.smdpOid,
+            confirmationCode: parsed.confirmationCodeHint,
+            carrierName: carrier,
+            predictedSizeBytes: predicted,
+            createdAtMs: now,
+            updatedAtMs: now,
           ),
         );
-        return;
-      } catch (_) {}
+      }
+      await DeepLinkService().clearPendingLpa();
+      if (mounted) Navigator.of(context).pop();
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(
+            existing == null
+                ? '已加密存入「未启用 LPA 卡片保险箱」'
+                : '该 LPA 已在保险箱中（${existing.nickname}）',
+          ),
+        ),
+      );
+    } catch (e, st) {
+      logSwallowed(_log, 'stashToVault', e, st);
+      messenger?.showSnackBar(
+        const SnackBar(content: Text('存入未启用卡片保险箱失败，请稍后重试')),
+      );
+    } finally {
+      if (mounted) setState(() => _stashing = false);
     }
-    if (mounted) Navigator.of(context).pop();
   }
 
   @override
@@ -88,9 +106,7 @@ class _ProfileInstallationDialogState extends State<ProfileInstallationDialog> {
             border: Border.all(color: tokens.border),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(
-                  alpha: tokens.isDark ? 0.48 : 0.14,
-                ),
+                color: tokens.cardShadow,
                 blurRadius: 32,
                 offset: const Offset(0, 14),
               ),
@@ -176,24 +192,28 @@ class _ProfileInstallationDialogState extends State<ProfileInstallationDialog> {
                 children: [
                   Expanded(
                     flex: 44,
-                    child: SizedBox(
-                      height: 44,
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        child: const Text('稍后处理'),
-                      ),
+                    child: PilotSecondaryButton(
+                      expand: true,
+                      capsule: false,
+                      onPressed: _stashing
+                          ? null
+                          : () {
+                              unawaited(DeepLinkService().clearPendingLpa());
+                              Navigator.of(context).pop();
+                            },
+                      label: '稍后处理',
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     flex: 56,
-                    child: SizedBox(
-                      height: 44,
-                      child: OutlinedButton.icon(
-                        onPressed: _stashToVault,
-                        icon: const Icon(Icons.inventory_2_outlined, size: 16),
-                        label: const Text('存入保险箱'),
-                      ),
+                    child: PilotSecondaryButton(
+                      expand: true,
+                      capsule: false,
+                      isLoading: _stashing,
+                      onPressed: _stashing ? null : _stashToVault,
+                      icon: Icons.inventory_2_outlined,
+                      label: '存入保险箱',
                     ),
                   ),
                 ],

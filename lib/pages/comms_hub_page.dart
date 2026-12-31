@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../l10n/app_localizations.dart';
 import '../services/remote_gateway_service.dart';
 import '../theme/pilot_theme_tokens.dart';
 import '../utils/platform_adapter.dart';
@@ -30,6 +31,7 @@ class _CommsHubPageState extends State<CommsHubPage> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final tokens = PilotThemeTokens.of(context);
     final hasVoWifi = PlatformX.isAndroid || PlatformX.isIOS;
     final entries =
@@ -37,14 +39,14 @@ class _CommsHubPageState extends State<CommsHubPage> {
           if (hasVoWifi)
             (
               id: 'vowifi',
-              label: 'Wi-Fi 通话与 USSD',
+              label: l10n?.commsTabVoWifi ?? 'Wi-Fi 通话',
               icon: Icons.wifi_calling_3_rounded,
               builder: (_) => const VoWifiConsolePage(embeddedInMainTab: true),
             ),
           if (widget.smsRelayAvailable)
             (
               id: 'sms-gateway',
-              label: '短信接码与远控',
+              label: l10n?.commsTabSmsGateway ?? '短信接码与远控',
               icon: Icons.mark_chat_unread_rounded,
               builder: (_) => const SmsRelayPage(embeddedInHub: true),
             ),
@@ -113,7 +115,7 @@ class _CommsHubPageState extends State<CommsHubPage> {
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              '通信与接码中枢',
+                              l10n?.commsHubTitle ?? '通信与接码中枢',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(

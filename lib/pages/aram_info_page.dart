@@ -54,6 +54,9 @@ class _AramInfoPageState extends State<AramInfoPage> {
     final tokens = PilotThemeTokens.of(context);
     final bottomPad = MediaQuery.paddingOf(context).bottom + 28;
 
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+    final certCount = _sha1?.length ?? 0;
+
     return StyledHeaderScaffold(
       title: l10n.aramInfoTitle,
       subtitle: l10n.aramInfoSubtitle,
@@ -62,6 +65,140 @@ class _AramInfoPageState extends State<AramInfoPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: tokens.heroCockpitDecoration(
+                radius: tokens.cardRadius,
+                active: true,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          isZh
+                              ? 'APK v2 三证书联合签名印章'
+                              : 'APK v2 3-Cert Joint Signature Stamp',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2.5,
+                        ),
+                        decoration: tokens.semanticPillDecoration(
+                          tokens.success,
+                          radius: 999,
+                        ),
+                        child: Text(
+                          certCount >= 3
+                              ? (isZh ? '3 / 3 完备' : '3 / 3 Ready')
+                              : (isZh ? '多证书架构' : 'Multi-Cert'),
+                          style: tokens.tabularStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: tokens.success,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  LayoutBuilder(
+                    builder: (context, box) {
+                      const stamps = ['9eSIM', 'SakuraSIM', 'Community'];
+                      Widget buildStamp(String name, int idx) {
+                        final verified = _sha1 == null || certCount > idx;
+                        final tone = verified
+                            ? tokens.success
+                            : tokens.textSecondary;
+                        return Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 8,
+                          ),
+                          decoration: tokens.recessedBayDecoration(
+                            inHero: true,
+                            radius: 10,
+                            borderColor: tone.withValues(alpha: 0.32),
+                          ),
+                          child: Column(
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.verified_rounded,
+                                    size: 13.5,
+                                    color: tone,
+                                  ),
+                                  const SizedBox(width: 3.5),
+                                  Flexible(
+                                    child: Text(
+                                      'ARA-M',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: tokens.tabularStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w800,
+                                        color: tone,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: tokens.textPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }
+
+                      if (box.maxWidth < 280) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (var i = 0; i < stamps.length; i++) ...[
+                              if (i > 0) const SizedBox(height: 6),
+                              buildStamp(stamps[i], i),
+                            ],
+                          ],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          for (var i = 0; i < stamps.length; i++) ...[
+                            if (i > 0) const SizedBox(width: 7),
+                            Expanded(child: buildStamp(stamps[i], i)),
+                          ],
+                        ],
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(

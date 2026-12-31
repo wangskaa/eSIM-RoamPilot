@@ -149,7 +149,7 @@ async function handleRequest(request, env, ctx) {
       return await handlePoll(request, url, kv, corsHeaders, ctx);
     }
     if (apiPath === '/api/stream' && request.method === 'GET') {
-      return await handleStream(request, url, kv);
+      return await handleStream(request, url, kv, corsHeaders);
     }
     if (apiPath === '/api/health' && (request.method === 'GET' || request.method === 'HEAD')) {
       const isRoamPilotHealth = rawPath.startsWith('/roampilot/');
@@ -653,7 +653,7 @@ async function handlePoll(request, url, kv, corsHeaders, ctx) {
   });
 }
 
-async function handleStream(request, url, kv) {
+async function handleStream(request, url, kv, corsHeaders) {
   const errHeaders = {
     'Content-Type': 'text/plain; charset=utf-8',
     'Cache-Control': 'no-store',
@@ -713,7 +713,7 @@ async function handleStream(request, url, kv) {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache, no-store, no-transform',
       'Connection': 'keep-alive',
-      'Access-Control-Allow-Origin': '*',
+      ...corsHeaders,
     },
   });
 }
@@ -1442,6 +1442,7 @@ function renderDashboardHtml(portal = {}) {
       color: var(--primary);
       font-family: var(--font-mono);
       font-variant-numeric: tabular-nums;
+      letter-spacing: 0;
       font-size: 1.38rem;
       font-weight: 800;
     }
@@ -1456,6 +1457,8 @@ function renderDashboardHtml(portal = {}) {
       border: 1px solid var(--border-active);
       color: var(--primary);
       font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0;
       font-size: 1.05rem;
       font-weight: 800;
     }
@@ -2329,7 +2332,7 @@ function renderDashboardHtml(portal = {}) {
     }
 
     function stripOtpPrefix(raw) {
-      return String(raw || '').trim().replace(/^[A-Z]-/, '');
+      return String(raw || '').trim().replace(/^[A-Za-z]-/, '');
     }
 
     function extractOtp(body) {
@@ -2388,7 +2391,7 @@ function renderDashboardHtml(portal = {}) {
       if (s.startsWith('+62') || /\\bID\\b|TELKOMSEL/.test(c)) return 'ID';
       if (s.startsWith('+61') || /\\bAU\\b|TELSTRA|OPTUS/.test(c)) return 'AU';
       if (s.startsWith('+64') || /\\bNZ\\b|SPARK/.test(c)) return 'NZ';
-      return 'SIM';
+      return 'INTL';
     }
 
     function formatTime(epoch) {

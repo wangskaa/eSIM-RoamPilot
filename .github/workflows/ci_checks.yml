@@ -180,4 +180,4 @@ jobs:
           printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_SDK" > android/local.properties
           cd android
           chmod +x gradlew
-          ./gradlew :app:testMReleaseUnitTest --no-daemon -x compileFlutterBuildMRelease -x mergeMReleaseAssets
+          ./gradlew :proletarius_vowifi:testReleaseUnitTest :app:testMReleaseUnitTest --no-daemon -x compileFlutterBuildMRelease -x mergeMReleaseAssets

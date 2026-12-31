@@ -23,9 +23,21 @@ class _QrScannerPageState extends State<QrScannerPage>
   late final AnimationController _scanAnim = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 2200),
-  )..repeat(reverse: true);
+  );
 
   bool _scanned = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    if (reduceMotion) {
+      if (_scanAnim.isAnimating) _scanAnim.stop();
+    } else if (!_scanAnim.isAnimating) {
+      _scanAnim.repeat(reverse: true);
+    }
+  }
 
   @override
   void dispose() {
@@ -210,6 +222,7 @@ class _QrScannerPageState extends State<QrScannerPage>
                       ),
                       child: const Text(
                         '将运营商二维码置于取景框中央即可自动识别',
+                        textAlign: TextAlign.center,
                         style: TextStyle(
                           color: Color(0xFFE2E8F0),
                           fontSize: 12.5,
@@ -240,6 +253,8 @@ class _QrScannerPageState extends State<QrScannerPage>
                         ),
                         label: const Text(
                           '从相册选择二维码图片',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 13.5,
                             fontWeight: FontWeight.w700,

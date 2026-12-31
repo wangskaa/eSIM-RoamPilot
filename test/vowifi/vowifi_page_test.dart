@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -335,11 +334,11 @@ void main() {
       expect(find.text('Wi-Fi calling'), findsOneWidget);
       expect(find.text('Bluetooth SIM reader'), findsOneWidget);
       expect(find.widgetWithText(FilledButton, 'Connect'), findsOneWidget);
-      expect(find.byIcon(CupertinoIcons.device_phone_portrait), findsOneWidget);
-      expect(find.byIcon(CupertinoIcons.creditcard), findsOneWidget);
-      expect(find.byIcon(CupertinoIcons.shield), findsOneWidget);
-      expect(find.byIcon(CupertinoIcons.phone), findsWidgets);
-      expect(find.byIcon(CupertinoIcons.checkmark_seal), findsOneWidget);
+      expect(find.byIcon(Icons.smartphone_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.sim_card_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.shield_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.call_rounded), findsWidgets);
+      expect(find.byIcon(Icons.verified_rounded), findsOneWidget);
       expect(
         find.text(
           'The native Wi-Fi calling engine is unavailable in this build',
@@ -526,7 +525,7 @@ void main() {
           )
           .style
           ?.color,
-      CupertinoColors.systemGreen,
+      const Color(0xFF059669),
     );
 
     await tester.tap(find.byKey(const ValueKey('vowifi-privacy-toggle')));

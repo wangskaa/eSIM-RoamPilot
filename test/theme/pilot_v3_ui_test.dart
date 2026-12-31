@@ -12,6 +12,7 @@ import 'package:nlpa2/pages/settings/display_settings_page.dart';
 import 'package:nlpa2/settings/app_settings.dart';
 import 'package:nlpa2/theme/app_theme.dart';
 import 'package:nlpa2/utils/profile_tag_utils.dart';
+import 'package:nlpa2/widgets/common/adaptive_context_menu.dart';
 import 'package:nlpa2/widgets/common/pilot_visuals.dart';
 import 'package:nlpa2/widgets/profile_card.dart';
 import 'package:nlpa2/widgets/profiles_screen/eid_container.dart';
@@ -148,6 +149,21 @@ void main() {
               greaterThanOrEqualTo(3.0),
               reason:
                   '${preset.name} isDark=$isDark switchBorderOff vs cockpitSurface contrast',
+            );
+
+            // Verify solid green CTA surface (successSolid) meets WCAG AA >= 4.5:1
+            // against pure white foreground (switchThumbOn) in both light and dark modes (UI10).
+            expect(
+              _contrastRatio(tokens.switchThumbOn, tokens.successSolid),
+              greaterThanOrEqualTo(4.5),
+              reason:
+                  '${preset.name} isDark=$isDark switchThumbOn vs successSolid contrast',
+            );
+            expect(
+              _contrastRatio(const Color(0xFFFFFFFF), tokens.primarySolid),
+              greaterThanOrEqualTo(4.5),
+              reason:
+                  '${preset.name} isDark=$isDark white vs primarySolid contrast',
             );
           },
         );
@@ -555,6 +571,134 @@ void main() {
           find.text('8903302342710000\n0000005670794841'),
           findsOneWidget,
         );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'V3 Gold-Balance DualColorNvramBar, IsoCountryBadge EE->GB, dangerSolid contrast & AdaptiveContextMenu quickActions render without overflow',
+      (tester) async {
+        for (final isDark in [false, true]) {
+          final t = PilotThemeTokens.resolve(
+            preset: RoamThemePreset.titanium,
+            isDark: isDark,
+          );
+          expect(
+            _contrastRatio(const Color(0xFFFFFFFF), t.dangerSolid),
+            greaterThanOrEqualTo(4.5),
+          );
+        }
+
+        expect(
+          IsoCountryBadge.resolveIso(
+            iccid: '8999900000000000001',
+            carrierHint: 'EE UK',
+          ),
+          'GB',
+        );
+        expect(
+          IsoCountryBadge.resolveIso(
+            iccid: '8988247000000000001',
+            carrierHint: 'Jetpac',
+          ),
+          'GLB',
+        );
+
+        tester.view.physicalSize = const Size(310, 780);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        String? chosen;
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('zh'),
+            theme: AppTheme.theme(true),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(1.35)),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: Builder(
+                builder: (ctx) => Column(
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: DualColorNvramBar(
+                        freeBytes: 320 * 1024,
+                        projectedBytes: 36 * 1024,
+                      ),
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: DualColorNvramBar(
+                        freeBytes: 24 * 1024,
+                        projectedBytes: 48 * 1024,
+                      ),
+                    ),
+                    ElevatedButton(
+                      onPressed: () async {
+                        chosen = await AdaptiveContextMenu.show<String>(
+                          context: ctx,
+                          headerPod: const Text('VOXI UK · …2273'),
+                          quickActions: [
+                            AdaptiveContextMenuItem(
+                              label: '5分接码',
+                              icon: Icons.timer_rounded,
+                              value: 'temp_otp',
+                            ),
+                            AdaptiveContextMenuItem(
+                              label: '代理',
+                              icon: Icons.public_rounded,
+                              value: 'proxy',
+                            ),
+                            AdaptiveContextMenuItem(
+                              label: '定位',
+                              icon: Icons.gps_fixed_rounded,
+                              value: 'location',
+                            ),
+                          ],
+                          items: [
+                            AdaptiveContextMenuItem(
+                              label: '保号账本与绑定服务',
+                              icon: Icons.account_balance_wallet_rounded,
+                              value: 'ledger',
+                              trailingBadge: '已绑 2 项',
+                            ),
+                            AdaptiveContextMenuItem(
+                              label: '删除卡片',
+                              icon: Icons.delete_forever_rounded,
+                              value: 'delete',
+                              isDestructive: true,
+                            ),
+                          ],
+                        );
+                      },
+                      child: const Text('Open Menu'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('Open Menu'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('VOXI UK · …2273'), findsOneWidget);
+        expect(find.text('5分接码'), findsOneWidget);
+        expect(find.text('已绑 2 项'), findsOneWidget);
+
+        await tester.tap(find.text('5分接码'));
+        await tester.pumpAndSettle();
+        expect(chosen, 'temp_otp');
         expect(tester.takeException(), isNull);
       },
     );

@@ -43,6 +43,8 @@ func readerSWUConfig(config engineConfig, effective *readerVoWiFiEffectiveConfig
 	applyReaderCertificateProfile(config, effective, cfg)
 	if config.Proxy != "" {
 		cfg.TransportFactory = newReaderSWUProxyTransportFactory(config.Proxy)
+	} else {
+		cfg.TransportFactory = newReaderSWUDirectTransportFactory(effective.IPStack)
 	}
 	return cfg
 }

@@ -815,11 +815,21 @@ class CardLedgerService {
 
   Future<void> deleteLedger(String iccid) async {
     final norm = normalizeIccid(iccid);
+    if (norm.isEmpty) return;
+    final strippedF = canonicalIccidKey(norm);
+    final withF = '${strippedF}F';
     final db = await _db();
-    await db.delete('profile_ledger', where: 'iccid = ?', whereArgs: [norm]);
+    await db.delete(
+      'profile_ledger',
+      where: 'iccid = ? OR iccid = ? OR iccid = ?',
+      whereArgs: [norm, strippedF, withF],
+    );
     await _clearScheduledReminder(db, norm);
     if (_useGlobalCache) {
-      _ledgerCache.remove(norm);
+      _ledgerCache
+        ..remove(norm)
+        ..remove(strippedF)
+        ..remove(withF);
       revision.value++;
       unawaited(syncHomeWidget());
     }
@@ -863,14 +873,21 @@ class CardLedgerService {
 
   Future<void> _clearScheduledReminder(Database db, String normIccid) async {
     try {
+      final strippedF = canonicalIccidKey(normIccid);
+      if (strippedF.isEmpty) return;
       final tables = await db.rawQuery(
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'scheduled_notifications'",
       );
       if (tables.isEmpty) return;
       await db.delete(
         'scheduled_notifications',
-        where: 'iccid = ? AND text LIKE ?',
-        whereArgs: [normIccid, '$keepAliveReminderPrefix%'],
+        where: '(iccid = ? OR iccid = ? OR iccid = ?) AND text LIKE ?',
+        whereArgs: [
+          normIccid,
+          strippedF,
+          '${strippedF}F',
+          '$keepAliveReminderPrefix%',
+        ],
       );
     } catch (_) {}
   }

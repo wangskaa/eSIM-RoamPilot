@@ -282,25 +282,33 @@ class _MyAppState extends State<MyApp> {
     super.dispose();
   }
 
-  void _onPendingLpaChanged() async {
-    final code = DeepLinkService().pendingLpa.value;
-    if (code != null && navigatorKey.currentState != null) {
-      // Show dialog if not already showing?
-      // Simple debounce/check: ensure we are at top context or check if we just showed it.
-      // But for now, just push.
+  bool _isShowingLpaDialog = false;
 
-      // Wait a bit for navigation stability if startup
+  void _onPendingLpaChanged() async {
+    if (_isShowingLpaDialog) return;
+    final initialCode = DeepLinkService().pendingLpa.value;
+    if (initialCode == null) return;
+
+    _isShowingLpaDialog = true;
+    try {
+      // Wait briefly for startup navigation stability, then re-verify pending LPA.
       await Future.delayed(const Duration(milliseconds: 500));
       if (!mounted) return;
-      if (navigatorKey.currentState?.context == null) return;
+      final code = DeepLinkService().pendingLpa.value;
+      final navContext = navigatorKey.currentState?.context;
+      if (code == null || navContext == null || !navContext.mounted) return;
 
-      unawaited(
-        showDialog<void>(
-          context: navigatorKey.currentState!.context,
-          barrierDismissible: false, // User must choose
-          builder: (context) => ProfileInstallationDialog(lpaCode: code),
-        ),
+      await showDialog<void>(
+        context: navContext,
+        barrierDismissible: false,
+        builder: (context) => ProfileInstallationDialog(lpaCode: code),
       );
+    } finally {
+      _isShowingLpaDialog = false;
+    }
+    final remaining = DeepLinkService().pendingLpa.value;
+    if (mounted && remaining != null && remaining != initialCode) {
+      _onPendingLpaChanged();
     }
   }
 

@@ -207,6 +207,10 @@ Write-Host "==> SHA-256 $hash" -ForegroundColor Green
 if ($Install) {
     $adb = Join-Path $AndroidSdk 'platform-tools\adb.exe'
     if (-not (Test-Path $adb)) { $adb = 'adb' }
+    $appPkg = 'io.github.wangskaa.esimroampilot.multi'
+    Write-Host "==> stopping old $appPkg process before install..." -ForegroundColor Cyan
+    & $adb shell am force-stop $appPkg
+    Start-Sleep -Milliseconds 400
     Write-Host "==> installing to connected ADB device..." -ForegroundColor Cyan
     & $adb install -r $out
     if ($LASTEXITCODE -ne 0) { throw "adb install failed ($LASTEXITCODE)" }

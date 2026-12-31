@@ -88,14 +88,12 @@ class _ShizukuStatusTileState extends State<ShizukuStatusTile>
 
   Future<void> _showStartGuide(ShizukuBundleStatus status) async {
     final command = status.starterCommand;
-    final reduceMotion =
-        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     await showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
       barrierLabel: '关闭',
       barrierColor: PilotThemeTokens.of(context).scrim,
-      transitionDuration: Duration(milliseconds: reduceMotion ? 0 : 180),
+      transitionDuration: PilotThemeTokens.motionDuration(context),
       pageBuilder: (dialogCtx, anim1, anim2) {
         final tokens = PilotThemeTokens.of(dialogCtx);
         return SimpleDialogContainer(
@@ -153,29 +151,34 @@ class _ShizukuStatusTileState extends State<ShizukuStatusTile>
                                 );
                                 _toast('启动命令已复制');
                               },
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 4,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  minHeight: 36,
                                 ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.copy_rounded,
-                                      size: 13.5,
-                                      color: tokens.primary,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      '复制命令',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.copy_rounded,
+                                        size: 13.5,
                                         color: tokens.primary,
                                       ),
-                                    ),
-                                  ],
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        '复制命令',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: tokens.primary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -276,7 +279,7 @@ class _ShizukuStatusTileState extends State<ShizukuStatusTile>
                 const SizedBox(height: 2),
                 Text(
                   subtitle,
-                  style: TextStyle(fontSize: 12, color: tone),
+                  style: tokens.tabularStyle(fontSize: 12, color: tone),
                 ),
               ],
             ),
@@ -291,7 +294,13 @@ class _ShizukuStatusTileState extends State<ShizukuStatusTile>
               ),
             )
           else if (actionLabel != null)
-            OutlinedButton(onPressed: _act, child: Text(actionLabel)),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(64, 44),
+              ),
+              onPressed: _act,
+              child: Text(actionLabel),
+            ),
         ],
       ),
     );

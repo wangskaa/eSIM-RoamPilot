@@ -203,107 +203,102 @@ class _AdbBridgeConnectPageState extends State<AdbBridgeConnectPage> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                Row(
+                PilotAdaptiveRow(
+                  minWidth: 300,
+                  flexes: const [52, 48],
+                  spacing: 10,
+                  runSpacing: 8,
                   children: [
-                    Expanded(
-                      flex: 52,
-                      child: SizedBox(
-                        height: 46,
-                        child: OutlinedButton.icon(
-                          onPressed: _command.isEmpty
-                              ? null
-                              : () => _copy(l10n),
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            foregroundColor: tokens.textPrimary,
-                            backgroundColor: tokens.surfaceElevated,
-                            side: BorderSide(color: tokens.border),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(
-                                tokens.smallRadius + 1,
-                              ),
+                    SizedBox(
+                      height: 46,
+                      child: OutlinedButton.icon(
+                        onPressed: _command.isEmpty ? null : () => _copy(l10n),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          foregroundColor: tokens.textPrimary,
+                          backgroundColor: tokens.surfaceElevated,
+                          side: BorderSide(color: tokens.border),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(
+                              tokens.smallRadius + 1,
                             ),
                           ),
-                          icon: const Icon(Icons.copy_rounded, size: 16),
-                          label: Text(
-                            l10n.adbBridgeCopy,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                            ),
+                        ),
+                        icon: const Icon(Icons.copy_rounded, size: 16),
+                        label: Text(
+                          l10n.adbBridgeCopy,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      flex: 48,
-                      child: SizedBox(
-                        height: 46,
-                        child: _connected
-                            ? FilledButton.tonalIcon(
-                                onPressed: _disconnect,
-                                style: FilledButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                  ),
-                                  foregroundColor: tokens.danger,
-                                  backgroundColor: tokens.danger.withValues(
-                                    alpha: tokens.isDark ? 0.16 : 0.10,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(
-                                      tokens.smallRadius + 1,
-                                    ),
-                                  ),
+                    SizedBox(
+                      height: 46,
+                      child: _connected
+                          ? FilledButton.tonalIcon(
+                              onPressed: _disconnect,
+                              style: FilledButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
                                 ),
-                                icon: const Icon(
-                                  Icons.link_off_rounded,
-                                  size: 18,
+                                foregroundColor: tokens.danger,
+                                backgroundColor: tokens.danger.withValues(
+                                  alpha: tokens.isDark ? 0.16 : 0.10,
                                 ),
-                                label: Text(
-                                  l10n.adbBridgeDisconnect,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              )
-                            : FilledButton.icon(
-                                onPressed: _startWindow,
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: tokens.primarySolid,
-                                  foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(
-                                      tokens.smallRadius + 1,
-                                    ),
-                                  ),
-                                ),
-                                icon: const Icon(
-                                  Icons.play_arrow_rounded,
-                                  size: 19,
-                                ),
-                                label: Text(
-                                  windowOpen
-                                      ? l10n.adbBridgeRestart
-                                      : l10n.adbBridgeStart,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w700,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    tokens.smallRadius + 1,
                                   ),
                                 ),
                               ),
-                      ),
+                              icon: const Icon(
+                                Icons.link_off_rounded,
+                                size: 18,
+                              ),
+                              label: Text(
+                                l10n.adbBridgeDisconnect,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            )
+                          : FilledButton.icon(
+                              onPressed: _startWindow,
+                              style: FilledButton.styleFrom(
+                                backgroundColor: tokens.primarySolid,
+                                foregroundColor: tokens.switchThumbOn,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    tokens.smallRadius + 1,
+                                  ),
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.play_arrow_rounded,
+                                size: 19,
+                              ),
+                              label: Text(
+                                windowOpen
+                                    ? l10n.adbBridgeRestart
+                                    : l10n.adbBridgeStart,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
                     ),
                   ],
                 ),

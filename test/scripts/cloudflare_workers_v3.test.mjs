@@ -153,6 +153,30 @@ test('cloudflare-tunnel API push + incremental poll works on both /api/* and /ro
   const poll2Json = await poll2.json();
   assert.equal(poll2Json.items.length, 0);
   assert.equal(kv.listCalls, callsAfterFirst, 'must make zero recurring kv.list calls');
+
+  // SSE /api/stream & /roampilot/api/stream must succeed with header auth and include CORS headers
+  const ac = new AbortController();
+  const streamResp = await tunnelWorker.fetch(
+    new Request('https://sms-kv.example.com/roampilot/api/stream?channel=ch_v3_test', {
+      headers: { 'X-Channel-Token': token },
+      signal: ac.signal,
+    }),
+    env,
+    {},
+  );
+  assert.equal(streamResp.status, 200);
+  assert.equal(streamResp.headers.get('Access-Control-Allow-Origin'), '*');
+  assert.ok(streamResp.headers.get('Access-Control-Allow-Headers')?.includes('X-Channel-Token'));
+  ac.abort();
+
+  // Unauthorized /api/stream must return 400/403 with CORS headers (never 500 ReferenceError)
+  const unauthStream = await tunnelWorker.fetch(
+    new Request('https://sms-kv.example.com/api/stream?channel=ch_v3_test'),
+    env,
+    {},
+  );
+  assert.equal(unauthStream.status, 400);
+  assert.equal(unauthStream.headers.get('Access-Control-Allow-Origin'), '*');
 });
 
 test('cloudflare-edge serves HTML portal ONLY when path === / and Accept includes text/html, preserving JSON for curl & /api/health', async () => {

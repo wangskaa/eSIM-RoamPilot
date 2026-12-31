@@ -1326,5 +1326,71 @@
   "reset": "Reset",
   "themeFollowSystem": "Follow System",
   "themeCeramicLight": "Ceramic Light",
-  "themeObsidianDark": "Obsidian Dark"
+  "themeObsidianDark": "Obsidian Dark",
+  "navTabCards": "Cards",
+  "navTabLinkage": "3D Link",
+  "navTabLinkageHint": "Baseband telemetry, proxy linkage, and mock location",
+  "navTabComms": "Comms",
+  "navTabCommsHint": "Wi-Fi Calling, SMS OTP relay, and remote gateway",
+  "navTabVault": "Vault",
+  "navTabVaultHint": "Keep-Alive Ledger, LPA vault, and offline diagnostics",
+  "linkageHubTitle": "3D Environment Orchestration",
+  "linkageTabBaseband": "Baseband",
+  "linkageTabProxy": "Proxy",
+  "linkageTabLocation": "Location",
+  "commsHubTitle": "Comms & OTP Hub",
+  "commsTabVoWifi": "Wi-Fi Calling",
+  "commsTabSmsGateway": "SMS & Remote Gateway",
+  "vaultHubTitle": "Vault & Diagnostics",
+  "vaultHubSubtitle": "Keep-Alive Ledger · LPA Vault · Offline Tools · Diagnostics",
+  "vaultStatPendingCards": "Pending Cards",
+  "vaultStatDueSoon": "Due Soon",
+  "vaultStatBoundServices": "Bound Accounts",
+  "vaultChipFreeNvram": "Available eUICC NVRAM",
+  "vaultReaderQuickActions": "CURRENT READER QUICK ACTIONS",
+  "vaultQuickPlainSim": "Physical SIM & On-Card SMS",
+  "vaultQuickSimPin": "SIM PIN / PUK Vault",
+  "vaultCardLedgerTitle": "Keep-Alive Ledger & Calendar",
+  "vaultCardLedgerSubtitle": "Track balances, cycle costs, and expiry deadlines",
+  "vaultBadgeBidirectionalSync": "2-Way Sync",
+  "vaultBadgeDueCount": "{count} Due",
+  "@vaultBadgeDueCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultCardDormantTitle": "Pending LPA Card Vault",
+  "vaultCardDormantSubtitle": "Encrypt uninstalled activation codes with NVRAM fit checks",
+  "vaultBadgePendingCount": "{count} Pending",
+  "@vaultBadgePendingCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultCardBindingTitle": "Account Binding Anti-Delete Registry",
+  "vaultCardBindingSubtitle": "Register linked accounts and warn before profile deletion",
+  "vaultBadgeBoundCount": "{count} Linked",
+  "@vaultBadgeBoundCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultCardOfflineTitle": "Offline Carrier & Capacity Toolbox",
+  "vaultCardOfflineSubtitle": "Look up carrier PLMN, APN, and 3GPP ePDG offline",
+  "vaultCardVoWifiTitle": "Standalone Wi-Fi Calling Console",
+  "vaultCardVoWifiSubtitle": "Launch VoWiFi SMS, voice calls, and USSD via reader",
+  "vaultCardDisplayTitle": "Appearance & Typography",
+  "vaultCardDisplaySubtitle": "Switch light/dark mode, card density, and display options",
+  "vaultCardDiagTitle": "Hardware Diagnostics & Cache",
+  "vaultCardDiagSubtitle": "Inspect reader diagnostic reports and clear local logs",
+  "stashToPendingVault": "Save to Pending LPA Vault",
+  "sortKeepAlive": "Keep-alive",
+  "tempOtpSwitch5Min": "5-Min Temp OTP Switch",
+  "roamingDataGuardActivePill": "Data Guard"
 }

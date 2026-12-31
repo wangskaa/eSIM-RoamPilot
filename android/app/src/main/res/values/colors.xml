@@ -11,4 +11,9 @@
     <color name="pilot_widget_badge_border">#FFC7D2FE</color>
     <color name="pilot_widget_badge_ok">#FF4F46E5</color>
     <color name="pilot_widget_badge_urgent">#FFDC2626</color>
+    <color name="pilot_widget_row_bg">#FFEFF2F8</color>
+    <color name="pilot_widget_row_border">#FFE2E7F0</color>
+    <color name="pilot_widget_track">#FFD5DCE8</color>
+    <color name="pilot_widget_accent_ok">#FF059669</color>
+    <color name="pilot_widget_accent_warn">#FFB45309</color>
 </resources>

@@ -129,7 +129,15 @@ func (e *Engine) Start(configJSON string) error {
 		return err
 	}
 	if config.Proxy != "" {
-		config.Proxy = strings.TrimPrefix(strings.TrimSpace(config.Proxy), "socks5://")
+		trimmedProxy := strings.TrimSpace(config.Proxy)
+		lowerProxy := strings.ToLower(trimmedProxy)
+		switch {
+		case strings.HasPrefix(lowerProxy, "socks5h://"):
+			trimmedProxy = trimmedProxy[len("socks5h://"):]
+		case strings.HasPrefix(lowerProxy, "socks5://"):
+			trimmedProxy = trimmedProxy[len("socks5://"):]
+		}
+		config.Proxy = strings.TrimSpace(trimmedProxy)
 		if _, _, err := net.SplitHostPort(config.Proxy); err != nil {
 			return errors.New("proxy must be a SOCKS5 host:port")
 		}
@@ -327,13 +335,17 @@ func (e *Engine) serve(run *runningSession) {
 	failures := 0
 	candidateIndex := 0
 	redirects := 0
+	everRegistered := false
 	for run.ctx.Err() == nil {
 		cycleEffective := effectiveForEPDGCandidate(effective, candidateIndex)
 		if !e.beginConnectionAttempt(run, config, cycleEffective) {
 			return
 		}
 		registered := false
-		err = e.connectCycle(run, config, cycleEffective, info, func() { registered = true })
+		err = e.connectCycle(run, config, cycleEffective, info, func() {
+			registered = true
+			everRegistered = true
+		})
 		if run.ctx.Err() != nil {
 			return
 		}
@@ -349,12 +361,16 @@ func (e *Engine) serve(run *runningSession) {
 		// SWu also cancels its own child context on DPD/rekey/sessionDown.
 		// Only cancellation of the owning run means the user stopped it.
 		err = classifyCycleFailure(run.ctx, err)
-		nextFailures, retry, delay := reconnectPolicy(failures, registered, err)
+		nextFailures, retry, delay := reconnectPolicyForSession(failures, registered, everRegistered, err)
 		failures = nextFailures
 		e.mu.Lock()
 		e.retrying, e.terminal = retry, !retry
-		if retry && canAdvanceEPDGCandidate(e.ikeStage, err) && candidateIndex+1 < len(effective.EPDGCandidates) {
-			candidateIndex++
+		if retry && canAdvanceEPDGCandidate(e.ikeStage, err) && len(effective.EPDGCandidates) > 1 {
+			if everRegistered {
+				candidateIndex = (candidateIndex + 1) % len(effective.EPDGCandidates)
+			} else if candidateIndex+1 < len(effective.EPDGCandidates) {
+				candidateIndex++
+			}
 		}
 		e.mu.Unlock()
 		if err != nil {
@@ -957,6 +973,14 @@ func registrationRecoveryMustWait(call imscore.CallState) bool {
 // Three consecutive failures to establish IMS exhaust startup retries. A real
 // registered session resets that budget before recovery from later Wi-Fi loss.
 func reconnectPolicy(failures int, registered bool, err error) (int, bool, time.Duration) {
+	return reconnectPolicyForSession(failures, registered, false, err)
+}
+
+// Once a session has proven valid by registering at least once (everRegistered),
+// transient network outages (elevator, Wi-Fi <-> 5G handoff, router reboot)
+// never exhaust into a permanent terminal stop; they back off smoothly up to
+// 60 seconds while still halting immediately on permanent SIM/auth/cert errors.
+func reconnectPolicyForSession(failures int, registered, everRegistered bool, err error) (int, bool, time.Duration) {
 	if err == nil {
 		return 0, true, time.Second
 	}
@@ -970,6 +994,17 @@ func reconnectPolicy(failures int, registered bool, err error) (int, bool, time.
 		return 0, true, 2 * time.Second
 	}
 	failures++
+	if everRegistered {
+		delays := []time.Duration{
+			2 * time.Second,
+			5 * time.Second,
+			15 * time.Second,
+			30 * time.Second,
+			60 * time.Second,
+		}
+		idx := min(max(failures-1, 0), len(delays)-1)
+		return failures, true, delays[idx]
+	}
 	if failures >= 3 {
 		return failures, false, 0
 	}

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../models/euicc_profile.dart';
 import '../../settings/app_settings.dart';
 import '../../theme/pilot_theme_tokens.dart';
 import '../../utils/profile_redaction.dart';
@@ -33,6 +34,8 @@ class RedactionSettingsPage extends StatelessWidget {
           body: ListView(
             padding: EdgeInsets.fromLTRB(16, 16, 16, bottomPad),
             children: [
+              _buildLiveWysiwygCardPreview(context, settings),
+              const SizedBox(height: 18),
               _buildSection(
                 context,
                 title: isZh ? '芯片与卡片标识符' : 'Identifiers',
@@ -176,6 +179,176 @@ class RedactionSettingsPage extends StatelessWidget {
     );
   }
 
+  Widget _buildLiveWysiwygCardPreview(
+    BuildContext context,
+    AppSettings settings,
+  ) {
+    final tokens = PilotThemeTokens.of(context);
+    final isZh = _isZh(context);
+    final sample = EuiccProfile(
+      iccid: _sampleIccid,
+      name: 'ClubSim (+852 6892 9818)',
+      nickname: 'ClubSim (+852 6892 9818)',
+      serviceProviderName: 'CSL Hong Kong',
+      mcc: '454',
+      mnc: '00',
+      tags: ['t:主力卡'],
+      enabled: true,
+    );
+    final shownName = ProfileRedaction.displayName(sample);
+    final shownIccid = ProfileRedaction.redactIccidPreview(_sampleIccid);
+    final shownOperator = ProfileRedaction.operatorSummary(sample);
+    final shownTags = ProfileRedaction.tags(sample.tags);
+    final compact = settings.compactProfileCards;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: tokens.heroCockpitDecoration(
+        radius: tokens.cardRadius,
+        active: true,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  isZh ? '所见即所得 · 仿真主卡实时预览' : 'Live WYSIWYG Profile Card Preview',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: tokens.primary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                compact
+                    ? (isZh ? '52dp 高密度' : '52dp Compact')
+                    : (isZh ? '标准双层卡' : 'Standard Card'),
+                style: tokens.tabularStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textSecondary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          AnimatedContainer(
+            duration: PilotThemeTokens.motionDuration(context, 160),
+            curve: Curves.easeOutCubic,
+            padding: EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: compact ? 8 : 11,
+            ),
+            decoration: tokens.elevatedCardDecoration(
+              radius: tokens.mediumRadius,
+            ),
+            child: Row(
+              children: [
+                if (!ProfileRedaction.hideIcon) ...[
+                  PilotIconBox(
+                    icon: ProfileRedaction.randomIcon
+                        ? Icons.public_rounded
+                        : Icons.sim_card_rounded,
+                    tone: tokens.primary,
+                    size: compact ? 30 : 36,
+                    iconSize: compact ? 15 : 18,
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          if (!ProfileRedaction.hideFlag) ...[
+                            IsoCountryBadge(
+                              isoCode: ProfileRedaction.countryCode(sample),
+                              mcc: '454',
+                              mnc: '00',
+                              compact: true,
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          Expanded(
+                            child: Text(
+                              shownName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: compact ? 13.5 : 14.5,
+                                fontWeight: FontWeight.w700,
+                                color: tokens.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (!compact) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          '${shownOperator ?? ""}${(shownOperator?.isNotEmpty ?? false) ? " · " : ""}$shownIccid',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tokens.tabularStyle(
+                            fontSize: 11.5,
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                      ],
+                      if (!compact && shownTags.isNotEmpty) ...[
+                        const SizedBox(height: 5),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1.5,
+                          ),
+                          decoration: tokens.neutralPillDecoration(radius: 5),
+                          child: Text(
+                            isZh ? '主力卡' : 'Primary',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: tokens.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 3,
+                  ),
+                  decoration: tokens.keycapDecoration(radius: 6),
+                  child: Text(
+                    shownIccid.length > 4
+                        ? '…${shownIccid.substring(shownIccid.length - 4)}'
+                        : shownIccid,
+                    style: tokens.tabularStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSection(
     BuildContext context, {
     required String title,
@@ -245,18 +418,26 @@ class RedactionSettingsPage extends StatelessWidget {
                 iconSize: 17,
               ),
               const SizedBox(width: 10),
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: tokens.textPrimary,
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.textPrimary,
+                  ),
                 ),
               ),
-              const Spacer(),
-              Text(
-                isZh ? '点选掩码段' : 'Tap segments to mask',
-                style: TextStyle(fontSize: 11.5, color: tokens.textTertiary),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  isZh ? '点选掩码段' : 'Tap segments to mask',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, color: tokens.textTertiary),
+                ),
               ),
             ],
           ),
@@ -337,7 +518,7 @@ class RedactionSettingsPage extends StatelessWidget {
         },
         child: Container(
           alignment: Alignment.center,
-          constraints: const BoxConstraints(minHeight: 40),
+          constraints: const BoxConstraints(minHeight: 44),
           padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 10),
           decoration: BoxDecoration(
             color: selected ? tokens.surfaceActive : Colors.transparent,
@@ -393,61 +574,92 @@ class RedactionSettingsPage extends StatelessWidget {
   }) {
     final tokens = PilotThemeTokens.of(context);
 
+    final dropdown = _buildAdaptiveDropdown(
+      context: context,
+      value: value,
+      isActive: isActive,
+      items: items.entries
+          .map(
+            (entry) => DropdownMenuItem<T>(
+              value: entry.key,
+              child: Text(entry.value),
+            ),
+          )
+          .toList(),
+      onChanged: (next) {
+        if (next != null) {
+          onChanged(next);
+        }
+      },
+    );
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-      child: Row(
-        children: [
-          PilotIconBox(
-            icon: icon,
-            tone: tone ?? tokens.secondary,
-            size: 36,
-            iconSize: 18,
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+          final shouldStack = box.maxWidth < 330 || textScale > 1.22;
+          final titleBlock = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                items[value] ?? '',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: isActive ? FontWeight.w700 : FontWeight.w400,
+                  color: isActive ? tokens.primary : tokens.textSecondary,
+                ),
+              ),
+            ],
+          );
+          if (shouldStack) {
+            return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w600,
-                    color: tokens.textPrimary,
-                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    PilotIconBox(
+                      icon: icon,
+                      tone: tone ?? tokens.secondary,
+                      size: 36,
+                      iconSize: 18,
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(child: titleBlock),
+                  ],
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  items[value] ?? '',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: isActive ? FontWeight.w700 : FontWeight.w400,
-                    color: isActive ? tokens.primary : tokens.textSecondary,
-                  ),
+                Padding(
+                  padding: const EdgeInsets.only(left: 50, top: 10),
+                  child: dropdown,
                 ),
               ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          _buildAdaptiveDropdown(
-            context: context,
-            value: value,
-            isActive: isActive,
-            items: items.entries
-                .map(
-                  (entry) => DropdownMenuItem<T>(
-                    value: entry.key,
-                    child: Text(entry.value),
-                  ),
-                )
-                .toList(),
-            onChanged: (next) {
-              if (next != null) {
-                onChanged(next);
-              }
-            },
-          ),
-        ],
+            );
+          }
+          return Row(
+            children: [
+              PilotIconBox(
+                icon: icon,
+                tone: tone ?? tokens.secondary,
+                size: 36,
+                iconSize: 18,
+              ),
+              const SizedBox(width: 14),
+              Expanded(child: titleBlock),
+              const SizedBox(width: 10),
+              dropdown,
+            ],
+          );
+        },
       ),
     );
   }
@@ -483,7 +695,7 @@ class RedactionSettingsPage extends StatelessWidget {
         elevation: 8,
         onSelected: onChanged,
         child: Container(
-          constraints: const BoxConstraints(minHeight: 42),
+          constraints: const BoxConstraints(minHeight: 42, maxWidth: 168),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: isActive ? tokens.surfaceActive : tokens.cockpitSurface,
@@ -500,6 +712,8 @@ class RedactionSettingsPage extends StatelessWidget {
             children: [
               Flexible(
                 child: DefaultTextStyle.merge(
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: isActive ? tokens.primary : tokens.textPrimary,
                     fontSize: 13,

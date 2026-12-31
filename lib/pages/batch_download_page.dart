@@ -15,7 +15,7 @@ import '../utils/size_formatter.dart';
 import '../widgets/styled_header_scaffold.dart';
 import '../widgets/common/pilot_visuals.dart';
 import '../widgets/common/simple_dialog_container.dart';
-import '../theme/app_theme.dart';
+import '../theme/pilot_theme_tokens.dart';
 import '../logic/profile_download_session.dart';
 import '../widgets/lpa_text_editing_controller.dart';
 import 'package:logging/logging.dart';
@@ -230,7 +230,7 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
                 content: Text(
                   AppLocalizations.of(context)!.insufficientSpaceStoppingBatch,
                 ),
-                backgroundColor: PilotThemeTokens.of(context).danger,
+                backgroundColor: PilotThemeTokens.of(context).dangerSolid,
               ),
             );
           }
@@ -691,79 +691,80 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
   Future<String?> _promptConfirmationCode(int index, String smdp) async {
     final item = _items[index];
     final TextEditingController ccController = TextEditingController();
-    return showGeneralDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      barrierLabel: AppLocalizations.of(context)!.cancel,
-      barrierColor: PilotThemeTokens.of(context).scrim,
-      transitionDuration: PilotThemeTokens.motionDuration(context),
-      pageBuilder: (dialogCtx, anim1, anim2) {
-        final tokens = PilotThemeTokens.of(dialogCtx);
-        final l10n = AppLocalizations.of(dialogCtx)!;
-        return SimpleDialogContainer(
-          title: l10n.confirmationCodeRequired,
-          secondaryActionLabel: l10n.cancel,
-          onSecondaryAction: () => Navigator.pop(dialogCtx),
-          primaryActionLabel: l10n.ok,
-          onPrimaryAction: () =>
-              Navigator.pop(dialogCtx, ccController.text.trim()),
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: tokens.cockpitSurface,
-                    borderRadius: BorderRadius.circular(tokens.smallRadius),
-                    border: Border.all(color: tokens.borderSubtle),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        "${l10n.lpa}: ${item.lpa}",
-                        style: tokens.monoStyle(
-                          fontSize: 11.5,
-                          color: tokens.textSecondary,
+    Animation<double>? routeAnim;
+    try {
+      return await showGeneralDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        barrierLabel: AppLocalizations.of(context)!.cancel,
+        barrierColor: PilotThemeTokens.of(context).scrim,
+        transitionDuration: PilotThemeTokens.motionDuration(context),
+        pageBuilder: (dialogCtx, anim1, anim2) {
+          routeAnim = anim1;
+          final tokens = PilotThemeTokens.of(dialogCtx);
+          final l10n = AppLocalizations.of(dialogCtx)!;
+          return SimpleDialogContainer(
+            title: l10n.confirmationCodeRequired,
+            secondaryActionLabel: l10n.cancel,
+            onSecondaryAction: () => Navigator.pop(dialogCtx),
+            primaryActionLabel: l10n.ok,
+            onPrimaryAction: () =>
+                Navigator.pop(dialogCtx, ccController.text.trim()),
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: tokens.cockpitSurface,
+                      borderRadius: BorderRadius.circular(tokens.smallRadius),
+                      border: Border.all(color: tokens.borderSubtle),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          "${l10n.lpa}: ${item.lpa}",
+                          style: tokens.monoStyle(
+                            fontSize: 11.5,
+                            color: tokens.textSecondary,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        "${l10n.smdp}: $smdp",
-                        style: tokens.monoStyle(
-                          fontSize: 11.5,
-                          color: tokens.textSecondary,
+                        const SizedBox(height: 4),
+                        Text(
+                          "${l10n.smdp}: $smdp",
+                          style: tokens.monoStyle(
+                            fontSize: 11.5,
+                            color: tokens.textSecondary,
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-                PilotLabeledField(
-                  label: l10n.confirmationCode,
-                  child: TextField(
-                    controller: ccController,
-                    autofocus: true,
-                    style: tokens.monoStyle(fontSize: 13.5),
-                    decoration: InputDecoration(
-                      hintText: l10n.enterConfirmationCode,
+                      ],
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 14),
+                  PilotLabeledField(
+                    label: l10n.confirmationCode,
+                    child: TextField(
+                      controller: ccController,
+                      autofocus: true,
+                      style: tokens.monoStyle(fontSize: 13.5),
+                      decoration: InputDecoration(
+                        hintText: l10n.enterConfirmationCode,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-        );
-      },
-    ).whenComplete(
-      () => Future<void>.delayed(
-        const Duration(milliseconds: 350),
-        ccController.dispose,
-      ),
-    );
+          );
+        },
+      );
+    } finally {
+      disposeControllersAfterModal(routeAnim, [ccController]);
+    }
   }
 
   void _exportCsv() async {
@@ -807,7 +808,7 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
             content: Text(
               AppLocalizations.of(context)!.exportFailed(e.toString()),
             ),
-            backgroundColor: PilotThemeTokens.of(context).danger,
+            backgroundColor: PilotThemeTokens.of(context).dangerSolid,
           ),
         );
       }
@@ -857,26 +858,33 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (_remainingSpace != null || _totalPredictedSize > 0) ...[
-                    Row(
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        if (_remainingSpace != null) ...[
-                          NvramSegmentedBar(
-                            freeBytes: _remainingSpace!,
-                            compact: true,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              '${l10n.remainingSpace}: ${SizeFormatter.format(_remainingSpace!)}',
-                              style: tokens.tabularStyle(
-                                color: tokens.textPrimary,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 12.5,
+                        if (_remainingSpace != null)
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              NvramSegmentedBar(
+                                freeBytes: _remainingSpace!,
+                                compact: true,
                               ),
-                            ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  '${l10n.remainingSpace}: ${SizeFormatter.format(_remainingSpace!)}',
+                                  style: tokens.tabularStyle(
+                                    color: tokens.textPrimary,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ] else
-                          const Spacer(),
                         if (_totalPredictedSize > 0)
                           Container(
                             padding: const EdgeInsets.symmetric(
@@ -939,39 +947,70 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          l10n.foundLpaCodes(_items.length),
-                          style: tokens.tabularStyle(
-                            color: tokens.textSecondary,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 12.5,
-                          ),
+                  LayoutBuilder(
+                    builder: (context, box) {
+                      final stack =
+                          box.maxWidth < 310 ||
+                          MediaQuery.textScalerOf(context).scale(1.0) > 1.22;
+                      final countText = Text(
+                        l10n.foundLpaCodes(_items.length),
+                        style: tokens.tabularStyle(
+                          color: tokens.textSecondary,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12.5,
                         ),
-                      ),
-                      if (_isProcessing)
-                        FilledButton.icon(
-                          onPressed: _stopRequested
-                              ? null
-                              : () => setState(() => _stopRequested = true),
-                          icon: const Icon(Icons.stop_rounded, size: 18),
-                          label: Text(
-                            _stopRequested ? l10n.stopping : l10n.stopBatch,
-                          ),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: tokens.danger,
-                            foregroundColor: Colors.white,
-                          ),
-                        )
-                      else
-                        FilledButton.icon(
-                          onPressed: _items.isEmpty ? null : _startBatch,
-                          icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                          label: Text(l10n.startBatch),
-                        ),
-                    ],
+                      );
+                      final actionBtn = SizedBox(
+                        width: stack ? double.infinity : null,
+                        height: 44,
+                        child: _isProcessing
+                            ? FilledButton.icon(
+                                onPressed: _stopRequested
+                                    ? null
+                                    : () => setState(
+                                        () => _stopRequested = true,
+                                      ),
+                                icon: const Icon(Icons.stop_rounded, size: 18),
+                                label: Text(
+                                  _stopRequested
+                                      ? l10n.stopping
+                                      : l10n.stopBatch,
+                                ),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: tokens.dangerSolid,
+                                  foregroundColor: tokens.switchThumbOn,
+                                ),
+                              )
+                            : FilledButton.icon(
+                                onPressed: _items.isEmpty ? null : _startBatch,
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: tokens.primarySolid,
+                                  foregroundColor: tokens.switchThumbOn,
+                                ),
+                                icon: const Icon(
+                                  Icons.play_arrow_rounded,
+                                  size: 18,
+                                ),
+                                label: Text(l10n.startBatch),
+                              ),
+                      );
+                      if (stack) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            countText,
+                            const SizedBox(height: 10),
+                            actionBtn,
+                          ],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          Expanded(child: countText),
+                          actionBtn,
+                        ],
+                      );
+                    },
                   ),
                 ],
               ),
@@ -981,22 +1020,13 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
           Expanded(
             child: _items.isEmpty
                 ? Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.list_alt_rounded,
-                          size: 64,
-                          color: AppTheme.onSurfaceVerySubtle(context),
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          l10n.noLpaCodesFound,
-                          style: TextStyle(
-                            color: AppTheme.onSurfaceSubtle(context),
-                          ),
-                        ),
-                      ],
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: PilotEmptyState(
+                        icon: Icons.list_alt_rounded,
+                        tone: tokens.textTertiary,
+                        title: l10n.noLpaCodesFound,
+                      ),
                     ),
                   )
                 : Padding(

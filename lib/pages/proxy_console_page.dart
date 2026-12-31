@@ -783,7 +783,7 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
         children: [
           PilotIconBox(
             icon: Icons.hub_rounded,
-            tone: hasNode ? tokens.success : tokens.cyan,
+            tone: hasNode ? tokens.success : tokens.textTertiary,
             size: 34,
             iconSize: 17,
           ),
@@ -799,7 +799,7 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w700,
-                      color: hasNode ? tokens.success : tokens.primary,
+                      color: hasNode ? tokens.success : tokens.textTertiary,
                     ),
                   ),
                 ],
@@ -807,10 +807,11 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          TextButton.icon(
+          PilotSecondaryButton(
+            compact: true,
             onPressed: _refreshCurrentNode,
-            icon: const Icon(Icons.refresh_rounded, size: 16),
-            label: const Text('刷新'),
+            icon: Icons.refresh_rounded,
+            label: '刷新',
           ),
         ],
       ),
@@ -823,25 +824,17 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
         SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           sliver: SliverToBoxAdapter(
-            child: _panel(
-              tokens,
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.wifi_off_rounded, size: 42, color: tokens.danger),
-                    const SizedBox(height: 10),
-                    Text(
-                      '控制器不可达，请检查地址与 FlClash / Mihomo 的「外部控制」是否开启。',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: tokens.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
+            child: PilotEmptyState(
+              compact: true,
+              icon: Icons.wifi_off_rounded,
+              tone: tokens.danger,
+              title: '控制器不可达',
+              subtitle: '请检查地址与密钥，并确认 FlClash / Mihomo 的「外部控制」已开启。',
+              action: PilotSecondaryButton(
+                compact: true,
+                icon: Icons.refresh_rounded,
+                label: '重新连接控制器',
+                onPressed: _refreshCurrentNode,
               ),
             ),
           ),
@@ -854,17 +847,17 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
         SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           sliver: SliverToBoxAdapter(
-            child: _panel(
-              tokens,
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
-              child: Center(
-                child: Text(
-                  '暂无可用节点',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    color: tokens.textSecondary,
-                  ),
-                ),
+            child: PilotEmptyState(
+              compact: true,
+              icon: Icons.dns_outlined,
+              tone: tokens.textTertiary,
+              title: '暂无可用节点',
+              subtitle: '请连接 FlClash / Mihomo 控制器并选择上方包含代理节点的策略组。',
+              action: PilotSecondaryButton(
+                compact: true,
+                icon: Icons.sync_rounded,
+                label: '连接控制器',
+                onPressed: _refreshCurrentNode,
               ),
             ),
           ),
@@ -883,11 +876,7 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
               borderRadius: BorderRadius.vertical(
                 top: Radius.circular(tokens.cardRadius),
               ),
-              border: Border(
-                top: BorderSide(color: tokens.border),
-                left: BorderSide(color: tokens.border),
-                right: BorderSide(color: tokens.border),
-              ),
+              border: Border.all(color: tokens.border),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -945,17 +934,18 @@ class _ProxyConsolePageState extends State<ProxyConsolePage> {
       SliverPadding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         sliver: SliverToBoxAdapter(
-          child: Container(
-            height: 14,
-            decoration: BoxDecoration(
-              color: tokens.surface,
-              borderRadius: BorderRadius.vertical(
-                bottom: Radius.circular(tokens.cardRadius),
-              ),
-              border: Border(
-                bottom: BorderSide(color: tokens.border),
-                left: BorderSide(color: tokens.border),
-                right: BorderSide(color: tokens.border),
+          child: ClipRect(
+            child: Transform.translate(
+              offset: const Offset(0, -1),
+              child: Container(
+                height: 15,
+                decoration: BoxDecoration(
+                  color: tokens.surface,
+                  borderRadius: BorderRadius.vertical(
+                    bottom: Radius.circular(tokens.cardRadius),
+                  ),
+                  border: Border.all(color: tokens.border),
+                ),
               ),
             ),
           ),

@@ -93,7 +93,7 @@ class _RemoteSettingsPageState extends State<RemoteSettingsPage> {
             content: Text(
               AppLocalizations.of(context)!.serverAddedSuccessfully,
             ),
-            backgroundColor: tokens.success,
+            backgroundColor: tokens.successSolid,
           ),
         );
       }
@@ -288,48 +288,45 @@ class _RemoteSettingsPageState extends State<RemoteSettingsPage> {
                             ],
                           ),
                           const SizedBox(height: 12),
-                          // 70% : 30% Business-Proportional Host : Port Grid
-                          Row(
+                          // 72% : 28% Business-Proportional Host : Port Grid
+                          PilotAdaptiveRow(
+                            minWidth: 290,
+                            flexes: const [72, 28],
+                            spacing: 10,
+                            runSpacing: 10,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Expanded(
-                                flex: 70,
-                                child: PilotLabeledField(
-                                  label: l10n.hostIpLabel,
-                                  child: SizedBox(
-                                    height: 44,
-                                    child: TextField(
-                                      controller: _hostController,
-                                      enabled: !_isConnecting,
-                                      style: tokens.monoStyle(fontSize: 13),
-                                      decoration: _inputDecoration(
-                                        tokens,
-                                        hintText: '192.168.1.10',
-                                        prefixIcon: Icons.lan_outlined,
-                                      ),
+                              PilotLabeledField(
+                                label: l10n.hostIpLabel,
+                                child: SizedBox(
+                                  height: 44,
+                                  child: TextField(
+                                    controller: _hostController,
+                                    enabled: !_isConnecting,
+                                    style: tokens.monoStyle(fontSize: 13),
+                                    decoration: _inputDecoration(
+                                      tokens,
+                                      hintText: '192.168.1.10',
+                                      prefixIcon: Icons.lan_outlined,
                                     ),
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                flex: 30,
-                                child: PilotLabeledField(
-                                  label: l10n.portLabel,
-                                  child: SizedBox(
-                                    height: 44,
-                                    child: TextField(
-                                      controller: _portController,
-                                      enabled: !_isConnecting,
-                                      keyboardType: TextInputType.number,
-                                      style: tokens.tabularStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                      decoration: _inputDecoration(
-                                        tokens,
-                                        hintText: '33777',
-                                      ),
+                              PilotLabeledField(
+                                label: l10n.portLabel,
+                                child: SizedBox(
+                                  height: 44,
+                                  child: TextField(
+                                    controller: _portController,
+                                    enabled: !_isConnecting,
+                                    keyboardType: TextInputType.number,
+                                    style: tokens.tabularStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                    decoration: _inputDecoration(
+                                      tokens,
+                                      hintText: '33777',
                                     ),
                                   ),
                                 ),
@@ -337,36 +334,37 @@ class _RemoteSettingsPageState extends State<RemoteSettingsPage> {
                             ],
                           ),
                           const SizedBox(height: 12),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Expanded(
-                                child: PilotLabeledField(
-                                  label: l10n.passwordOptionalLabel,
-                                  child: SizedBox(
-                                    height: 44,
-                                    child: TextField(
-                                      controller: _passwordController,
-                                      enabled: !_isConnecting,
-                                      obscureText: true,
-                                      style: TextStyle(
-                                        fontSize: 13.5,
-                                        color: tokens.textPrimary,
-                                      ),
-                                      decoration: _inputDecoration(
-                                        tokens,
-                                        hintText: isZh
-                                            ? '留空则使用全局默认密码'
-                                            : 'Optional server password',
-                                        prefixIcon: Icons.password_rounded,
-                                      ),
-                                      onSubmitted: (_) => _connectAndAdd(),
+                          LayoutBuilder(
+                            builder: (context, box) {
+                              final stack =
+                                  box.maxWidth < 330 ||
+                                  MediaQuery.textScalerOf(context).scale(1.0) >
+                                      1.2;
+                              final pwField = PilotLabeledField(
+                                label: l10n.passwordOptionalLabel,
+                                child: SizedBox(
+                                  height: 44,
+                                  child: TextField(
+                                    controller: _passwordController,
+                                    enabled: !_isConnecting,
+                                    obscureText: true,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      color: tokens.textPrimary,
                                     ),
+                                    decoration: _inputDecoration(
+                                      tokens,
+                                      hintText: isZh
+                                          ? '留空则使用全局默认密码'
+                                          : 'Optional server password',
+                                      prefixIcon: Icons.password_rounded,
+                                    ),
+                                    onSubmitted: (_) => _connectAndAdd(),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 10),
-                              SizedBox(
+                              );
+                              final connectBtn = SizedBox(
+                                width: stack ? double.infinity : null,
                                 height: 44,
                                 child: FilledButton.icon(
                                   onPressed: _isConnecting
@@ -374,7 +372,7 @@ class _RemoteSettingsPageState extends State<RemoteSettingsPage> {
                                       : _connectAndAdd,
                                   style: FilledButton.styleFrom(
                                     backgroundColor: tokens.primarySolid,
-                                    foregroundColor: Colors.white,
+                                    foregroundColor: tokens.switchThumbOn,
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 16,
                                     ),
@@ -385,10 +383,10 @@ class _RemoteSettingsPageState extends State<RemoteSettingsPage> {
                                     ),
                                   ),
                                   icon: _isConnecting
-                                      ? const LoadingSpinner(
+                                      ? LoadingSpinner(
                                           size: 16,
                                           strokeWidth: 2,
-                                          color: Colors.white,
+                                          color: tokens.switchThumbOn,
                                         )
                                       : const Icon(Icons.add_rounded, size: 18),
                                   label: Text(
@@ -399,8 +397,27 @@ class _RemoteSettingsPageState extends State<RemoteSettingsPage> {
                                     ),
                                   ),
                                 ),
-                              ),
-                            ],
+                              );
+                              if (stack) {
+                                return Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    pwField,
+                                    const SizedBox(height: 10),
+                                    connectBtn,
+                                  ],
+                                );
+                              }
+                              return Row(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Expanded(child: pwField),
+                                  const SizedBox(width: 10),
+                                  connectBtn,
+                                ],
+                              );
+                            },
                           ),
                           if (_connectionError != null) ...[
                             const SizedBox(height: 12),
@@ -488,28 +505,29 @@ class _RemoteSettingsPageState extends State<RemoteSettingsPage> {
                       ],
                     ),
                     const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: SizedBox(
-                            height: 44,
-                            child: TextField(
-                              controller: _globalPasswordController,
-                              obscureText: true,
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                color: tokens.textPrimary,
-                              ),
-                              decoration: _inputDecoration(
-                                tokens,
-                                hintText: l10n.passwordOptionalLabel,
-                                prefixIcon: Icons.key_rounded,
-                              ),
+                    LayoutBuilder(
+                      builder: (context, box) {
+                        final stack =
+                            box.maxWidth < 320 ||
+                            MediaQuery.textScalerOf(context).scale(1.0) > 1.2;
+                        final field = SizedBox(
+                          height: 44,
+                          child: TextField(
+                            controller: _globalPasswordController,
+                            obscureText: true,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              color: tokens.textPrimary,
+                            ),
+                            decoration: _inputDecoration(
+                              tokens,
+                              hintText: l10n.passwordOptionalLabel,
+                              prefixIcon: Icons.key_rounded,
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        SizedBox(
+                        );
+                        final saveBtn = SizedBox(
+                          width: stack ? double.infinity : null,
                           height: 44,
                           child: FilledButton.tonalIcon(
                             onPressed: () {
@@ -522,7 +540,7 @@ class _RemoteSettingsPageState extends State<RemoteSettingsPage> {
                                   content: Text(
                                     isZh ? '默认连接密码已保存' : 'Default password saved',
                                   ),
-                                  backgroundColor: tokens.success,
+                                  backgroundColor: tokens.successSolid,
                                 ),
                               );
                               FocusScope.of(context).unfocus();
@@ -536,8 +554,25 @@ class _RemoteSettingsPageState extends State<RemoteSettingsPage> {
                               ),
                             ),
                           ),
-                        ),
-                      ],
+                        );
+                        if (stack) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              field,
+                              const SizedBox(height: 10),
+                              saveBtn,
+                            ],
+                          );
+                        }
+                        return Row(
+                          children: [
+                            Expanded(child: field),
+                            const SizedBox(width: 10),
+                            saveBtn,
+                          ],
+                        );
+                      },
                     ),
                   ],
                 ),
@@ -610,13 +645,16 @@ class _RemoteSettingsPageState extends State<RemoteSettingsPage> {
                     SizedBox(
                       width: double.infinity,
                       height: 45,
-                      child: FilledButton.icon(
+                      child: OutlinedButton.icon(
                         onPressed: () => launchUrl(
                           Uri.parse('https://github.com/iebb/remocard/releases'),
                         ),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: tokens.primarySolid,
-                          foregroundColor: Colors.white,
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: tokens.surfaceElevated,
+                          foregroundColor: tokens.primary,
+                          side: BorderSide(
+                            color: tokens.borderActive.withValues(alpha: 0.45),
+                          ),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(
                               tokens.smallRadius + 1,

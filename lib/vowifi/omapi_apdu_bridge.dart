@@ -58,6 +58,7 @@ class OmapiVoWifiApduBridge {
     // Pattern 3: SELECT AID (00 A4 04 ...) followed by EF reads or AKA AUTH
     if (_isSelectAid(parsed.first)) {
       final hasAuth = parsed.any((apdu) => apdu.length >= 2 && apdu[1] == 0x88);
+      var closeChannel = hasAuth;
       try {
         final aidHex = _extractSelectAid(parsed.first);
         final selectResp = await _selectAid(aidHex);
@@ -71,11 +72,20 @@ class OmapiVoWifiApduBridge {
         );
         results.addAll(await exchange.exchange(remainingHex));
         return results;
+      } catch (e) {
+        // Normal ISO 7816 file/record-not-found status words (e.g. optional
+        // EF_PSISMSC 6A82) leave the USIM logical channel healthy at ADF_USIM;
+        // only transport/stale exceptions require tearing down the channel.
+        final isNormalSimSw =
+            e is StateError && e.message.startsWith('SIM status ');
+        if (!isNormalSimSw) {
+          closeChannel = true;
+        }
+        rethrow;
       } finally {
-        // Release the OMAPI logical channel right after AKA authentication so
-        // zero idle channels stay open on the physical SIM during hours of
-        // VoWiFi standby; any future renewal re-selects the AID seamlessly.
-        if (hasAuth) {
+        // Release the OMAPI logical channel right after AKA authentication (or
+        // on any batch failure) so zero idle/stale channels stay open on the SIM.
+        if (closeChannel) {
           await close();
         }
       }
@@ -100,7 +110,11 @@ class OmapiVoWifiApduBridge {
     _lastSelectedEfSize = null;
     if (ch != null) {
       try {
-        await ch.close();
+        if (ch is BaseChannel) {
+          await ch.closeImmediate();
+        } else {
+          await ch.close();
+        }
       } catch (_) {}
     }
   }
@@ -128,12 +142,15 @@ class OmapiVoWifiApduBridge {
       }
 
       // Optionally probe ISIM; failure is non-fatal (many UK/EU SIMs use USIM-only).
-      try {
-        final isimResp = await _selectAid(isimPartialAid);
+      // Use fast single-shot probe so USIM-only cards do not waste ~1.4s in
+      // 6x OMAPI session reset retries on a non-existent ISIM applet.
+      await close();
+      final isimResp = await _adapter.probeOptionalAid(isimPartialAid);
+      if (isimResp != null) {
         final fullIsim = extractDfNameFromFcp(isimResp) ?? isimPartialAid;
         _discoveredAids.add(fullIsim);
         onLog?.call('OMAPI ISIM 逻辑通道可用（AID=$fullIsim）');
-      } catch (_) {
+      } else {
         onLog?.call('当前卡未暴露 ISIM 应用或未放行，将使用 USIM 鉴权');
       }
     }
@@ -159,28 +176,35 @@ class OmapiVoWifiApduBridge {
       isCurrent: isCurrent,
     );
 
-    // Attempt 1: 3GPP TS 31.102 SELECT by path from MF (00 A4 08 04 02 2F E2).
     try {
-      final res = await exchange.exchange([
-        '00A40804022FE2',
-        '00B000000A',
-      ]);
-      if (res.length == 2 && res[1].toUpperCase().endsWith('9000')) {
-        return ['9000', '9000', res[1]];
-      }
-    } catch (_) {}
+      // Attempt 1: 3GPP TS 31.102 SELECT by path from MF (00 A4 08 04 02 2F E2).
+      try {
+        final res = await exchange.exchange([
+          '00A40804022FE2',
+          '00B000000A',
+        ]);
+        if (res.length == 2 && res[1].toUpperCase().endsWith('9000')) {
+          return ['9000', '9000', res[1]];
+        }
+      } catch (_) {}
 
-    // Attempt 2: SELECT MF (3F00) -> SELECT 2FE2 -> READ BINARY on logical channel.
-    try {
-      final res = await exchange.exchange([
-        '00A40004023F00',
-        '00A40004022FE2',
-        '00B000000A',
-      ]);
-      if (res.length == 3 && res[2].toUpperCase().endsWith('9000')) {
-        return res;
-      }
-    } catch (_) {}
+      // Attempt 2: SELECT MF (3F00) -> SELECT 2FE2 -> READ BINARY on logical channel.
+      try {
+        final res = await exchange.exchange([
+          '00A40004023F00',
+          '00A40004022FE2',
+          '00B000000A',
+        ]);
+        if (res.length == 3 && res[2].toUpperCase().endsWith('9000')) {
+          return res;
+        }
+      } catch (_) {}
+    } finally {
+      // Selecting MF / 2FE2 moves the UICC logical channel's current DF out of
+      // ADF_USIM; close it so the next SELECT AID re-opens rooted at ADF_USIM
+      // instead of failing EF_IMSI (6F07) with 6A82 under MF.
+      await close();
+    }
 
     // Attempt 3: Synthesize standard swapped-BCD EF_ICCID from active profile ICCID.
     final fallback = fallbackIccid?.trim() ?? '';
@@ -205,10 +229,18 @@ class OmapiVoWifiApduBridge {
       return _ensureOkStatus(_lastSelectResponse);
     }
 
-    _channel ??= await _adapter.openChannel();
+    // Never reuse one logical channel handle across different AIDs: when an
+    // optional ISIM probe (A0000000871004) fails on a USIM-only SIM, OMAPI
+    // retry cleanup invalidates existing handle ownership tokens ("is stale").
+    if (_channel != null) {
+      await close();
+    }
+
+    final channel = await _adapter.openChannel();
+    _channel = channel;
     final aidBytes = _decodeHex(normalized);
     try {
-      final resp = await _channel!.transmit(
+      final resp = await channel.transmit(
         0x00,
         0xA4,
         0x04,
@@ -219,6 +251,7 @@ class OmapiVoWifiApduBridge {
       _lastSelectResponse = _ensureOkStatus(resp);
       return _lastSelectResponse!;
     } catch (e) {
+      await close();
       if (_isAraMDenied(e)) {
         throw StateError(
           '本机 SIM 卡槽的 ARA-M 白名单未放行 USIM/ISIM 访问（$normalized），无法在本机卡槽拉起 Wi-Fi 通话。',

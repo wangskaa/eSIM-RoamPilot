@@ -116,7 +116,10 @@ class ActionButton extends StatelessWidget {
                                     Icon(
                                       icon,
                                       color: onPressed == null
-                                          ? tokens.textDisabled
+                                          ? (isPrimary
+                                                ? tokens.switchThumbOn
+                                                      .withValues(alpha: 0.85)
+                                                : tokens.textDisabled)
                                           : fgColor,
                                       size: 18,
                                     )),
@@ -133,7 +136,7 @@ class ActionButton extends StatelessWidget {
                                   fontWeight: FontWeight.w700,
                                   color: onPressed == null
                                       ? (isPrimary
-                                            ? Colors.white.withValues(
+                                            ? tokens.switchThumbOn.withValues(
                                                 alpha: 0.85,
                                               )
                                             : tokens.textDisabled)
@@ -169,7 +172,7 @@ class ActionButton extends StatelessWidget {
                               child: Text(
                                 badgeCount > 99 ? '99+' : '$badgeCount',
                                 style: tokens.tabularStyle(
-                                  color: Colors.white,
+                                  color: tokens.switchThumbOn,
                                   fontSize: 9.5,
                                   fontWeight: FontWeight.w800,
                                 ),

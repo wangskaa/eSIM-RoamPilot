@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:nlpa2/adapter/ble/red_ble_adapter.dart';
 import 'package:nlpa2/adapter/euicc_adapter.dart';
+import 'package:nlpa2/adapter/omapi/omapi_adapter.dart';
+import 'package:nlpa2/utils/platform_adapter.dart';
 import 'package:nlpa2/vowifi/message_store.dart';
 import 'package:nlpa2/vowifi/call_store.dart';
 import 'package:nlpa2/vowifi/notifications.dart';
@@ -1196,6 +1199,112 @@ void main() {
           .toList();
       expect(directLogs.any((m) => m.contains('SOCKS5 代理')), isFalse);
       await service.stop();
+    },
+  );
+
+  test(
+    'OmapiAdapter releases USIM logical channel inside lease zone after readCard without deadlocking start or stop',
+    () async {
+      final previousPlatform = debugDefaultTargetPlatformOverride;
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      PlatformX.debugIsAndroidOverride = true;
+      const omapiChannel = MethodChannel('ee.nekoko.omapi_plugin');
+      final closedAids = <String>[];
+
+      messenger.setMockMethodCallHandler(omapiChannel, (call) async {
+        final args = call.arguments is Map
+            ? Map<String, dynamic>.from(call.arguments as Map)
+            : const <String, dynamic>{};
+        switch (call.method) {
+          case 'listReaders':
+            return <String>['SIM1'];
+          case 'connect':
+            return <String, dynamic>{'atr': '3B9F96801FC78031E073FE211B66D0'};
+          case 'openChannel':
+            final aid = (args['aid']?.toString() ?? 'A0000000871002').toUpperCase();
+            if (aid.startsWith('A0000000871004')) {
+              throw PlatformException(
+                code: 'NO_SUCH_ELEMENT',
+                message: 'ISIM not present',
+              );
+            }
+            return <String, dynamic>{
+              'success': true,
+              'aid': aid,
+              'selectResponse': '9000',
+            };
+          case 'transmitOnChannel':
+            return '0829262010234567899000';
+          case 'closeChannel':
+            closedAids.add(args['aid']?.toString() ?? '');
+            return true;
+          case 'disconnect':
+            return true;
+          default:
+            return null;
+        }
+      });
+
+      final omapi = OmapiAdapter();
+      final omapiReader = Reader(
+        id: 'omapi:SIM1',
+        name: 'SIM 1',
+        source: omapi,
+      );
+      await omapi.connect(omapiReader);
+
+      final omapiService = VoWifiService(
+        adapter: omapi,
+        reader: omapiReader,
+        profileIccid: '8949200000000001057',
+        channel: channel,
+        messages: messages,
+        notifications: notifications,
+        calls: calls,
+      );
+
+      addTearDown(() async {
+        PlatformX.debugIsAndroidOverride = null;
+        debugDefaultTargetPlatformOverride = previousPlatform;
+        await omapiService.stop().timeout(const Duration(seconds: 2));
+        omapiService.dispose();
+        messenger.setMockMethodCallHandler(omapiChannel, null);
+      });
+
+      cardEntered = Completer<void>();
+      cardGate = Completer<void>();
+
+      final startFuture = omapiService.start({'bypass_vpn': true});
+      await cardEntered!.future.timeout(const Duration(seconds: 2));
+
+      // Simulate mobilecore readCard opening and leaving the USIM logical channel
+      // open across EF_IMSI / EF_SPN reads right before readCard returns.
+      final apduReply = await receive('exchangeAPDUs', {
+        'generation': generation,
+        'commands': <String>[
+          '00A4040407A000000087100200',
+          '00A40004026F0700',
+          '00B0000000',
+        ],
+      });
+      expect(apduReply.toString(), contains('responses'));
+
+      mockCardIdentity = {
+        'imsi': '262021234567890',
+        'iccid': '8949200000000001057',
+        'mcc': '262',
+        'mnc': '02',
+        'spn': 'Vodafone.de',
+      };
+      cardGate!.complete();
+
+      await startFuture.timeout(const Duration(seconds: 2));
+      expect(closedAids, contains('A0000000871002'));
+      expect(dispatchedStarts, hasLength(1));
+      expect(dispatchedStarts.single['mcc'], '262');
+
+      await omapiService.stop().timeout(const Duration(seconds: 2));
+      expect(omapiService.active, isFalse);
     },
   );
 }

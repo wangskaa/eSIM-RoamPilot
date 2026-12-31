@@ -384,7 +384,7 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
   Widget _buildPermissionStatusTile(BuildContext context, bool isZh) {
     final l10n = AppLocalizations.of(context)!;
     final tokens = PilotThemeTokens.of(context);
-    final tone = _notificationsEnabled ? tokens.success : tokens.warning;
+    final tone = _notificationsEnabled ? tokens.secondary : tokens.warning;
 
     return _buildResponsiveTile(
       context,
@@ -405,16 +405,13 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
       child: _notificationsEnabled
           ? Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: tokens.semanticPillDecoration(
-                tokens.success,
-                radius: 6,
-              ),
+              decoration: tokens.neutralPillDecoration(radius: 6),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
                     Icons.check_circle_rounded,
-                    color: tokens.success,
+                    color: tokens.secondary,
                     size: 14,
                   ),
                   const SizedBox(width: 4),
@@ -423,7 +420,7 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      color: tokens.success,
+                      color: tokens.textSecondary,
                     ),
                   ),
                 ],
@@ -432,7 +429,7 @@ class _TagsAndRemindersPageState extends State<TagsAndRemindersPage> {
           : FilledButton.tonal(
               onPressed: _requestPermission,
               style: FilledButton.styleFrom(
-                minimumSize: const Size(64, 38),
+                minimumSize: const Size(64, 44),
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(tokens.smallRadius),

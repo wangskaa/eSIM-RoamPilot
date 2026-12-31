@@ -1,3 +1,3 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@mipmap/ic_launcher,@drawable/ic_launcher_mono_vec,@layout/keepalive_widget,@xml/keepalive_widget_info" />
+    tools:keep="@mipmap/ic_launcher,@drawable/ic_launcher_mono_vec,@drawable/ic_widget_chip_vec,@drawable/keepalive_widget_bg,@drawable/keepalive_widget_badge_bg,@drawable/keepalive_widget_row_bg,@drawable/keepalive_widget_progress,@drawable/keepalive_widget_progress_warn,@layout/keepalive_widget,@xml/keepalive_widget_info" />

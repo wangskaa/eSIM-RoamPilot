@@ -780,6 +780,23 @@ void main() {
             reason: 'Found legacy monochrome/black-block glyph "$bannedGlyph" in panel:\n$pText',
           );
         }
+        // Every <blockquote expandable> first summary line must fit <= 18 CN chars (<= 36 units)
+        for (final m in RegExp(r'<blockquote expandable>([^\n<]+|<[^/][^>]*>)+').allMatches(pText)) {
+          final firstLinePlain = m
+              .group(0)!
+              .replaceFirst('<blockquote expandable>', '')
+              .split('\n')
+              .first
+              .replaceAll(RegExp(r'<[^>]+>'), '')
+              .trim();
+          if (firstLinePlain.isNotEmpty) {
+            expect(
+              mobileButtonUnits(firstLinePlain),
+              lessThanOrEqualTo(36),
+              reason: 'Expandable header "$firstLinePlain" exceeds 18-CN-char mobile chevron budget',
+            );
+          }
+        }
         final markup = p['reply_markup'] as Map<String, Object?>?;
         expect(markup, isNotNull);
         final rows = markup!['inline_keyboard'] as List;
@@ -791,19 +808,40 @@ void main() {
             final btnText = '${btn['text'] ?? ''}'.trim();
             expect(btnText, isNotEmpty);
             final units = mobileButtonUnits(btnText);
+            final cbData = '${btn['callback_data'] ?? ''}';
             if (rowList.length == 4) {
               expect(
                 units,
                 lessThanOrEqualTo(7),
                 reason: '4-column button "$btnText" ($units units) will truncate on mobile Telegram',
               );
+              expect(btnText.contains(RegExp(r'[\[\]【】]')), isFalse);
             } else if (rowList.length == 3) {
               final hasBadge = btn.containsKey('web_app') || btn.containsKey('copy_text');
+              final isDenseCardGrid =
+                  cbData.startsWith('use:') ||
+                  cbData.startsWith('use_temp:') ||
+                  cbData.startsWith('ka_panel:');
               expect(
                 units,
-                lessThanOrEqualTo(hasBadge ? 10 : 12),
+                lessThanOrEqualTo(hasBadge ? 10 : (isDenseCardGrid ? 11 : 12)),
                 reason: '3-column button "$btnText" ($units units, badge=$hasBadge) will truncate on mobile Telegram',
               );
+            } else if (rowList.length == 2) {
+              final isMatrixBtn =
+                  cbData.startsWith('use:') ||
+                  cbData.startsWith('use_temp:') ||
+                  cbData.startsWith('ka_panel:') ||
+                  cbData.startsWith('pgrp:') ||
+                  cbData.startsWith('pnode:');
+              if (isMatrixBtn) {
+                expect(
+                  units,
+                  lessThanOrEqualTo(14),
+                  reason: '2-column matrix button "$btnText" ($units units) exceeds 14-unit budget',
+                );
+                expect(btnText.contains(RegExp(r'[\[\]【】]')), isFalse);
+              }
             }
             if (btn.containsKey('style')) {
               expect(
@@ -1092,7 +1130,7 @@ void main() {
               sentCodes.add(code);
               if (code == '*111#') {
                 return <String, dynamic>{
-                  'text': '1. Check Balance\n2. Data Packs',
+                  'text': '1. Check Balance\n2. ⭐⚡国际漫游流量包\n3. Free 🇬🇧 Pack',
                   'ended': false,
                   'session_id': 'sid_menu_1',
                 };
@@ -1168,15 +1206,26 @@ void main() {
                 .cast<List>();
         expect(rows, hasLength(3));
         String? button1Cb;
+        String? button1Text;
         for (final row in rows) {
           expect(row.length, 3);
           for (final btn in row.cast<Map>()) {
             expect(mobileButtonUnits('${btn['text']}'), lessThanOrEqualTo(12));
             final cb = '${btn['callback_data']}';
-            if (cb.endsWith(':1')) button1Cb = cb;
+            if (cb.endsWith(':1')) {
+              button1Cb = cb;
+              button1Text = '${btn['text']}';
+            }
           }
         }
         expect(button1Cb, isNotNull);
+        expect(button1Text, contains('Balance'));
+        for (final row in rows) {
+          for (final btn in row.cast<Map>()) {
+            // Must never split a regional-indicator flag pair into a lone half-flag
+            expect('${btn['text']}'.contains('🇬…'), isFalse);
+          }
+        }
 
         // 3. Tap button 1 -> continues session sid_menu_1 and returns next sub-menu
         final subMenu = await tapCallback(3, button1Cb!);

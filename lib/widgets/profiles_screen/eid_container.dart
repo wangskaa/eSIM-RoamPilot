@@ -1,6 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../../models/asn1/rsp_definitions.g.dart';
+import '../../services/remote_gateway_service.dart';
 import '../../settings/app_settings.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/profile_redaction.dart';
@@ -184,11 +188,24 @@ class EidContainer extends StatelessWidget {
                       const SizedBox(height: 4),
                       Builder(
                         builder: (context) {
-                          final showRam = box.maxWidth >= 260;
-                          final showAvailWord = box.maxWidth >= 190;
-                          final segCount = showRam
-                              ? 10
-                              : (box.maxWidth >= 180 ? 8 : 6);
+                          final showGuard = box.maxWidth >= 185;
+                          final showGuardText = box.maxWidth >= 230;
+                          final showRam = box.maxWidth >= 325;
+                          final showEstCards = box.maxWidth >= 255;
+                          final showPct = box.maxWidth >= 205;
+                          final segCount = box.maxWidth >= 290
+                              ? 12
+                              : (box.maxWidth >= 185 ? 8 : 6);
+                          final denom = math.max(512 * 1024, freeBytes);
+                          final pct = freeBytes <= 0
+                              ? 0
+                              : ((freeBytes / denom) * 100)
+                                    .round()
+                                    .clamp(1, 100);
+                          final estCards = (freeBytes / (145 * 1024)).floor();
+                          final isZh = Localizations.localeOf(
+                            context,
+                          ).languageCode.startsWith('zh');
                           return Row(
                             children: [
                               NvramSegmentedBar(
@@ -209,10 +226,25 @@ class EidContainer extends StatelessWidget {
                                           color: tokens.textSecondary,
                                         ),
                                       ),
-                                      if (showAvailWord)
+                                      if (showPct && pct > 0)
                                         TextSpan(
-                                          text: ' 可用',
-                                          style: TextStyle(
+                                          text: ' · $pct%',
+                                          style: tokens.tabularStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: pct < 18
+                                                ? tokens.danger
+                                                : (pct < 35
+                                                      ? tokens.warning
+                                                      : tokens.secondary),
+                                          ),
+                                        ),
+                                      if (showEstCards && estCards >= 1)
+                                        TextSpan(
+                                          text: isZh
+                                              ? ' (约可写$estCards张)'
+                                              : ' (~$estCards cards)',
+                                          style: tokens.tabularStyle(
                                             fontSize: 11,
                                             color: tokens.textTertiary,
                                           ),
@@ -244,6 +276,79 @@ class EidContainer extends StatelessWidget {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
+                              if (showGuard)
+                                ListenableBuilder(
+                                  listenable: Listenable.merge([
+                                    AppSettings(),
+                                    RemoteGatewayService
+                                        .instance
+                                        .hasActiveTemporarySession,
+                                  ]),
+                                  builder: (context, _) {
+                                    if (!AppSettings().dataGuardEnabled) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    final tempActive = RemoteGatewayService
+                                        .instance
+                                        .hasActiveTemporarySession
+                                        .value;
+                                    final l10n = AppLocalizations.of(context);
+                                    final guardLabel =
+                                        l10n?.roamingDataGuardActivePill ??
+                                        '流量卫士';
+                                    return Padding(
+                                      padding: const EdgeInsets.only(left: 5),
+                                      child: Tooltip(
+                                        message: guardLabel,
+                                        child: Container(
+                                          key: const ValueKey(
+                                            'eid-roaming-data-guard-pill',
+                                          ),
+                                          padding: EdgeInsets.symmetric(
+                                            horizontal: showGuardText ? 6 : 4.5,
+                                            vertical: 2,
+                                          ),
+                                          decoration: tempActive
+                                              ? tokens.semanticPillDecoration(
+                                                  tokens.warning,
+                                                  radius: 6,
+                                                )
+                                              : tokens.neutralPillDecoration(
+                                                  radius: 6,
+                                                ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                tempActive
+                                                    ? Icons.shield_rounded
+                                                    : Icons.shield_outlined,
+                                                size: 11,
+                                                color: tempActive
+                                                    ? tokens.warning
+                                                    : tokens.textSecondary,
+                                              ),
+                                              if (showGuardText) ...[
+                                                const SizedBox(width: 3),
+                                                Text(
+                                                  guardLabel,
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w600,
+                                                    height: 1.1,
+                                                    color: tempActive
+                                                        ? tokens.warning
+                                                        : tokens.textSecondary,
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
                             ],
                           );
                         },

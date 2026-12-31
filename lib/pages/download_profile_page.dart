@@ -196,12 +196,18 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
 
   void _onFullCodeChanged() {
     if (_isInternalUpdating) return;
+    if (_controller.text.trim().isNotEmpty) {
+      _fullEverNonEmpty = true;
+    }
     _touchedFields.add('full');
     _updateSplitFromFull();
   }
 
   void _onAddressOrMatchingIdChanged() {
     if (_isInternalUpdating) return;
+    if (_smdpController.text.trim().isNotEmpty) {
+      _smdpEverNonEmpty = true;
+    }
     _touchedFields.add('smdp');
     _touchedFields.add('matchingId');
     _updateFullFromSplit();
@@ -292,11 +298,79 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
     return base64Decode(value.replaceAll(RegExp(r'\s+'), ''));
   }
 
+  bool _fullEverNonEmpty = false;
+  bool _smdpEverNonEmpty = false;
+  String? _rawErrorDetail;
+
+  (String, String?) _humanizeDownloadError(Object e, AppLocalizations local) {
+    final raw = e.toString().trim();
+    if (e is AppException) {
+      switch (e.code) {
+        case AppErrorCode.ERROR_BLUETOOTH_TIMEOUT:
+          return (local.errorBluetoothTimeout, raw);
+        case AppErrorCode.ERROR_OMAPI_SECURITYEXCEPTION:
+        case AppErrorCode.ERROR_OMAPI_PERMISSION_DENIED:
+          return (local.errorOmapiSecurity, raw);
+        case AppErrorCode.ERROR_APPLICATION_NOT_FOUND:
+          return (local.errorApplicationNotFound, raw);
+        default:
+          final msg = e.message?.trim();
+          if (msg != null && msg.isNotEmpty && !msg.startsWith('Exception:')) {
+            return (msg, raw == msg ? null : raw);
+          }
+      }
+    }
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+    final lower = raw.toLowerCase();
+    if (_isStrictTlsCertificateFailure(raw) ||
+        lower.contains('handshakeexception') ||
+        lower.contains('tlsexception') ||
+        lower.contains('certificate')) {
+      return (
+        isZh
+            ? 'SM-DP+ 服务器 TLS 证书握手失败，请核对服务器域名或网络环境。'
+            : 'SM-DP+ TLS certificate handshake failed. Check the server address or network.',
+        raw,
+      );
+    }
+    if (lower.contains('socketexception') ||
+        lower.contains('timed out') ||
+        lower.contains('timeoutexception') ||
+        lower.contains('connection closed') ||
+        lower.contains('failed host lookup')) {
+      return (
+        isZh
+            ? '连接 SM-DP+ 服务器超时或网络不可达，请检查网络连接或代理配置后重试。'
+            : 'Could not reach the SM-DP+ server. Check your network or proxy and try again.',
+        raw,
+      );
+    }
+    final cleaned = raw
+        .replaceFirst(RegExp(r'^(Exception|StateError|FormatException):\s*'), '')
+        .trim();
+    if (cleaned.isNotEmpty &&
+        cleaned.length <= 140 &&
+        !cleaned.contains('StackTrace') &&
+        !cleaned.contains('#0 ')) {
+      return (cleaned, raw == cleaned ? null : raw);
+    }
+    return (
+      isZh
+          ? '下载或写入配置文件失败，可展开查看技术详情后重试。'
+          : 'Failed to download or install the profile. Expand technical details for more information.',
+      raw,
+    );
+  }
+
   String? get _smdpErrorText {
     if (!_showValidationErrors && !_touchedFields.contains('smdp')) return null;
     final l10n = AppLocalizations.of(context)!;
     final val = _smdpController.text.trim();
-    if (val.isEmpty) return l10n.smdpAddressRequired;
+    if (val.isEmpty) {
+      return (_showValidationErrors || _smdpEverNonEmpty)
+          ? l10n.smdpAddressRequired
+          : null;
+    }
     final fqdnRegex = RegExp(r'^(?=^.{4,253}\.?$)(^((?!-)[a-zA-Z0-9-]{1,63}(?<!-)\.)+[a-zA-Z]{2,63}\.?$)$');
     if (!fqdnRegex.hasMatch(val)) return l10n.invalidFqdnFormat;
     return null;
@@ -323,7 +397,11 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
     if (!_showValidationErrors && !_touchedFields.contains('full')) return null;
     final l10n = AppLocalizations.of(context)!;
     final code = _controller.text.trim();
-    if (code.isEmpty) return l10n.activationCodeRequired;
+    if (code.isEmpty) {
+      return (_showValidationErrors || _fullEverNonEmpty)
+          ? l10n.activationCodeRequired
+          : null;
+    }
     if (ActivationCode.parse(code) == null) return l10n.invalidLpaFormatGeneric;
     return null;
   }
@@ -458,6 +536,7 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
       try {
         await channel?.close();
       } catch (_) {}
+      _setHoldsCardSession(false);
     }
 
     if (euiccResponse == null) return;
@@ -739,27 +818,19 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
      } catch (e, stackTrace) {
        if (retryingInstall) rethrow;
        _log.severe("Error during profile download: $e", e, stackTrace);
+       final leakedChannel = _sessionChannel;
+       _sessionChannel = null;
+       if (leakedChannel != null) {
+         unawaited(leakedChannel.close().catchError((Object _) {}));
+       }
+       _setHoldsCardSession(false);
        if (mounted) {
+         final local = AppLocalizations.of(context)!;
+         final (summary, detail) = _humanizeDownloadError(e, local);
          setState(() {
            _isLoading = false;
-           _error = (e is AppException) ? e.toString() : e.toString();
-           if (e is AppException) {
-              final local = AppLocalizations.of(context)!;
-              switch (e.code) {
-                 case AppErrorCode.ERROR_BLUETOOTH_TIMEOUT:
-                   _error = local.errorBluetoothTimeout;
-                   break;
-                 case AppErrorCode.ERROR_OMAPI_SECURITYEXCEPTION:
-                 case AppErrorCode.ERROR_OMAPI_PERMISSION_DENIED:
-                   _error = local.errorOmapiSecurity;
-                   break;
-                 case AppErrorCode.ERROR_APPLICATION_NOT_FOUND:
-                   _error = local.errorApplicationNotFound;
-                   break;
-                 default:
-                   if (e.message != null) _error = e.message;
-              }
-           }
+           _error = summary;
+           _rawErrorDetail = detail;
          });
        }
      } finally {
@@ -1212,28 +1283,41 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
         notifications.isProcessing,
         notifications.isFetching,
       ]),
-      builder: (context, _) => PopScope(
-        canPop: !_isLoading &&
-            !_isInternalUpdating &&
-            !notifications.isProcessing.value &&
-            !notifications.isFetching.value,
-        onPopInvokedWithResult: (didPop, _) {
-          if (didPop || !mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(AppLocalizations.of(context)!.downloadBusyCannotLeave),
+      builder: (context, _) {
+        final isBusy =
+            _isLoading ||
+            _isInternalUpdating ||
+            notifications.isProcessing.value ||
+            notifications.isFetching.value;
+        final hasOpenRspSession = _pendingCancelTransactionIdHex != null;
+        return PopScope(
+          canPop: !isBusy && !hasOpenRspSession,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop || !mounted) return;
+            if (isBusy) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    AppLocalizations.of(context)!.downloadBusyCannotLeave,
+                  ),
+                ),
+              );
+              return;
+            }
+            if (hasOpenRspSession) {
+              unawaited(_cancelPreview());
+            }
+          },
+          child: StyledHeaderScaffold(
+            title: AppLocalizations.of(context)!.downloadProfileTitle,
+            body: SizedBox(
+              width: double.infinity,
+              height: double.infinity,
+              child: _buildContent(context),
             ),
-          );
-        },
-        child: StyledHeaderScaffold(
-          title: AppLocalizations.of(context)!.downloadProfileTitle,
-          body: SizedBox(
-            width: double.infinity,
-            height: double.infinity,
-            child: _buildContent(context),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -1250,8 +1334,73 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
      );
   }
 
+  Widget _buildRspStageTimeline(
+    BuildContext context,
+    PilotThemeTokens tokens, {
+    required int activeStage,
+  }) {
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+    final steps = isZh
+        ? const ['① 芯片握手', '② 双向验签', '③ 容量预检', '④ 写入回执']
+        : const ['1. Handshake', '2. Auth', '3. Fitment', '4. Write'];
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: tokens.heroCockpitDecoration(
+        radius: tokens.mediumRadius + 2,
+        active: activeStage > 0,
+      ),
+      child: Row(
+        children: [
+          for (var i = 0; i < steps.length; i++) ...[
+            if (i > 0) const SizedBox(width: 6),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    height: 5,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(99),
+                      color: i < activeStage
+                          ? tokens.success
+                          : (i == activeStage
+                                ? tokens.primary
+                                : tokens.border),
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    steps[i],
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: i <= activeStage
+                          ? FontWeight.w800
+                          : FontWeight.w600,
+                      color: i < activeStage
+                          ? tokens.success
+                          : (i == activeStage
+                                ? tokens.primary
+                                : tokens.textTertiary),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildLoading(BuildContext context, {bool isFetching = false}) {
     final tokens = PilotThemeTokens.of(context);
+    final loadingStage = _progress != null
+        ? 3
+        : ((_metadata != null || _session != null) ? 1 : 0);
     return SizedBox(
       width: double.infinity,
       child: Padding(
@@ -1259,6 +1408,15 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: _buildRspStageTimeline(
+                context,
+                tokens,
+                activeStage: loadingStage,
+              ),
+            ),
+            const SizedBox(height: 24),
             if (_progress == null || isFetching)
               LoadingSpinner(color: tokens.primary)
             else
@@ -1404,12 +1562,12 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _buildErrorDisplay(context),
+                _buildRspStageTimeline(context, tokens, activeStage: 0),
+                const SizedBox(height: 12),
                 Container(
                   padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: tokens.surface,
-                    borderRadius: BorderRadius.circular(tokens.cardRadius),
-                    border: Border.all(color: tokens.border),
+                  decoration: tokens.elevatedCardDecoration(
+                    radius: tokens.cardRadius,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1574,7 +1732,7 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
                         child: TextField(
                           controller: _controller,
                           focusNode: _fullFocusNode,
-                          autofocus: true,
+                          autofocus: false,
                           minLines: 2,
                           maxLines: 4,
                           keyboardType: TextInputType.multiline,
@@ -1684,16 +1842,11 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
                       ),
                       if (!_isHalDownload) ...[
                         const SizedBox(height: 8),
-                        SizedBox(
-                          height: 42,
-                          child: OutlinedButton.icon(
-                            onPressed: _stashCurrentCodeToVault,
-                            icon: const Icon(
-                              Icons.inventory_2_outlined,
-                              size: 17,
-                            ),
-                            label: const Text('暂存到未启用卡片保险箱（稍后再写卡）'),
-                          ),
+                        PilotSecondaryButton(
+                          expand: true,
+                          onPressed: _stashCurrentCodeToVault,
+                          icon: Icons.inventory_2_outlined,
+                          label: l10n.stashToPendingVault,
                         ),
                       ],
                     ],
@@ -1744,30 +1897,32 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
                           spacing: 8,
                           runSpacing: 8,
                           children: [
-                            OutlinedButton.icon(
+                            PilotSecondaryButton(
+                              compact: true,
                               onPressed: () {
                                 _controller.text =
                                     'LPA:1\$rsp.truphone.com\$QRF-SPEEDTEST';
-                                setState(() => _error = null);
+                                setState(() {
+                                  _error = null;
+                                  _rawErrorDetail = null;
+                                });
                               },
-                              icon: const Icon(
-                                Icons.edit_note_outlined,
-                                size: 17,
-                              ),
-                              label: const Text('填入测试码'),
+                              icon: Icons.edit_note_rounded,
+                              label: '填入测试码',
                             ),
-                            FilledButton.tonalIcon(
+                            PilotSecondaryButton(
+                              compact: true,
                               onPressed: () {
                                 _controller.text =
                                     'LPA:1\$rsp.truphone.com\$QRF-SPEEDTEST';
-                                setState(() => _error = null);
+                                setState(() {
+                                  _error = null;
+                                  _rawErrorDetail = null;
+                                });
                                 _startPreview();
                               },
-                              icon: const Icon(
-                                Icons.rocket_launch_outlined,
-                                size: 17,
-                              ),
-                              label: const Text('一键预检 Speedtest 测试卡'),
+                              icon: Icons.rocket_launch_outlined,
+                              label: '一键预检 Speedtest 测试卡',
                             ),
                           ],
                         ),
@@ -2026,40 +2181,97 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
                   ),
                   if (_predictedSize != null) ...[
                     const SizedBox(height: 12),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: tokens.semanticPillDecoration(
-                          tokens.info,
-                          radius: tokens.smallRadius,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.analytics_outlined,
-                              size: 14,
-                              color: tokens.info,
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                "${l10n.estimatedDownloadSize}: ${SizeFormatter.format(_predictedSize!)}",
-                                overflow: TextOverflow.ellipsis,
-                                style: tokens.tabularStyle(
-                                  fontSize: 12,
-                                  weight: FontWeight.w700,
-                                  color: tokens.info,
-                                ),
+                    Builder(
+                      builder: (context) {
+                        final freeBytes =
+                            _authServerResponse!
+                                .euiccSigned1!
+                                .euiccInfo2!
+                                .extCardResource
+                                ?.freeNonVolatileMemory ??
+                            0;
+                        final totalRef = freeBytes > 512 * 1024
+                            ? freeBytes
+                            : 512 * 1024;
+                        final remainAfter = (freeBytes - _predictedSize!).clamp(
+                          0,
+                          totalRef,
+                        );
+                        final remainPct = totalRef <= 0
+                            ? 0
+                            : ((remainAfter / totalRef) * 100)
+                                  .round()
+                                  .clamp(0, 100);
+                        final lowSpace = freeBytes < (_predictedSize! * 1.25);
+                        final isZh = Localizations.localeOf(
+                          context,
+                        ).languageCode.startsWith('zh');
+                        final pillTone = lowSpace
+                            ? tokens.danger
+                            : tokens.success;
+                        return Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: tokens.recessedBayDecoration(
+                            radius: tokens.mediumRadius,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.analytics_outlined,
+                                    size: 15,
+                                    color: tokens.primary,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Text(
+                                      '${l10n.estimatedDownloadSize}: ${SizeFormatter.format(_predictedSize!)}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: tokens.tabularStyle(
+                                        fontSize: 12,
+                                        weight: FontWeight.w700,
+                                        color: tokens.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7.5,
+                                      vertical: 2.5,
+                                    ),
+                                    decoration: tokens.semanticPillDecoration(
+                                      pillTone,
+                                      radius: 6,
+                                    ),
+                                    child: Text(
+                                      lowSpace
+                                          ? (isZh ? '空间告警' : 'Low NVRAM')
+                                          : (isZh
+                                                ? '写后余 $remainPct%'
+                                                : '$remainPct% left'),
+                                      style: tokens.tabularStyle(
+                                        fontSize: 11,
+                                        weight: FontWeight.w800,
+                                        color: pillTone,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ),
-                          ],
-                        ),
-                      ),
+                              const SizedBox(height: 8),
+                              DualColorNvramBar(
+                                freeBytes: freeBytes,
+                                projectedBytes: _predictedSize!,
+                                totalReferenceBytes: totalRef,
+                              ),
+                            ],
+                          ),
+                        );
+                      },
                     ),
                     if ((_authServerResponse!
                                 .euiccSigned1!
@@ -2118,6 +2330,7 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _buildErrorDisplay(context),
+              _buildRspStageTimeline(context, tokens, activeStage: 2),
               const SizedBox(height: 16),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -2183,36 +2396,34 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
                         ],
                       ),
                       const SizedBox(height: 12),
-                      Row(
+                      PilotAdaptiveRow(
+                        minWidth: 290,
+                        spacing: 10,
+                        runSpacing: 8,
                         children: [
-                          Expanded(
-                            child: _buildInlineFilledButton(
-                              context,
-                              onPressed:
-                                  _authServerResponse?.euiccCertificate != null
-                                  ? () => _exportCert(
-                                      _authServerResponse!.euiccCertificate!,
-                                      'euiccCertificate',
-                                    )
-                                  : null,
-                              icon: Icons.download_rounded,
-                              label: l10n.euiccCert,
-                            ),
+                          _buildInlineFilledButton(
+                            context,
+                            onPressed:
+                                _authServerResponse?.euiccCertificate != null
+                                ? () => _exportCert(
+                                    _authServerResponse!.euiccCertificate!,
+                                    'euiccCertificate',
+                                  )
+                                : null,
+                            icon: Icons.download_rounded,
+                            label: l10n.euiccCert,
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: _buildInlineFilledButton(
-                              context,
-                              onPressed:
-                                  _authServerResponse?.nextCertInChain != null
-                                  ? () => _exportCert(
-                                      _authServerResponse!.nextCertInChain!,
-                                      'eumCertificate',
-                                    )
-                                  : null,
-                              icon: Icons.download_rounded,
-                              label: l10n.eumCert,
-                            ),
+                          _buildInlineFilledButton(
+                            context,
+                            onPressed:
+                                _authServerResponse?.nextCertInChain != null
+                                ? () => _exportCert(
+                                    _authServerResponse!.nextCertInChain!,
+                                    'eumCertificate',
+                                  )
+                                : null,
+                            icon: Icons.download_rounded,
+                            label: l10n.eumCert,
                           ),
                         ],
                       ),
@@ -2237,40 +2448,37 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
               ],
 
               const SizedBox(height: 20),
-              Row(
+              PilotAdaptiveRow(
+                minWidth: 280,
+                spacing: 12,
+                runSpacing: 8,
+                flexes: const [44, 56],
                 children: [
-                  Expanded(
-                    flex: 44,
-                    child: _buildInlineFilledButton(
-                      context,
-                      onPressed: _cancelPreview,
-                      label: l10n.cancel,
-                      isGrey: true,
-                    ),
+                  _buildInlineFilledButton(
+                    context,
+                    onPressed: _cancelPreview,
+                    label: l10n.cancel,
+                    isGrey: true,
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    flex: 56,
-                    child: _buildInlineFilledButton(
-                      context,
-                      onPressed: () {
-                        if (_isConfirmationCodeRequired) {
-                          final code = _confirmationCodeController.text.trim();
-                          if (code.isEmpty) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(l10n.confirmationCodeRequired),
-                              ),
-                            );
-                            return;
-                          }
-                          _session?.setConfirmationCode(code);
+                  _buildInlineFilledButton(
+                    context,
+                    onPressed: () {
+                      if (_isConfirmationCodeRequired) {
+                        final code = _confirmationCodeController.text.trim();
+                        if (code.isEmpty) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(l10n.confirmationCodeRequired),
+                            ),
+                          );
+                          return;
                         }
-                        _downloadProfile();
-                      },
-                      label: l10n.download,
-                      isPrimary: true,
-                    ),
+                        _session?.setConfirmationCode(code);
+                      }
+                      _downloadProfile();
+                    },
+                    label: l10n.download,
+                    isPrimary: true,
                   ),
                 ],
               ),
@@ -2349,14 +2557,21 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
     bool isGrey = false,
   }) {
     final tokens = PilotThemeTokens.of(context);
+    final labelText = Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
     if (isPrimary) {
       return SizedBox(
         height: 46,
-        child: FilledButton.icon(
-          onPressed: onPressed,
-          icon: icon != null ? Icon(icon, size: 16) : const SizedBox.shrink(),
-          label: Text(label),
-        ),
+        child: icon != null
+            ? FilledButton.icon(
+                onPressed: onPressed,
+                icon: Icon(icon, size: 16),
+                label: labelText,
+              )
+            : FilledButton(onPressed: onPressed, child: labelText),
       );
     }
     if (isGrey) {
@@ -2369,17 +2584,19 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
             foregroundColor: tokens.textPrimary,
             side: BorderSide(color: tokens.border),
           ),
-          child: Text(label),
+          child: labelText,
         ),
       );
     }
     return SizedBox(
       height: 44,
-      child: FilledButton.tonalIcon(
-        onPressed: onPressed,
-        icon: icon != null ? Icon(icon, size: 16) : const SizedBox.shrink(),
-        label: Text(label),
-      ),
+      child: icon != null
+          ? FilledButton.tonalIcon(
+              onPressed: onPressed,
+              icon: Icon(icon, size: 16),
+              label: labelText,
+            )
+          : FilledButton.tonal(onPressed: onPressed, child: labelText),
     );
   }
 
@@ -2405,7 +2622,16 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                SizedBox(height: isSmall ? 16 : 0),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: _buildRspStageTimeline(
+                    context,
+                    tokens,
+                    activeStage: 4,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                SizedBox(height: isSmall ? 8 : 0),
                 Container(
                   padding: EdgeInsets.all(isSmall ? 16 : 22),
                   decoration: tokens.semanticPillDecoration(
@@ -2748,7 +2974,27 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
                       textAlign: TextAlign.center,
                     ),
                   ),
-                  if (_isStrictTlsCertificateFailure(_error))
+                  if (_rawErrorDetail != null && _rawErrorDetail != _error) ...[
+                    const SizedBox(height: 12),
+                    PilotCollapsibleSection(
+                      flat: true,
+                      title: Localizations.localeOf(context).languageCode.startsWith('zh')
+                          ? '查看技术详情'
+                          : 'Technical details',
+                      icon: Icons.terminal_rounded,
+                      tone: tokens.textSecondary,
+                      children: [
+                        SelectableText(
+                          _rawErrorDetail!,
+                          style: tokens.monoStyle(
+                            fontSize: 11.5,
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  if (_isStrictTlsCertificateFailure(_rawErrorDetail ?? _error))
                     _buildStrictTlsFallbackCard(context, tokens, l10n),
                   SizedBox(height: isSmall ? 28 : 40),
                   Row(
@@ -2758,9 +3004,21 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
                         flex: 44,
                         child: _buildInlineFilledButton(
                           context,
-                          onPressed: () {
+                          onPressed: () async {
+                            if (_pendingCancelTransactionIdHex != null) {
+                              await _cancelRspSession();
+                            } else {
+                              final stale = _sessionChannel;
+                              _sessionChannel = null;
+                              if (stale != null) {
+                                unawaited(stale.close().catchError((Object _) {}));
+                              }
+                              _setHoldsCardSession(false);
+                            }
+                            if (!mounted) return;
                             setState(() {
                               _error = null;
+                              _rawErrorDetail = null;
                               _metadata = null;
                               _session = null;
                               _progress = null;
@@ -2775,7 +3033,13 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
                         flex: 56,
                         child: _buildInlineFilledButton(
                           context,
-                          onPressed: () => Navigator.pop(context),
+                          onPressed: () {
+                            if (_pendingCancelTransactionIdHex != null) {
+                              unawaited(_cancelPreview());
+                            } else {
+                              Navigator.pop(context);
+                            }
+                          },
                           label: l10n.close,
                           isPrimary: true,
                         ),
@@ -2835,7 +3099,25 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
                       height: 1.45,
                     ),
                   ),
-                  if (_isStrictTlsCertificateFailure(_error))
+                  if (_rawErrorDetail != null && _rawErrorDetail != _error) ...[
+                    const SizedBox(height: 8),
+                    PilotCollapsibleSection(
+                      flat: true,
+                      title: Localizations.localeOf(context).languageCode.startsWith('zh')
+                          ? '查看技术详情'
+                          : 'Technical details',
+                      children: [
+                        SelectableText(
+                          _rawErrorDetail!,
+                          style: tokens.monoStyle(
+                            fontSize: 11.5,
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  if (_isStrictTlsCertificateFailure(_rawErrorDetail ?? _error))
                     _buildStrictTlsFallbackCard(
                       context,
                       tokens,
@@ -2847,7 +3129,10 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
             ),
             IconButton(
               tooltip: l10n.close,
-              onPressed: () => setState(() => _error = null),
+              onPressed: () => setState(() {
+                _error = null;
+                _rawErrorDetail = null;
+              }),
               icon: Icon(Icons.close_rounded, color: tokens.danger, size: 19),
             ),
           ],
@@ -2977,7 +3262,7 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
         ).languageCode.startsWith('zh');
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            backgroundColor: PilotThemeTokens.of(context).danger,
+            backgroundColor: PilotThemeTokens.of(context).dangerSolid,
             content: Text(isZh ? '导出证书失败：$e' : 'Export error: $e'),
           ),
         );
@@ -3011,28 +3296,19 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
     StackTrace? stackTrace,
   }) {
     _log.severe("Download failed: $e", e, stackTrace);
+    final leakedChannel = _sessionChannel;
+    _sessionChannel = null;
+    if (leakedChannel != null) {
+      unawaited(leakedChannel.close().catchError((Object _) {}));
+    }
+    _setHoldsCardSession(false);
     if (mounted) {
+      final local = AppLocalizations.of(context)!;
+      final (summary, detail) = _humanizeDownloadError(e, local);
       setState(() {
         _isLoading = false;
-        String errMsg = e.toString();
-        if (e is AppException) {
-          final local = AppLocalizations.of(context)!;
-          switch (e.code) {
-            case AppErrorCode.ERROR_BLUETOOTH_TIMEOUT:
-              errMsg = local.errorBluetoothTimeout;
-              break;
-            case AppErrorCode.ERROR_OMAPI_SECURITYEXCEPTION:
-            case AppErrorCode.ERROR_OMAPI_PERMISSION_DENIED:
-              errMsg = local.errorOmapiSecurity;
-              break;
-            case AppErrorCode.ERROR_APPLICATION_NOT_FOUND:
-              errMsg = local.errorApplicationNotFound;
-              break;
-            default:
-              if (e.message != null) errMsg = e.message!;
-          }
-        }
-        _error = errMsg;
+        _error = summary;
+        _rawErrorDetail = detail;
       });
     }
 

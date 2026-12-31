@@ -179,42 +179,43 @@ class _BleDevicesSettingsPageState extends State<BleDevicesSettingsPage> {
                     ),
                   ),
                   const SizedBox(height: 6),
-                  Row(
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
-                        '${l10n.password}: ',
+                        '${l10n.password}:',
                         style: TextStyle(
                           fontSize: 12,
                           color: tokens.textSecondary,
                         ),
                       ),
-                      Flexible(
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: revealed
+                              ? tokens.keycapBg
+                              : tokens.cockpitSurface,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
                             color: revealed
-                                ? tokens.keycapBg
-                                : tokens.cockpitSurface,
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: revealed
-                                  ? tokens.borderActive.withValues(alpha: 0.72)
-                                  : tokens.borderSubtle,
-                              width: revealed ? 1.3 : 1.0,
-                            ),
+                                ? tokens.borderActive.withValues(alpha: 0.72)
+                                : tokens.borderSubtle,
+                            width: revealed ? 1.3 : 1.0,
                           ),
-                          child: SelectableText(
-                            revealed ? record.password : '••••••••',
-                            style: tokens.monoStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: revealed
-                                  ? tokens.primary
-                                  : tokens.textSecondary,
-                            ),
+                        ),
+                        child: SelectableText(
+                          revealed ? record.password : '••••••••',
+                          style: tokens.monoStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: revealed
+                                ? tokens.primary
+                                : tokens.textSecondary,
                           ),
                         ),
                       ),

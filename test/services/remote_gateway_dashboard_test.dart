@@ -682,10 +682,70 @@ void main() {
         smsRelay: _DisabledWithCredentialsRelay(),
         profiles: profiles,
         bindAddress: InternetAddress.loopbackIPv4,
+        listenPort: 0,
       );
       await disabledService.resumeIfEnabled();
       expect(disabledService.isRunning, isFalse);
     });
+
+    test(
+      'startLocalTemporarySwitch works while HTTP gateway is stopped, restores session without starting :8787, and cancels cleanly on manual permanent switch',
+      () async {
+        final localService = RemoteGatewayService(
+          smsRelay: _DisabledWithCredentialsRelay(),
+          profiles: profiles,
+          bindAddress: InternetAddress.loopbackIPv4,
+          listenPort: 0,
+        );
+        addTearDown(() async {
+          await localService.stop();
+        });
+
+        expect(localService.isRunning, isFalse);
+        // Remote switchProfile must still reject when stopped.
+        await expectLater(
+          localService.switchProfile('8901000000000000002'),
+          throwsA(isA<RemoteGatewayException>()),
+        );
+
+        // Local UI 5-minute temporary switch succeeds while HTTP gateway is off.
+        final res = await localService.startLocalTemporarySwitch(
+          '8901000000000000002',
+          duration: const Duration(minutes: 5),
+        );
+        expect(res['state'], 'waiting_for_service');
+        expect(profiles.profilesEnabled, '8901000000000000002');
+        expect(localService.isRunning, isFalse);
+        expect(localService.hasActiveTemporarySession.value, isTrue);
+        expect(localService.activeTemporarySession?['target'], 'Saily US (+1 805)');
+        expect(
+          localService.activeTemporarySession?['returnTo'],
+          'ClubSim HK (+852)',
+        );
+
+        // Simulated restart with gateway disabled restores session WITHOUT starting HTTP server.
+        final restartedService = RemoteGatewayService(
+          smsRelay: _DisabledWithCredentialsRelay(),
+          profiles: profiles,
+          bindAddress: InternetAddress.loopbackIPv4,
+          listenPort: 0,
+        );
+        addTearDown(() async {
+          await restartedService.stop();
+        });
+        await restartedService.resumeIfEnabled();
+        expect(restartedService.isRunning, isFalse);
+        expect(restartedService.hasActiveTemporarySession.value, isTrue);
+
+        // Explicit manual permanent switch cancels pending temporary auto-revert.
+        await restartedService.cancelTemporarySessionForManualSwitch(
+          enabledIccid: '8901000000000000002',
+          enabledAlias: 'Saily US (+1 805)',
+        );
+        expect(restartedService.hasActiveTemporarySession.value, isFalse);
+        expect(restartedService.activeTemporarySession, isNull);
+      },
+    );
 
     test('webhook configure restricts unauthenticated ADB bootstrap to initial loopback setup and rejects CRLF tokens', () async {
       var ticketCounter = 1;

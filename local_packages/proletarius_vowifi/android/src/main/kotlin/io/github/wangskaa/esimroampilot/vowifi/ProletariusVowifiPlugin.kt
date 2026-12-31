@@ -2,10 +2,13 @@ package io.github.wangskaa.esimroampilot.vowifi
 
 import android.Manifest
 import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -151,6 +154,8 @@ private class VowifiRun(
     private var playbackActive = false
     private var playbackGeneration = 0L
     private var lastNotificationState: Triple<String, String, Boolean>? = null
+    @Volatile
+    var bypassVpnBridge: VowifiPhysicalNetworkSocksBridge? = null
 
     val isCancelled: Boolean
         get() = synchronized(lock) { stopped }
@@ -237,6 +242,8 @@ private class VowifiRun(
             playbackActive = false
             playbackGeneration += 1L
         }
+        runCatching { bypassVpnBridge?.close() }
+        bypassVpnBridge = null
         host.cancel()
     }
 }
@@ -287,14 +294,55 @@ class ProletariusVowifiPlugin :
         .toString()
 
     private var audio: VowifiAndroidAudio? = null
-    private val recovery = VowifiRecoveryPolicy()
+    // Android keeps the Go IKEv2/SIP engine continuously alive in the background via
+    // VoWiFiEngineForegroundService (PARTIAL_WAKE_LOCK + WifiLock). Suppressing
+    // unsolicited FOREGROUND REGISTER refreshes avoids SIP 400 disconnects on
+    // passive-SIP carriers (e.g. Vodafone UK / VOXI) whenever the user switches
+    // back to the app, while real network changes still recover immediately.
+    private val recovery = VowifiRecoveryPolicy(
+        allowBackgroundNetworkRecovery = true,
+        emitForegroundProbe = false,
+    )
     private var recoveryScheduledTicket: VowifiRecoveryPolicy.Ticket? = null
     private var recoveryRunnable: Runnable? = null
+    private var startedActivityCount = 0
+    private var lifecycleRegistered = false
+    private val activityLifecycleCallbacks = object : Application.ActivityLifecycleCallbacks {
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+        override fun onActivityStarted(activity: Activity) {
+            mainHandler.post {
+                if (detached) return@post
+                val wasBackground = startedActivityCount == 0
+                startedActivityCount += 1
+                if (wasBackground) {
+                    recovery.enteredForeground()
+                    scheduleRecovery()
+                }
+            }
+        }
+        override fun onActivityResumed(activity: Activity) {}
+        override fun onActivityPaused(activity: Activity) {}
+        override fun onActivityStopped(activity: Activity) {
+            mainHandler.post {
+                if (detached) return@post
+                startedActivityCount = (startedActivityCount - 1).coerceAtLeast(0)
+                if (startedActivityCount == 0) {
+                    recovery.enteredBackground()
+                }
+            }
+        }
+        override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+        override fun onActivityDestroyed(activity: Activity) {}
+    }
 
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var lastNetworkHandle: Long? = null
+    private var lastPhysicalNetworkHandle: Long? = null
     private var sawNetworkLoss: Boolean = false
+    private var sawPhysicalNetworkLoss: Boolean = false
+    private var probeNotVpnBridge: VowifiPhysicalNetworkSocksBridge? = null
+    private var probeNotVpnExpiryRunnable: Runnable? = null
 
     private var activity: Activity? = null
     private var activityBinding: ActivityPluginBinding? = null
@@ -322,6 +370,12 @@ class ProletariusVowifiPlugin :
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         appContext = binding.applicationContext
         detached = false
+        (appContext as? Application)?.let { app ->
+            if (!lifecycleRegistered) {
+                app.registerActivityLifecycleCallbacks(activityLifecycleCallbacks)
+                lifecycleRegistered = true
+            }
+        }
         channel = MethodChannel(binding.binaryMessenger, CHANNEL_NAME)
         channel.setMethodCallHandler(this)
         audio = VowifiAndroidAudio(appContext) { err ->
@@ -416,10 +470,15 @@ class ProletariusVowifiPlugin :
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         detached = true
+        if (lifecycleRegistered) {
+            (appContext as? Application)?.unregisterActivityLifecycleCallbacks(activityLifecycleCallbacks)
+            lifecycleRegistered = false
+        }
         VoWiFiEngineForegroundService.setUserActionHandler(null)
         VowifiTelecomManager.setActionListener(null)
         VowifiTelecomManager.clearActiveCall()
         unregisterNetworkMonitor()
+        closeProbeNotVpnBridge()
         recoveryRunnable?.let { mainHandler.removeCallbacks(it) }
         stopSession("stopped", null)
         channel.setMethodCallHandler(null)
@@ -452,6 +511,31 @@ class ProletariusVowifiPlugin :
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "reduceTransparency" -> result.success(false)
+            "probeNotVpn" -> {
+                val info = AndroidNotVpnDatagramTransport.inspectEnvironment(appContext)
+                result.success(JSONObject(info).toString())
+            }
+            "startNotVpnProbe" -> {
+                val info = HashMap(AndroidNotVpnDatagramTransport.inspectEnvironment(appContext))
+                if (info["physical_ready"] == true) {
+                    closeProbeNotVpnBridge()
+                    try {
+                        val bridge = VowifiPhysicalNetworkSocksBridge.startAndroidNotVpn(appContext)
+                        probeNotVpnBridge = bridge
+                        info["proxy"] = bridge.proxyAddress
+                        val expiry = Runnable { closeProbeNotVpnBridge() }
+                        probeNotVpnExpiryRunnable = expiry
+                        mainHandler.postDelayed(expiry, 15_000L)
+                    } catch (e: Throwable) {
+                        info["probe_error"] = e.message ?: "NOT_VPN bridge unavailable"
+                    }
+                }
+                result.success(JSONObject(info).toString())
+            }
+            "stopNotVpnProbe" -> {
+                closeProbeNotVpnBridge()
+                result.success("{}")
+            }
             "status" -> refreshStatus(result)
             "stop" -> stopSession("stopped", result)
             "notifySms" -> {
@@ -802,12 +886,29 @@ class ProletariusVowifiPlugin :
         current.enterOp()
         controlExecutor.execute {
             try {
+                var effectiveJson = json
+                val wantsBypassVpn = config.optBoolean("bypass_vpn", true) &&
+                    config.optString("proxy", "").isBlank()
+                if (wantsBypassVpn) {
+                    val env = AndroidNotVpnDatagramTransport.inspectEnvironment(appContext)
+                    // Always bind to the underlying NOT_VPN physical network when
+                    // bypass_vpn is enabled (even if VPN is currently OFF at start
+                    // time) so turning a TUN VPN ON or OFF mid-session never hijacks
+                    // UDP 500/4500 packets or drops the live VoWiFi tunnel.
+                    if (env["physical_ready"] == true) {
+                        val bridge = VowifiPhysicalNetworkSocksBridge.startAndroidNotVpn(appContext)
+                        current.bypassVpnBridge = bridge
+                        val patched = JSONObject(json)
+                        patched.put("proxy", bridge.proxyAddress)
+                        effectiveJson = patched.toString()
+                    }
+                }
                 val engine = MobilecoreEngineHandle.create(current.host)
                 if (!current.attach(engine)) {
                     runCatching { engine.stop() }
                     throw IllegalStateException("Connection cancelled.")
                 }
-                engine.start(json)
+                engine.start(effectiveJson)
                 if (current.isCancelled) {
                     throw IllegalStateException("Connection cancelled.")
                 }
@@ -1009,16 +1110,47 @@ class ProletariusVowifiPlugin :
         channel.invokeMethod("event", payload.toString())
     }
 
+    private fun closeProbeNotVpnBridge() {
+        probeNotVpnExpiryRunnable?.let { mainHandler.removeCallbacks(it) }
+        probeNotVpnExpiryRunnable = null
+        runCatching { probeNotVpnBridge?.close() }
+        probeNotVpnBridge = null
+    }
+
     private fun ensureNetworkMonitorRegistered() {
         if (networkCallback != null) return
         val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return
         connectivityManager = cm
         sawNetworkLoss = false
+        sawPhysicalNetworkLoss = false
         val initialHandle = runCatching { cm.activeNetwork?.networkHandle }.getOrNull()
+        val initialPhysHandle = runCatching {
+            AndroidNotVpnDatagramTransport.selectBestPhysicalNetwork(cm)?.networkHandle
+        }.getOrNull()
         lastNetworkHandle = initialHandle
-        if (initialHandle != null) {
+        lastPhysicalNetworkHandle = initialPhysHandle
+        if (initialHandle != null || initialPhysHandle != null) {
             recovery.pathUpdated(changed = false)
+        }
+        val evaluatePhysicalNetworkShift = {
+            val nextPhys = runCatching {
+                AndroidNotVpnDatagramTransport.selectBestPhysicalNetwork(cm)?.networkHandle
+            }.getOrNull()
+            val prevPhys = lastPhysicalNetworkHandle
+            if (nextPhys == null) {
+                if (prevPhys != null) {
+                    sawPhysicalNetworkLoss = true
+                }
+            } else if ((prevPhys != null && nextPhys != prevPhys) || sawPhysicalNetworkLoss) {
+                lastPhysicalNetworkHandle = nextPhys
+                sawPhysicalNetworkLoss = false
+                currentRun()?.bypassVpnBridge?.resetActiveSessions()
+                recovery.pathUpdated(changed = true)
+                scheduleRecovery()
+            } else if (prevPhys == null) {
+                lastPhysicalNetworkHandle = nextPhys
+            }
         }
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
@@ -1026,11 +1158,38 @@ class ProletariusVowifiPlugin :
                 mainHandler.post {
                     if (detached) return@post
                     val prev = lastNetworkHandle
-                    val changed = (prev != null && prev != handle) || sawNetworkLoss
+                    val nextPhys = runCatching {
+                        AndroidNotVpnDatagramTransport.selectBestPhysicalNetwork(cm)?.networkHandle
+                    }.getOrNull()
+                    val prevPhys = lastPhysicalNetworkHandle
+                    val physChanged = nextPhys != null &&
+                        ((prevPhys != null && nextPhys != prevPhys) || sawPhysicalNetworkLoss)
+                    val pinnedToPhysical = currentRun()?.bypassVpnBridge != null
+                    val changed = if (pinnedToPhysical) {
+                        physChanged
+                    } else {
+                        (prev != null && prev != handle) || sawNetworkLoss || physChanged
+                    }
                     lastNetworkHandle = handle
+                    if (nextPhys != null) {
+                        lastPhysicalNetworkHandle = nextPhys
+                        sawPhysicalNetworkLoss = false
+                    }
                     sawNetworkLoss = false
-                    recovery.pathUpdated(changed = changed)
-                    scheduleRecovery()
+                    if (physChanged) {
+                        currentRun()?.bypassVpnBridge?.resetActiveSessions()
+                    }
+                    if (changed || prev == null) {
+                        recovery.pathUpdated(changed = changed)
+                        scheduleRecovery()
+                    }
+                }
+            }
+
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                mainHandler.post {
+                    if (detached) return@post
+                    evaluatePhysicalNetworkShift()
                 }
             }
 
@@ -1043,6 +1202,7 @@ class ProletariusVowifiPlugin :
                     if (lastNetworkHandle == null || lastNetworkHandle == handle) {
                         sawNetworkLoss = true
                     }
+                    evaluatePhysicalNetworkShift()
                 }
             }
         }
@@ -1060,7 +1220,9 @@ class ProletariusVowifiPlugin :
         networkCallback = null
         connectivityManager = null
         lastNetworkHandle = null
+        lastPhysicalNetworkHandle = null
         sawNetworkLoss = false
+        sawPhysicalNetworkLoss = false
     }
 
     private fun scheduleRecovery() {

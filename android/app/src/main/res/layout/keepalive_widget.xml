@@ -5,13 +5,21 @@
     android:layout_height="match_parent"
     android:background="@drawable/keepalive_widget_bg"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:padding="10dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/widget_chip_icon"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:layout_marginEnd="6dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_widget_chip_vec" />
 
         <TextView
             android:id="@+id/widget_title"
@@ -20,7 +28,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="💠 SimPilot · 钛金保号舱"
+            android:text="SimPilot · 钛金保号舱"
             android:textColor="@color/pilot_widget_text_primary"
             android:textSize="12.5sp"
             android:textStyle="bold" />
@@ -30,67 +38,181 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/keepalive_widget_badge_bg"
+            android:ellipsize="end"
             android:fontFamily="monospace"
-            android:paddingLeft="8dp"
+            android:maxLines="1"
+            android:maxWidth="142dp"
+            android:paddingLeft="7dp"
             android:paddingTop="2dp"
-            android:paddingRight="8dp"
+            android:paddingRight="7dp"
             android:paddingBottom="2dp"
             android:text="待同步"
             android:textColor="@color/pilot_widget_badge_ok"
-            android:textSize="10.5sp"
+            android:textSize="11sp"
             android:textStyle="bold" />
     </LinearLayout>
 
     <TextView
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:layout_marginTop="7dp"
+        android:layout_marginTop="4dp"
         android:background="@color/pilot_widget_divider" />
 
-    <TextView
-        android:id="@+id/widget_line_1"
+    <!-- Row 1 -->
+    <LinearLayout
+        android:id="@+id/widget_row_1"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="7dp"
-        android:ellipsize="end"
-        android:fontFamily="monospace"
-        android:maxLines="1"
-        android:text="⚪ 打开 App 添加海外卡保号账本"
-        android:textColor="@color/pilot_widget_text_primary"
-        android:textSize="11.5sp" />
+        android:layout_marginTop="5dp"
+        android:background="@drawable/keepalive_widget_row_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="8dp"
+        android:paddingTop="4dp"
+        android:paddingRight="8dp"
+        android:paddingBottom="4dp">
 
-    <TextView
-        android:id="@+id/widget_line_2"
+        <TextView
+            android:id="@+id/widget_line_1"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="monospace"
+            android:maxLines="1"
+            android:text="打开 App 添加海外卡保号账本"
+            android:textColor="@color/pilot_widget_text_primary"
+            android:textSize="11.5sp" />
+
+        <ProgressBar
+            android:id="@+id/widget_prog_1"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="38dp"
+            android:layout_height="5dp"
+            android:layout_marginStart="8dp"
+            android:max="100"
+            android:progress="0"
+            android:progressDrawable="@drawable/keepalive_widget_progress"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/widget_prog_warn_1"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="38dp"
+            android:layout_height="5dp"
+            android:layout_marginStart="8dp"
+            android:max="100"
+            android:progress="0"
+            android:progressDrawable="@drawable/keepalive_widget_progress_warn"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- Row 2 -->
+    <LinearLayout
+        android:id="@+id/widget_row_2"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="3dp"
-        android:ellipsize="end"
-        android:fontFamily="monospace"
-        android:maxLines="1"
-        android:textColor="@color/pilot_widget_text_secondary"
-        android:textSize="11.5sp"
-        android:visibility="gone" />
+        android:background="@drawable/keepalive_widget_row_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="8dp"
+        android:paddingTop="4dp"
+        android:paddingRight="8dp"
+        android:paddingBottom="4dp"
+        android:visibility="gone">
 
-    <TextView
-        android:id="@+id/widget_line_3"
+        <TextView
+            android:id="@+id/widget_line_2"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="monospace"
+            android:maxLines="1"
+            android:textColor="@color/pilot_widget_text_secondary"
+            android:textSize="11.5sp" />
+
+        <ProgressBar
+            android:id="@+id/widget_prog_2"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="38dp"
+            android:layout_height="5dp"
+            android:layout_marginStart="8dp"
+            android:max="100"
+            android:progress="0"
+            android:progressDrawable="@drawable/keepalive_widget_progress"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/widget_prog_warn_2"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="38dp"
+            android:layout_height="5dp"
+            android:layout_marginStart="8dp"
+            android:max="100"
+            android:progress="0"
+            android:progressDrawable="@drawable/keepalive_widget_progress_warn"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- Row 3 -->
+    <LinearLayout
+        android:id="@+id/widget_row_3"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="3dp"
-        android:ellipsize="end"
-        android:fontFamily="monospace"
-        android:maxLines="1"
-        android:textColor="@color/pilot_widget_text_secondary"
-        android:textSize="11.5sp"
-        android:visibility="gone" />
+        android:background="@drawable/keepalive_widget_row_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="8dp"
+        android:paddingTop="4dp"
+        android:paddingRight="8dp"
+        android:paddingBottom="4dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/widget_line_3"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="monospace"
+            android:maxLines="1"
+            android:textColor="@color/pilot_widget_text_secondary"
+            android:textSize="11.5sp" />
+
+        <ProgressBar
+            android:id="@+id/widget_prog_3"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="38dp"
+            android:layout_height="5dp"
+            android:layout_marginStart="8dp"
+            android:max="100"
+            android:progress="0"
+            android:progressDrawable="@drawable/keepalive_widget_progress"
+            android:visibility="gone" />
+
+        <ProgressBar
+            android:id="@+id/widget_prog_warn_3"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="38dp"
+            android:layout_height="5dp"
+            android:layout_marginStart="8dp"
+            android:max="100"
+            android:progress="0"
+            android:progressDrawable="@drawable/keepalive_widget_progress_warn"
+            android:visibility="gone" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/widget_footer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="7dp"
+        android:layout_marginTop="4dp"
         android:ellipsize="end"
         android:maxLines="1"
         android:text="点击进入 SimPilot"
         android:textColor="@color/pilot_widget_text_tertiary"
-        android:textSize="10.5sp" />
+        android:textSize="11sp" />
 </LinearLayout>

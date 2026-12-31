@@ -320,7 +320,7 @@ class _StatsSettingsPageState extends State<StatsSettingsPage> {
               content: Text(
                 isZh ? '清理缓存失败：$e' : 'Failed to clear cache: $e',
               ),
-              backgroundColor: tokens.danger,
+              backgroundColor: tokens.dangerSolid,
             ),
           );
         }

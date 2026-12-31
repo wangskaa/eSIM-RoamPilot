@@ -56,20 +56,31 @@ class _NotificationCardState extends State<NotificationCard>
       vsync: this,
       duration: const Duration(milliseconds: 900),
     );
-    if (widget.isDeleting) {
-      _borderController.repeat(reverse: true);
+  }
+
+  void _syncBorderPulse() {
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    if (widget.isDeleting && !reduceMotion) {
+      if (!_borderController.isAnimating) {
+        _borderController.repeat(reverse: true);
+      }
+    } else if (_borderController.isAnimating) {
+      _borderController.stop();
+      _borderController.value = 0;
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncBorderPulse();
   }
 
   @override
   void didUpdateWidget(covariant NotificationCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.isDeleting && !_borderController.isAnimating) {
-      _borderController.repeat(reverse: true);
-    } else if (!widget.isDeleting && _borderController.isAnimating) {
-      _borderController.stop();
-      _borderController.value = 0;
-    }
+    _syncBorderPulse();
   }
 
   @override
@@ -135,7 +146,7 @@ class _NotificationCardState extends State<NotificationCard>
                         child: Text(
                           widget.operationName.toUpperCase(),
                           style: tokens.tabularStyle(
-                            fontSize: 10,
+                            fontSize: 11,
                             fontWeight: FontWeight.w800,
                             color: opTone,
                           ),
@@ -243,6 +254,10 @@ class _NotificationCardState extends State<NotificationCard>
                             )
                           : PopupMenuButton<String>(
                               padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(
+                                minWidth: 44,
+                                minHeight: 44,
+                              ),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(
                                   tokens.mediumRadius,

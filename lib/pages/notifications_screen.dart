@@ -129,7 +129,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       _removingSeqs.add(seq);
     });
 
-    Future.delayed(_removeAnimationDuration, () {
+    final delay = PilotThemeTokens.motionDuration(context, 520);
+    Future.delayed(delay, () {
       if (!mounted) return;
       setState(() {
         _notifications.removeWhere(
@@ -541,7 +542,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
             content: Text(
               AppLocalizations.of(context)!.failedToRemove(e.toString()),
             ),
-            backgroundColor: PilotThemeTokens.of(context).danger,
+            backgroundColor: PilotThemeTokens.of(context).dangerSolid,
           ),
         );
       }
@@ -756,7 +757,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               content: Text(
                 AppLocalizations.of(context)!.notifSentSuccessfully,
               ),
-              backgroundColor: PilotThemeTokens.of(context).success,
+              backgroundColor: PilotThemeTokens.of(context).successSolid,
             ),
           );
         }
@@ -768,7 +769,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               content: Text(
                 AppLocalizations.of(context)!.failedToSendNotification,
               ),
-              backgroundColor: PilotThemeTokens.of(context).danger,
+              backgroundColor: PilotThemeTokens.of(context).dangerSolid,
             ),
           );
         }
@@ -785,7 +786,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 context,
               )!.errorSendingNotification(e.toString()),
             ),
-            backgroundColor: PilotThemeTokens.of(context).danger,
+            backgroundColor: PilotThemeTokens.of(context).dangerSolid,
           ),
         );
       }
@@ -994,7 +995,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                                       : Icons
                                                             .play_arrow_rounded),
                                             size: 24,
-                                            color: Colors.white,
+                                            color: isPaused
+                                                ? const Color(0xFF0F172A)
+                                                : tokens.switchThumbOn,
                                           ),
                                         ),
                                       ),
@@ -1010,7 +1013,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                           vertical: 2,
                                         ),
                                         decoration: BoxDecoration(
-                                          color: tokens.danger,
+                                          color: tokens.dangerSolid,
                                           borderRadius: BorderRadius.circular(
                                             999,
                                           ),
@@ -1026,7 +1029,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                         child: Text(
                                           '$count',
                                           style: tokens.tabularStyle(
-                                            color: Colors.white,
+                                            color: tokens.switchThumbOn,
                                             fontSize: 10,
                                             fontWeight: FontWeight.w800,
                                           ),
@@ -1118,7 +1121,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   onPressed: _loadNotifications,
                   style: FilledButton.styleFrom(
                     backgroundColor: tokens.primarySolid,
-                    foregroundColor: Colors.white,
+                    foregroundColor: tokens.switchThumbOn,
                     padding: const EdgeInsets.symmetric(horizontal: 22),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(tokens.smallRadius),
@@ -1248,7 +1251,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           key: ValueKey('notification-$seq'),
           child: TweenAnimationBuilder<double>(
             tween: Tween<double>(begin: 1, end: isRemoving ? 0 : 1),
-            duration: _removeAnimationDuration,
+            duration: PilotThemeTokens.motionDuration(
+              context,
+              _removeAnimationDuration.inMilliseconds,
+            ),
             curve: Curves.easeInOutCubic,
             builder: (context, factor, child) {
               final progress = factor.clamp(0.0, 1.0);

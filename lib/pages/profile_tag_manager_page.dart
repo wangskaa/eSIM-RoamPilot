@@ -113,7 +113,7 @@ class _ProfileTagManagerPageState extends State<ProfileTagManagerPage> {
             content: Text(
               '${AppLocalizations.of(context)!.failedToSaveTags}: $e',
             ),
-            backgroundColor: tokens.danger,
+            backgroundColor: tokens.dangerSolid,
           ),
         );
       }
@@ -147,72 +147,85 @@ class _ProfileTagManagerPageState extends State<ProfileTagManagerPage> {
       final noteController = TextEditingController(
         text: existingTag?.note ?? '',
       );
-      final note = await showGeneralDialog<String>(
-        context: context,
-        barrierDismissible: true,
-        barrierLabel: l10n.note,
-        barrierColor: tokens.scrim,
-        transitionDuration: PilotThemeTokens.motionDuration(context),
-        pageBuilder: (dialogCtx, anim1, anim2) {
-          return SimpleDialogContainer(
-            title: l10n.addNoteOptional,
-            secondaryActionLabel: l10n.cancel,
-            onSecondaryAction: () => Navigator.pop(dialogCtx),
-            primaryActionLabel: l10n.add,
-            onPrimaryAction: () =>
-                Navigator.pop(dialogCtx, noteController.text.trim()),
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: PilotLabeledField(
-                label: l10n.note,
-                child: SizedBox(
-                  height: 44,
-                  child: TextField(
-                    controller: noteController,
-                    autofocus: true,
-                    style: TextStyle(fontSize: 13.5, color: tokens.textPrimary),
-                    decoration: InputDecoration(
-                      hintText: l10n.noteHint,
-                      hintStyle: TextStyle(
-                        fontSize: 13,
-                        color: tokens.textTertiary,
+      Animation<double>? routeAnim;
+      final String? note;
+      try {
+        note = await showGeneralDialog<String>(
+          context: context,
+          barrierDismissible: true,
+          barrierLabel: l10n.note,
+          barrierColor: tokens.scrim,
+          transitionDuration: PilotThemeTokens.motionDuration(context),
+          pageBuilder: (dialogCtx, anim1, anim2) {
+            routeAnim = anim1;
+            return SimpleDialogContainer(
+              title: l10n.addNoteOptional,
+              secondaryActionLabel: l10n.cancel,
+              onSecondaryAction: () => Navigator.pop(dialogCtx),
+              primaryActionLabel: l10n.add,
+              onPrimaryAction: () =>
+                  Navigator.pop(dialogCtx, noteController.text.trim()),
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: PilotLabeledField(
+                  label: l10n.note,
+                  child: SizedBox(
+                    height: 44,
+                    child: TextField(
+                      controller: noteController,
+                      autofocus: true,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        color: tokens.textPrimary,
                       ),
-                      filled: true,
-                      fillColor: tokens.cockpitSurface,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 12,
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(tokens.smallRadius),
-                        borderSide: BorderSide(color: tokens.border),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(tokens.smallRadius),
-                        borderSide: BorderSide(
-                          color: tokens.borderActive,
-                          width: 1.4,
+                      decoration: InputDecoration(
+                        hintText: l10n.noteHint,
+                        hintStyle: TextStyle(
+                          fontSize: 13,
+                          color: tokens.textTertiary,
+                        ),
+                        filled: true,
+                        fillColor: tokens.cockpitSurface,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 12,
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(
+                            tokens.smallRadius,
+                          ),
+                          borderSide: BorderSide(color: tokens.border),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(
+                            tokens.smallRadius,
+                          ),
+                          borderSide: BorderSide(
+                            color: tokens.borderActive,
+                            width: 1.4,
+                          ),
                         ),
                       ),
+                      onSubmitted: (val) =>
+                          Navigator.pop(dialogCtx, val.trim()),
                     ),
-                    onSubmitted: (val) => Navigator.pop(dialogCtx, val.trim()),
                   ),
                 ),
               ),
-            ),
-          );
-        },
-      ).whenComplete(
-        () => Future<void>.delayed(
-          const Duration(milliseconds: 350),
-          noteController.dispose,
-        ),
-      );
+            );
+          },
+        );
+      } finally {
+        disposeControllersAfterModal(routeAnim, [noteController]);
+      }
 
-      if (note != null && mounted) {
+      final resolvedNote = note;
+      if (resolvedNote != null && mounted) {
         setState(() {
           _tags.removeWhere((t) => t is DateTag);
-          _tags.add(DateTag(picked, note.isEmpty ? null : note));
+          _tags.add(
+            DateTag(picked, resolvedNote.isEmpty ? null : resolvedNote),
+          );
         });
       }
     }
@@ -294,51 +307,52 @@ class _ProfileTagManagerPageState extends State<ProfileTagManagerPage> {
                 children: [
                   PilotLabeledField(
                     label: l10n.textTagHint,
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: SizedBox(
-                            height: 44,
-                            child: TextField(
-                              controller: _textTagController,
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                color: tokens.textPrimary,
-                              ),
-                              decoration: InputDecoration(
-                                hintText: l10n.textTagHint,
-                                hintStyle: TextStyle(
-                                  fontSize: 13,
-                                  color: tokens.textTertiary,
-                                ),
-                                filled: true,
-                                fillColor: tokens.cockpitSurface,
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 12,
-                                ),
-                                enabledBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(
-                                    tokens.smallRadius,
-                                  ),
-                                  borderSide: BorderSide(color: tokens.border),
-                                ),
-                                focusedBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(
-                                    tokens.smallRadius,
-                                  ),
-                                  borderSide: BorderSide(
-                                    color: tokens.borderActive,
-                                    width: 1.4,
-                                  ),
-                                ),
-                              ),
-                              onSubmitted: (_) => _addTextTag(),
+                    child: LayoutBuilder(
+                      builder: (context, box) {
+                        final stack =
+                            box.maxWidth < 310 ||
+                            MediaQuery.textScalerOf(context).scale(1.0) > 1.22;
+                        final field = SizedBox(
+                          height: 44,
+                          child: TextField(
+                            controller: _textTagController,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              color: tokens.textPrimary,
                             ),
+                            decoration: InputDecoration(
+                              hintText: l10n.textTagHint,
+                              hintStyle: TextStyle(
+                                fontSize: 13,
+                                color: tokens.textTertiary,
+                              ),
+                              filled: true,
+                              fillColor: tokens.cockpitSurface,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 12,
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(
+                                  tokens.smallRadius,
+                                ),
+                                borderSide: BorderSide(color: tokens.border),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(
+                                  tokens.smallRadius,
+                                ),
+                                borderSide: BorderSide(
+                                  color: tokens.borderActive,
+                                  width: 1.4,
+                                ),
+                              ),
+                            ),
+                            onSubmitted: (_) => _addTextTag(),
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        SizedBox(
+                        );
+                        final addBtn = SizedBox(
+                          width: stack ? double.infinity : null,
                           height: 44,
                           child: FilledButton.tonalIcon(
                             onPressed: _addTextTag,
@@ -357,8 +371,25 @@ class _ProfileTagManagerPageState extends State<ProfileTagManagerPage> {
                               ),
                             ),
                           ),
-                        ),
-                      ],
+                        );
+                        if (stack) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              field,
+                              const SizedBox(height: 10),
+                              addBtn,
+                            ],
+                          );
+                        }
+                        return Row(
+                          children: [
+                            Expanded(child: field),
+                            const SizedBox(width: 10),
+                            addBtn,
+                          ],
+                        );
+                      },
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -369,7 +400,7 @@ class _ProfileTagManagerPageState extends State<ProfileTagManagerPage> {
                       onPressed: _pickDateTag,
                       style: FilledButton.styleFrom(
                         backgroundColor: tokens.primarySolid,
-                        foregroundColor: Colors.white,
+                        foregroundColor: tokens.switchThumbOn,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(
                             tokens.smallRadius + 1,
@@ -412,12 +443,14 @@ class _ProfileTagManagerPageState extends State<ProfileTagManagerPage> {
 
   Widget _buildTagChip(PilotThemeTokens tokens, ProfileTag tag) {
     final isDate = tag is DateTag;
+    final isUrgentDate =
+        isDate && (tag.countdown.isNegative || tag.countdown.inDays <= 7);
     final color = isDate
         ? (tag.countdown.isNegative
               ? tokens.danger
               : (tag.countdown.inDays <= 7
                     ? tokens.gold
-                    : tokens.secondary))
+                    : tokens.textSecondary))
         : tokens.accentForKey((tag as TextTag).text);
 
     return InputChip(
@@ -458,8 +491,14 @@ class _ProfileTagManagerPageState extends State<ProfileTagManagerPage> {
         });
       },
       deleteIcon: Icon(Icons.close_rounded, size: 15, color: color),
-      backgroundColor: color.withValues(alpha: tokens.isDark ? 0.16 : 0.09),
-      side: BorderSide(color: color.withValues(alpha: 0.42)),
+      backgroundColor: isDate && !isUrgentDate
+          ? tokens.cockpitSurface
+          : color.withValues(alpha: tokens.isDark ? 0.16 : 0.09),
+      side: BorderSide(
+        color: isDate && !isUrgentDate
+            ? tokens.border
+            : color.withValues(alpha: 0.42),
+      ),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(tokens.smallRadius),
       ),

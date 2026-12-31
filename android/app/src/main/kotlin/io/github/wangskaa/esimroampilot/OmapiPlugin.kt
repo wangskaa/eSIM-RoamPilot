@@ -1318,7 +1318,8 @@ class OmapiPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
                                     msg.contains("SecurityException", ignoreCase = true)
                         } == true)
 
-        if (!isRetry && lastError != null && !hasActiveChannels && !isSecurityError) {
+        val fastProbe = call.argument<Boolean>("fastProbe") == true
+        if (!fastProbe && !isRetry && lastError != null && !hasActiveChannels && !isSecurityError) {
             val message = lastError!!.message ?: ""
             val isInfrastructureError =
                     message.contains("OpenLogicalChannel() failed", ignoreCase = true) ||

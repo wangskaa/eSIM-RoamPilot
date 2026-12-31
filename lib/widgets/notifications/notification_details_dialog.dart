@@ -5,6 +5,7 @@ import '../../l10n/app_localizations.dart';
 import '../../models/asn1/rsp_definitions.g.dart';
 import '../../services/profile_metadata_service.dart';
 import '../../theme/pilot_theme_tokens.dart';
+import '../../utils/iccid_formatter.dart';
 import '../common/pilot_visuals.dart';
 import '../common/simple_dialog_container.dart';
 
@@ -109,10 +110,52 @@ class NotificationDetailsDialog extends StatelessWidget {
                 ),
               ),
             _detailRow(tokens, l10n.sequence, '#$sequence'),
-            _detailRow(tokens, l10n.operation, operation.toUpperCase()),
-            if (iccid != null) _detailRow(tokens, l10n.iccid, iccid!),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      l10n.operation,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: tokens.semanticPillDecoration(
+                        tokens.clampReadableAccent(operationColor),
+                        radius: 6,
+                      ),
+                      child: Text(
+                        operation.toUpperCase(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: tokens.tabularStyle(
+                          fontSize: 11,
+                          weight: FontWeight.w700,
+                          color: tokens.clampReadableAccent(operationColor),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (iccid != null)
+              _detailRow(tokens, l10n.iccid, IccidFormatter.forDisplay(iccid!)),
             if (address != null) _detailRow(tokens, l10n.server, address!),
-            _detailRow(tokens, l10n.profileNameLabel, profileName),
+            if (metadata == null)
+              _detailRow(tokens, l10n.profileNameLabel, profileName),
           ],
         ),
       ),

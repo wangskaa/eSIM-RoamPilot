@@ -31,6 +31,7 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
   final TextEditingController _searchController = TextEditingController();
   List<NotificationRecord> _records = [];
   bool _loading = true;
+  bool _loadFailed = false;
   String _searchQuery = '';
   final Map<String, Future<ProfileMetadata?>> _profileMetadataCache = {};
 
@@ -47,12 +48,20 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
   }
 
   Future<void> _loadData() async {
-    final data = await DatabaseService().getAllNotifications();
-    if (!mounted) return;
-    setState(() {
-      _records = data;
-      _loading = false;
-    });
+    try {
+      final data = await DatabaseService().getAllNotifications();
+      if (!mounted) return;
+      setState(() {
+        _records = data;
+        _loadFailed = false;
+      });
+    } catch (e, st) {
+      logSwallowed(_log, 'loadNotifications', e, st);
+      if (!mounted) return;
+      setState(() => _loadFailed = true);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   List<NotificationRecord> get _filteredRecords {
@@ -71,7 +80,13 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
     return _profileMetadataCache.putIfAbsent(iccid, () async {
       try {
         final service = await ProfileMetadataService.getInstance();
-        return await service.getProfile(iccid);
+        final exact = await service.getProfile(iccid);
+        if (exact != null) return exact;
+        final stripped = IccidFormatter.forDisplay(iccid);
+        if (stripped != iccid) {
+          return await service.getProfile(stripped);
+        }
+        return null;
       } catch (e, st) {
         logSwallowed(_log, 'fetchProfileMetadata', e, st);
         return null;
@@ -80,12 +95,23 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
   }
 
   Future<void> _delete(NotificationRecord record) async {
-    await DatabaseService().deleteNotification(
-      record.eid,
-      record.seqNumber,
-      record.iccid,
-    );
-    await _loadData();
+    try {
+      await DatabaseService().deleteNotification(
+        record.eid,
+        record.seqNumber,
+        record.iccid,
+      );
+      await _loadData();
+    } catch (e, st) {
+      logSwallowed(_log, 'deleteNotificationRecord', e, st);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(AppLocalizations.of(context)!.errorWithDetails('$e')),
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _resend(NotificationRecord record) async {
@@ -119,8 +145,8 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
       );
 
       if (result.success) {
-        final successContent = record.content.isNotEmpty
-            ? record.content
+        final successContent = result.body.isNotEmpty
+            ? result.body
             : l10n.resentSuccessfully;
         await DatabaseService().updateNotificationStatus(
           record.eid,
@@ -135,7 +161,7 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(l10n.sentSuccessfully),
-              backgroundColor: tokens.success,
+              backgroundColor: tokens.successSolid,
             ),
           );
         }
@@ -156,7 +182,7 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(l10n.sendFailed),
-              backgroundColor: tokens.danger,
+              backgroundColor: tokens.dangerSolid,
             ),
           );
         }
@@ -305,7 +331,7 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(l10n.exportFailed(e.toString())),
-          backgroundColor: tokens.danger,
+          backgroundColor: tokens.dangerSolid,
         ),
       );
     }
@@ -470,6 +496,25 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
                       PilotSkeletonCard(lines: 2),
                       PilotSkeletonCard(lines: 2),
                     ],
+                  )
+                : (_loadFailed && _records.isEmpty)
+                ? Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: PilotEmptyState(
+                      icon: Icons.error_outline_rounded,
+                      tone: tokens.danger,
+                      title: Localizations.localeOf(
+                            context,
+                          ).languageCode.startsWith('zh')
+                          ? '无法读取通知历史'
+                          : 'Could not load notification history',
+                      action: PilotSecondaryButton(
+                        compact: true,
+                        icon: Icons.refresh_rounded,
+                        label: l10n.tryAgain,
+                        onPressed: _loadData,
+                      ),
+                    ),
                   )
                 : _filteredRecords.isEmpty
                 ? Padding(

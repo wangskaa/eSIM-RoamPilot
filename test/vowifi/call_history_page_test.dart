@@ -1,11 +1,11 @@
 import 'dart:async';
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nlpa2/vowifi/call_history_page.dart';
 import 'package:nlpa2/vowifi/call_store.dart';
 import 'package:nlpa2/settings/app_settings.dart';
+import 'package:nlpa2/widgets/common/pilot_visuals.dart';
 
 class _Calls extends VoWifiCallStore {
   bool fail = false;
@@ -158,7 +158,7 @@ void main() {
       expect(dialed, isFalse);
       await tester.tap(
         find.descendant(
-          of: find.byType(CupertinoSlidingSegmentedControl<String>),
+          of: find.byType(PilotSegmentedBar),
           matching: find.text('Missed'),
         ),
       );
@@ -305,7 +305,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(
         find.descendant(
-          of: find.byType(CupertinoSlidingSegmentedControl<String>),
+          of: find.byType(PilotSegmentedBar),
           matching: find.text('Missed'),
         ),
       );

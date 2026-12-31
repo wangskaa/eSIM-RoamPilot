@@ -230,6 +230,20 @@ void main() {
 
       await ledger.deleteLedger('8944150000000000099');
       expect(await db.query('scheduled_notifications'), isEmpty);
+
+      // Trailing BCD 'F' mismatch between stored and deleted ICCID must still delete cleanly.
+      await ledger.upsertLedger(
+        ProfileLedgerEntry(
+          iccid: '8944150000000000123F',
+          displayLabel: 'TrailingF Card',
+          nextExpiryMs: now.add(const Duration(days: 30)).millisecondsSinceEpoch,
+          updatedAtMs: now.millisecondsSinceEpoch,
+        ),
+      );
+      expect(await ledger.getLedger('8944150000000000123'), isNotNull);
+      await ledger.deleteLedger('8944150000000000123');
+      expect(await ledger.getLedger('8944150000000000123F'), isNull);
+      expect(await db.query('scheduled_notifications'), isEmpty);
     });
 
     test('bidirectionally syncs TG Cron Keep-Alive rules and App Ledger without losing balances', () async {

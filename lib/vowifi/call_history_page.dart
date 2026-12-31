@@ -2,7 +2,6 @@ import 'l10n.dart';
 import 'dart:async';
 import 'record_actions.dart';
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import 'call_store.dart';
@@ -180,26 +179,26 @@ class _VoWifiCallHistoryPageState extends State<VoWifiCallHistoryPage> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-              child: SizedBox(
-                width: double.infinity,
-                child: CupertinoSlidingSegmentedControl<String>(
-                  backgroundColor: tokens.cockpitSurface,
-                  thumbColor: tokens.surfaceActive,
-                  groupValue: _filter,
-                  children: {
-                    'all': Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Text(voWifiL10n(context).voWifiAllCalls),
-                    ),
-                    'missed': Text(voWifiL10n(context).voWifiMissed),
-                  },
-                  onValueChanged: (value) {
-                    if (value != null && value != _filter) {
-                      _selection.clear();
-                      setState(() => _filter = value);
-                    }
-                  },
-                ),
+              child: PilotSegmentedBar(
+                compact: true,
+                selectedIndex: _filter == 'missed' ? 1 : 0,
+                onChanged: (idx) {
+                  final next = idx == 1 ? 'missed' : 'all';
+                  if (next != _filter) {
+                    _selection.clear();
+                    setState(() => _filter = next);
+                  }
+                },
+                items: [
+                  PilotSegmentItem(
+                    label: voWifiL10n(context).voWifiAllCalls,
+                    icon: Icons.call_rounded,
+                  ),
+                  PilotSegmentItem(
+                    label: voWifiL10n(context).voWifiMissed,
+                    icon: Icons.phone_missed_rounded,
+                  ),
+                ],
               ),
             ),
             if (_loading && rows.isNotEmpty) const LinearProgressIndicator(),

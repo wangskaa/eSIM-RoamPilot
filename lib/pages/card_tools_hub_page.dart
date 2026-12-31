@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/app_localizations.dart';
 import '../services/card_ledger_service.dart';
 import '../services/card_vault_service.dart';
 import '../settings/app_settings.dart';
@@ -82,7 +83,9 @@ class CardToolsHubPage extends StatefulWidget {
 
 class _CardToolsHubPageState extends State<CardToolsHubPage> {
   int _dormantCount = 0;
+  int _dormantPredictedBytes = 0;
   int _urgentKeepAliveCount = 0;
+  int? _minUrgentDays;
   int _bindingCount = 0;
 
   @override
@@ -120,11 +123,24 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
       final ledgers = results[1] as List<ProfileLedgerEntry>;
       final bindings = results[2] as List<BoundServiceEntry>;
       final summary = CardLedgerService.summarize(ledgers, bindings);
+      var totalDormantBytes = 0;
+      for (final d in dormant) {
+        totalDormantBytes += d.predictedSizeBytes ?? (140 * 1024);
+      }
+      int? minDays;
+      for (final l in ledgers) {
+        final d = l.daysUntilExpiry();
+        if (d != null && (minDays == null || d < minDays)) {
+          minDays = d;
+        }
+      }
       if (!mounted) return;
       setState(() {
         _dormantCount = dormant.length;
+        _dormantPredictedBytes = dormant.isEmpty ? 0 : totalDormantBytes;
         _urgentKeepAliveCount =
             summary.expiredCount + summary.expiring7DaysCount;
+        _minUrgentDays = minDays;
         _bindingCount = summary.totalBindings;
       });
     } catch (_) {
@@ -148,6 +164,7 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
   }
 
   Widget _buildWithContext(BuildContext context, CardToolsLiveContext? live) {
+    final l10n = AppLocalizations.of(context);
     final tokens = PilotThemeTokens.of(context);
     final canPop = ModalRoute.of(context)?.canPop ?? false;
     final effectiveConnectedCards = widget.connectedCards.isNotEmpty
@@ -180,9 +197,9 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
             : null);
 
     final modeBadge = switch (AppSettings().themeMode) {
-      ThemeMode.system => '跟随系统',
-      ThemeMode.light => '陶瓷白钛',
-      ThemeMode.dark => '黑曜暗钛',
+      ThemeMode.system => l10n?.themeFollowSystem ?? '跟随系统',
+      ThemeMode.light => l10n?.themeCeramicLight ?? '陶瓷白钛',
+      ThemeMode.dark => l10n?.themeObsidianDark ?? '黑曜暗钛',
     };
 
     final cards = <Widget>[
@@ -191,11 +208,12 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
         tokens: tokens,
         icon: Icons.account_balance_wallet_rounded,
         accent: tokens.gold,
-        title: '保号账本与资费日历',
-        subtitle: '记录海外卡余额、单次保号成本与到期日历',
+        title: l10n?.vaultCardLedgerTitle ?? '保号账本与资费日历',
+        subtitle: l10n?.vaultCardLedgerSubtitle ?? '记录海外卡余额、单次保号成本与到期日历',
         badge: _urgentKeepAliveCount > 0
-            ? '近期到期 $_urgentKeepAliveCount 张'
-            : '双向同步',
+            ? (l10n?.vaultBadgeDueCount(_urgentKeepAliveCount) ??
+                  '近期到期 $_urgentKeepAliveCount 张')
+            : (l10n?.vaultBadgeBidirectionalSync ?? '双向同步'),
         badgeWarning: _urgentKeepAliveCount > 0,
         onTap: () => _pushAndRefresh(
           CardLedgerPage(
@@ -210,9 +228,12 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
         tokens: tokens,
         icon: Icons.inventory_2_rounded,
         accent: tokens.primary,
-        title: '未启用 LPA 卡片保险箱',
-        subtitle: '加密托管待写激活码，对比芯片容量一键写卡',
-        badge: _dormantCount > 0 ? '待激活 $_dormantCount 张' : null,
+        title: l10n?.vaultCardDormantTitle ?? '未启用 LPA 卡片保险箱',
+        subtitle: l10n?.vaultCardDormantSubtitle ?? '加密托管待写激活码，对比芯片容量一键写卡',
+        badge: _dormantCount > 0
+            ? (l10n?.vaultBadgePendingCount(_dormantCount) ??
+                  '待激活 $_dormantCount 张')
+            : null,
         onTap: () => _pushAndRefresh(
           DormantVaultPage(
             onInstallLpa: effectiveOnInstallLpa,
@@ -226,9 +247,12 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
         tokens: tokens,
         icon: Icons.verified_user_rounded,
         accent: tokens.rose,
-        title: '服务绑定与防误删台账',
-        subtitle: '登记重要账号绑卡关系，删卡前自动拦截警示',
-        badge: _bindingCount > 0 ? '已登记 $_bindingCount 项' : null,
+        title: l10n?.vaultCardBindingTitle ?? '服务绑定与防误删台账',
+        subtitle: l10n?.vaultCardBindingSubtitle ?? '登记重要账号绑卡关系，删卡前自动拦截警示',
+        badge: _bindingCount > 0
+            ? (l10n?.vaultBadgeBoundCount(_bindingCount) ??
+                  '已登记 $_bindingCount 项')
+            : null,
         onTap: () => _pushAndRefresh(
           CardLedgerPage(
             connectedCards: effectiveConnectedCards,
@@ -242,8 +266,9 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
         tokens: tokens,
         icon: Icons.travel_explore_rounded,
         accent: tokens.secondary,
-        title: '离线运营商与容量工具箱',
-        subtitle: '离线查询主流运营商 PLMN、APN 与 ePDG 配置',
+        title: l10n?.vaultCardOfflineTitle ?? '离线运营商与容量工具箱',
+        subtitle:
+            l10n?.vaultCardOfflineSubtitle ?? '离线查询主流运营商 PLMN、APN 与 ePDG 配置',
         onTap: () => _pushAndRefresh(
           OfflineToolboxPage(
             currentEid: effectiveEid,
@@ -257,8 +282,8 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
         tokens: tokens,
         icon: Icons.wifi_calling_3_rounded,
         accent: tokens.success,
-        title: '独立 Wi-Fi 通话控制台',
-        subtitle: '通过读卡器拉起 VoWiFi 短信、语音与 USSD',
+        title: l10n?.vaultCardVoWifiTitle ?? '独立 Wi-Fi 通话控制台',
+        subtitle: l10n?.vaultCardVoWifiSubtitle ?? '通过读卡器拉起 VoWiFi 短信、语音与 USSD',
         onTap: () {
           if (effectiveOnOpenVoWifi != null) {
             effectiveOnOpenVoWifi();
@@ -272,8 +297,8 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
         tokens: tokens,
         icon: Icons.palette_rounded,
         accent: tokens.violet,
-        title: '外观模式与排版设置',
-        subtitle: '切换浅色/深色外观、卡片密度与显示偏好',
+        title: l10n?.vaultCardDisplayTitle ?? '外观模式与排版设置',
+        subtitle: l10n?.vaultCardDisplaySubtitle ?? '切换浅色/深色外观、卡片密度与显示偏好',
         badge: modeBadge,
         onTap: () => _pushAndRefresh(const DisplaySettingsPage()),
       ),
@@ -282,19 +307,19 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
         tokens: tokens,
         icon: Icons.terminal_rounded,
         accent: tokens.cyan,
-        title: '硬件诊断与缓存维护',
-        subtitle: '查看读卡器排查报告与清理本地运行日志',
+        title: l10n?.vaultCardDiagTitle ?? '硬件诊断与缓存维护',
+        subtitle: l10n?.vaultCardDiagSubtitle ?? '查看读卡器排查报告与清理本地运行日志',
         onTap: () => _pushAndRefresh(const AppLogsPage()),
       ),
     ];
 
     return StyledHeaderScaffold(
-      title: '金库与系统诊断',
-      subtitle: '保号账本 · 囤卡保险箱 · 离线排障 · 系统诊断',
+      title: l10n?.vaultHubTitle ?? '金库与系统诊断',
+      subtitle: l10n?.vaultHubSubtitle ?? '保号账本 · 囤卡保险箱 · 离线排障 · 系统诊断',
       showBackButton: canPop,
       actions: [
         IconButton(
-          tooltip: '系统设置',
+          tooltip: l10n?.settingsTitle ?? '系统设置',
           icon: Icon(Icons.settings_outlined, color: tokens.textSecondary),
           onPressed: () => _pushAndRefresh(const SettingsPage()),
         ),
@@ -342,7 +367,7 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
                 Padding(
                   padding: const EdgeInsets.only(left: 4, bottom: 8),
                   child: Text(
-                    '当前读卡器快捷操作',
+                    l10n?.vaultReaderQuickActions ?? '当前读卡器快捷操作',
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w700,
@@ -352,6 +377,7 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
                   ),
                 ),
                 _buildReaderQuickActions(
+                  context: context,
                   tokens: tokens,
                   onInspectPlainSim: effectiveOnInspectPlainSim,
                   onManageSimPin: effectiveOnManageSimPin,
@@ -384,23 +410,25 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
   }
 
   Widget _buildReaderQuickActions({
+    required BuildContext context,
     required PilotThemeTokens tokens,
     required VoidCallback? onInspectPlainSim,
     required VoidCallback? onManageSimPin,
   }) {
+    final l10n = AppLocalizations.of(context);
     final items = <({IconData icon, Color tone, String label, VoidCallback onTap})>[
       if (onInspectPlainSim != null)
         (
           icon: Icons.sim_card_outlined,
           tone: tokens.secondary,
-          label: '实体 SIM 诊断 & 芯片短信',
+          label: l10n?.vaultQuickPlainSim ?? '实体 SIM 诊断 & 芯片短信',
           onTap: onInspectPlainSim,
         ),
       if (onManageSimPin != null)
         (
           icon: Icons.pin_outlined,
           tone: tokens.primary,
-          label: 'SIM PIN / PUK 管理',
+          label: l10n?.vaultQuickSimPin ?? 'SIM PIN / PUK 管理',
           onTap: onManageSimPin,
         ),
     ];
@@ -500,49 +528,99 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
     required VoidCallback onTapKeepAlive,
     required VoidCallback onTapBindings,
   }) {
+    final l10n = AppLocalizations.of(context);
+    final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
+    final hasUrgent = _urgentKeepAliveCount > 0;
+    final fitsAllDormant =
+        freeNvramBytes != null &&
+        _dormantPredictedBytes > 0 &&
+        _dormantPredictedBytes <= freeNvramBytes;
+
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: BorderRadius.circular(tokens.cardRadius),
-        border: Border.all(color: tokens.border),
+      decoration: tokens.heroCockpitDecoration(
+        radius: tokens.cardRadius,
+        active: true,
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: _statCell(
+          LayoutBuilder(
+            builder: (context, box) {
+              final dormantSub = _dormantPredictedBytes > 0
+                  ? (isZh
+                        ? '约 ${SizeFormatter.format(_dormantPredictedBytes, precision: 0)}'
+                        : '~${SizeFormatter.format(_dormantPredictedBytes, precision: 0)}')
+                  : (isZh ? '加密托管' : 'Encrypted');
+              final kaSub = _minUrgentDays != null
+                  ? (_minUrgentDays! < 0
+                        ? (isZh ? '已过期' : 'Expired')
+                        : (isZh
+                              ? '最短 ${_minUrgentDays}d'
+                              : 'Min ${_minUrgentDays}d'))
+                  : (isZh ? '巡航正常' : 'Healthy');
+              final bindSub = _bindingCount > 0
+                  ? (isZh ? '删前必拦' : 'Protected')
+                  : (isZh ? '防误删台账' : 'Guard off');
+
+              final cells = [
+                _statCell(
                   tokens,
-                  label: '待激活囤卡',
+                  label: l10n?.vaultStatPendingCards ?? '待激活囤卡',
                   value: '$_dormantCount',
+                  subCaption: dormantSub,
+                  subTone: _dormantCount > 0
+                      ? tokens.secondary
+                      : tokens.textTertiary,
                   accent: tokens.textPrimary,
                   onTap: onTapDormant,
                 ),
-              ),
-              Container(width: 1, height: 34, color: tokens.border),
-              Expanded(
-                child: _statCell(
+                _statCell(
                   tokens,
-                  label: '近期需保号',
+                  label: l10n?.vaultStatDueSoon ?? '近期需保号',
                   value: '$_urgentKeepAliveCount',
-                  accent: _urgentKeepAliveCount > 0
-                      ? tokens.warning
-                      : tokens.textPrimary,
+                  subCaption: kaSub,
+                  subTone: hasUrgent ? tokens.warning : tokens.success,
+                  accent: hasUrgent ? tokens.warning : tokens.textPrimary,
+                  highlightBorder: hasUrgent ? tokens.warning : null,
+                  ringProgress: hasUrgent ? 0.20 : 0.88,
                   onTap: onTapKeepAlive,
                 ),
-              ),
-              Container(width: 1, height: 34, color: tokens.border),
-              Expanded(
-                child: _statCell(
+                _statCell(
                   tokens,
-                  label: '已绑重要服务',
+                  label: l10n?.vaultStatBoundServices ?? '已绑重要服务',
                   value: '$_bindingCount',
+                  subCaption: bindSub,
+                  subTone: _bindingCount > 0
+                      ? tokens.success
+                      : tokens.textTertiary,
                   accent: tokens.textPrimary,
                   onTap: onTapBindings,
                 ),
-              ),
-            ],
+              ];
+
+              if (box.maxWidth < 300) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < cells.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 6),
+                      cells[i],
+                    ],
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: cells[0]),
+                  const SizedBox(width: 8),
+                  Expanded(child: cells[1]),
+                  const SizedBox(width: 8),
+                  Expanded(child: cells[2]),
+                ],
+              );
+            },
           ),
           if (freeNvramBytes != null) ...[
             const SizedBox(height: 12),
@@ -550,15 +628,19 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
             const SizedBox(height: 10),
             Row(
               children: [
-                Text(
-                  '当前芯片可用 NVRAM',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: tokens.textSecondary,
-                    fontWeight: FontWeight.w600,
+                Expanded(
+                  child: Text(
+                    l10n?.vaultChipFreeNvram ?? '当前芯片可用 NVRAM',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: tokens.textSecondary,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 8),
                 NvramSegmentedBar(freeBytes: freeNvramBytes, compact: true),
                 const SizedBox(width: 8),
                 Text(
@@ -571,6 +653,42 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
                 ),
               ],
             ),
+            if (_dormantPredictedBytes > 0) ...[
+              const SizedBox(height: 8),
+              DualColorNvramBar(
+                freeBytes: freeNvramBytes,
+                projectedBytes: _dormantPredictedBytes,
+              ),
+              const SizedBox(height: 5),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      isZh
+                          ? '靛蓝段为 $_dormantCount 张待写囤卡预计总占容'
+                          : 'Indigo bar shows projected size of $_dormantCount stashed cards',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: tokens.textTertiary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    fitsAllDormant
+                        ? (isZh ? '✓ 可全装下' : '✓ All fit')
+                        : (isZh ? '建议分批写' : 'Batch write'),
+                    style: tokens.tabularStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: fitsAllDormant ? tokens.success : tokens.warning,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
         ],
       ),
@@ -581,36 +699,85 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
     PilotThemeTokens tokens, {
     required String label,
     required String value,
+    required String subCaption,
+    required Color subTone,
     required Color accent,
     required VoidCallback onTap,
+    Color? highlightBorder,
+    double? ringProgress,
   }) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(tokens.smallRadius),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
-          child: Column(
-            children: [
-              Text(
-                value,
-                style: tokens.tabularStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  color: accent,
+    return Container(
+      decoration: tokens.recessedBayDecoration(
+        inHero: true,
+        radius: 12,
+        borderColor: highlightBorder != null
+            ? highlightBorder.withValues(alpha: 0.45)
+            : tokens.borderSubtle,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
+            child: Column(
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (ringProgress != null) ...[
+                      SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(
+                          value: ringProgress,
+                          strokeWidth: 2.3,
+                          backgroundColor: tokens.border,
+                          valueColor: AlwaysStoppedAnimation<Color>(subTone),
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                    ],
+                    Flexible(
+                      child: Text(
+                        value,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: tokens.tabularStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w800,
+                          color: accent,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: tokens.textSecondary,
-                  fontWeight: FontWeight.w600,
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: tokens.textSecondary,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 2),
+                Text(
+                  subCaption,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tokens.tabularStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: subTone,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

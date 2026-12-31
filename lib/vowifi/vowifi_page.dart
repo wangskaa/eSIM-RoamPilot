@@ -4,13 +4,13 @@ import 'apple_dialer.dart';
 import 'apple_active_call.dart';
 import 'glass_surface.dart';
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../adapter/euicc_adapter.dart';
 import '../adapter/ccid/ccid_adapter.dart';
 import 'vowifi_service.dart';
+import 'vowifi_diagnostics_dialogs.dart';
 import 'session_owner.dart';
 import 'settings_store.dart';
 import 'inbox_page.dart';
@@ -71,6 +71,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
   final _keypadKey = GlobalKey();
   bool _inCallKeypadExpanded = false;
   bool _sending = false;
+  bool _bypassVpn = true;
   bool _preparingStart = false;
   bool _leaving = false;
   bool _background = false;
@@ -124,6 +125,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
       _loadedSettings = settings;
       _epdg.text = settings['epdg'] ?? '';
       _proxy.text = settings['proxy'] ?? '';
+      _bypassVpn = settings['bypass_vpn'] != 'false';
       _imei.text = settings['imei'] ?? '';
       _smsc.text = settings['smsc'] ?? '';
     } catch (error) {
@@ -208,6 +210,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
           'epdg': _epdg.text.trim(),
         if (_proxy.text.trim() != (_loadedSettings['proxy'] ?? ''))
           'proxy': _proxy.text.trim(),
+        'bypass_vpn': _bypassVpn,
         if (imei != (_loadedSettings['imei'] ?? '')) 'imei': imei,
         if (_smsc.text.trim() != (_loadedSettings['smsc'] ?? ''))
           'smsc': _smsc.text.trim(),
@@ -316,10 +319,13 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
     String? errText;
     var sending = false;
 
+    Animation<double>? routeAnim;
     await showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setModal) {
+      builder: (ctx) {
+        routeAnim = ModalRoute.of(ctx)?.animation;
+        return StatefulBuilder(
+          builder: (context, setModal) {
           final tokens = PilotThemeTokens.of(context);
           return SimpleDialogContainer(
             title: 'VoWiFi USSD 指令',
@@ -441,9 +447,10 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
             ),
           );
         },
-      ),
+        );
+      },
     );
-    codeCtrl.dispose();
+    disposeControllersAfterModal(routeAnim, [codeCtrl]);
   }
 
   Future<void> _openFlClashProxyPicker() async {
@@ -790,7 +797,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                         ),
                       );
                     },
-              icon: const Icon(CupertinoIcons.slider_horizontal_3),
+              icon: const Icon(Icons.tune_rounded),
             ),
         ],
         body: SafeArea(
@@ -830,11 +837,11 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                                   _dismissKeyboard();
                                   setState(() => _section = 0);
                                 },
-                                icon: const Icon(CupertinoIcons.back),
+                                icon: const Icon(Icons.arrow_back_rounded),
                               ),
                               Expanded(child: Text(_statusLabel())),
                               Icon(
-                                CupertinoIcons.wifi,
+                                Icons.wifi_calling_3_rounded,
                                 color: tokens.primary,
                               ),
                             ],
@@ -851,17 +858,17 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                               if (_section != 0)
                                 _sectionAction(
                                   0,
-                                  CupertinoIcons.wifi,
+                                  Icons.wifi_calling_3_rounded,
                                   voWifiL10n(context).voWifiOverview,
                                 ),
                               _sectionAction(
                                 1,
-                                CupertinoIcons.phone,
+                                Icons.call_rounded,
                                 voWifiL10n(context).voWifiDial,
                               ),
                               _sectionAction(
                                 2,
-                                CupertinoIcons.square_pencil,
+                                Icons.edit_note_rounded,
                                 voWifiL10n(context).voWifiNewMessage,
                               ),
                             ],
@@ -873,7 +880,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                           Column(
                             children: [
                               _recordLink(
-                                icon: CupertinoIcons.clock,
+                                icon: Icons.history_rounded,
                                 title: voWifiL10n(context).voWifiRecentCalls,
                                 subtitle: voWifiL10n(
                                   context,
@@ -882,7 +889,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                               ),
                               const Divider(height: 1),
                               _recordLink(
-                                icon: CupertinoIcons.chat_bubble_2,
+                                icon: Icons.forum_rounded,
                                 title: voWifiL10n(context).voWifiConversations,
                                 subtitle: voWifiL10n(
                                   context,
@@ -980,7 +987,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               PilotIconBox(
-                icon: CupertinoIcons.wifi,
+                icon: Icons.wifi_calling_3_rounded,
                 tone: _service.registered ? tokens.success : tokens.primary,
                 size: 40,
                 iconSize: 21,
@@ -1044,9 +1051,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                       style: tokens.tabularStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w700,
-                        color: copied
-                            ? CupertinoColors.systemGreen
-                            : tokens.primary,
+                        color: copied ? tokens.success : tokens.primary,
                       ),
                     ),
                   ),
@@ -1057,13 +1062,9 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                           ? voWifiL10n(context).voWifiCopied
                           : voWifiL10n(context).voWifiCopyMyNumber,
                       onPressed: _copyOwnNumber,
-                      color: copied
-                          ? CupertinoColors.systemGreen
-                          : tokens.primary,
+                      color: copied ? tokens.success : tokens.primary,
                       icon: Icon(
-                        copied
-                            ? CupertinoIcons.check_mark
-                            : CupertinoIcons.doc_on_doc,
+                        copied ? Icons.check_rounded : Icons.copy_rounded,
                         size: 20,
                       ),
                     ),
@@ -1106,7 +1107,9 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : Icon(
-                      active ? CupertinoIcons.stop : CupertinoIcons.wifi,
+                      active
+                          ? Icons.stop_circle_outlined
+                          : Icons.wifi_calling_3_rounded,
                       size: 20,
                     ),
               label: Text(
@@ -1197,6 +1200,16 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                 enabled: !active && !busy,
                 hint: 'socks5://host:port',
               ),
+              if (PlatformX.isAndroid)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: VoWifiBypassVpnTile(
+                    value: _bypassVpn,
+                    hasExplicitProxy: _proxy.text.trim().isNotEmpty,
+                    enabled: !active && !busy,
+                    onChanged: (next) => setState(() => _bypassVpn = next),
+                  ),
+                ),
               if (!active && !busy)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
@@ -1204,6 +1217,37 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                     spacing: 8,
                     runSpacing: 6,
                     children: [
+                      ActionChip(
+                        avatar: const Icon(Icons.radar_rounded, size: 16),
+                        label: const Text('3 秒链路体检'),
+                        onPressed: () =>
+                            VoWifiDiagnosticsDialogs.showPreflightDialog(
+                              context,
+                              adapter: widget.adapter,
+                              reader: widget.reader,
+                              sessionActive: active,
+                              customEpdg: _epdg.text.trim(),
+                              proxy: _proxy.text.trim(),
+                              bypassVpn: _bypassVpn,
+                              fallbackIccid: widget.profileIccid,
+                            ),
+                      ),
+                      ActionChip(
+                        avatar: const Icon(
+                          Icons.verified_user_outlined,
+                          size: 16,
+                        ),
+                        label: const Text('美卡 TS.43 / E911 登记'),
+                        onPressed: () =>
+                            VoWifiDiagnosticsDialogs.showTs43E911Dialog(
+                              context,
+                              adapter: widget.adapter,
+                              reader: widget.reader,
+                              sessionActive: active,
+                              imei: _imei.text.trim(),
+                              fallbackIccid: widget.profileIccid,
+                            ),
+                      ),
                       ActionChip(
                         avatar: const Icon(Icons.bolt_rounded, size: 16),
                         label: const Text('直连免代理 (推荐 · VOXI/3UK)'),
@@ -1486,7 +1530,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                 alignment: Alignment.centerRight,
                 child: IconButton(
                   tooltip: voWifiL10n(context).voWifiDeleteDigit,
-                  icon: const Icon(CupertinoIcons.delete_left),
+                  icon: const Icon(Icons.backspace_rounded),
                   onPressed: _peer.text.isEmpty
                       ? null
                       : () => setState(() {
@@ -1502,7 +1546,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
               child: IconButton.filled(
                 tooltip: voWifiL10n(context).voWifiCall,
                 style: IconButton.styleFrom(
-                  backgroundColor: tokens.success,
+                  backgroundColor: tokens.successSolid,
                   foregroundColor: tokens.switchThumbOn,
                   minimumSize: const Size(72, 72),
                   shape: const CircleBorder(),
@@ -1511,7 +1555,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                     _service.callReady && !busy && _peer.text.trim().isNotEmpty
                     ? () => _command('dial', {'peer': _peer.text.trim()})
                     : null,
-                icon: const Icon(CupertinoIcons.phone_fill, size: 32),
+                icon: const Icon(Icons.call_rounded, size: 32),
               ),
             ),
           ],
@@ -1579,7 +1623,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
           const SizedBox(height: 16),
           Divider(height: 1, color: tokens.borderSubtle),
           _recordLink(
-            icon: CupertinoIcons.clock,
+            icon: Icons.history_rounded,
             title: voWifiL10n(context).voWifiCallHistory,
             subtitle: voWifiL10n(context).voWifiIncomingOutgoingAndMissedCalls,
             onTap: _openCallHistory,
@@ -1612,7 +1656,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
               ),
               TextButton.icon(
                 onPressed: _leaving ? null : _openInbox,
-                icon: const Icon(CupertinoIcons.tray_full, size: 18),
+                icon: const Icon(Icons.all_inbox_rounded, size: 18),
                 label: Text(voWifiL10n(context).voWifiAllMessages),
               ),
             ],
@@ -1630,7 +1674,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
               child: Row(
                 children: [
                   Icon(
-                    CupertinoIcons.bubble_left_bubble_right,
+                    Icons.forum_outlined,
                     color: tokens.primary,
                   ),
                   const SizedBox(width: 12),
@@ -1709,7 +1753,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                   ? voWifiL10n(context).voWifiSending
                   : voWifiL10n(context).voWifiSendSMS,
               style: IconButton.styleFrom(
-                backgroundColor: tokens.success,
+                backgroundColor: tokens.successSolid,
                 foregroundColor: tokens.switchThumbOn,
               ),
               onPressed:
@@ -1726,7 +1770,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                       height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Icon(CupertinoIcons.arrow_up, size: 22),
+                  : const Icon(Icons.arrow_upward_rounded, size: 22),
             ),
           ],
         ),
@@ -1819,8 +1863,8 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
         style: TextStyle(fontSize: 12.5, color: tokens.textSecondary),
       ),
       trailing: Icon(
-        CupertinoIcons.chevron_forward,
-        size: 16,
+        Icons.chevron_right_rounded,
+        size: 18,
         color: tokens.textTertiary,
       ),
       onTap: _leaving ? null : onTap,
@@ -1925,7 +1969,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                     FilledButton.icon(
                       style: _primaryButtonStyle(),
                       onPressed: busy ? null : () => _command('answer'),
-                      icon: const Icon(CupertinoIcons.phone_fill),
+                      icon: const Icon(Icons.call_rounded),
                       label: Text(voWifiL10n(context).voWifiAnswer),
                     ),
                   OutlinedButton.icon(
@@ -1942,7 +1986,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                     onPressed: busy
                         ? null
                         : () => _command(incoming ? 'reject' : 'hangup'),
-                    icon: const Icon(CupertinoIcons.phone_down_fill),
+                    icon: const Icon(Icons.call_end_rounded),
                     label: Text(
                       incoming
                           ? voWifiL10n(context).voWifiDecline
@@ -1952,7 +1996,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
                   if (!incoming)
                     TextButton.icon(
                       onPressed: _showKeypad,
-                      icon: const Icon(CupertinoIcons.circle_grid_3x3),
+                      icon: const Icon(Icons.dialpad_rounded),
                       label: Text(voWifiL10n(context).voWifiKeypad),
                     ),
                 ],
@@ -1992,24 +2036,24 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
     final steps = [
       (
         voWifiL10n(context).voWifiReader,
-        CupertinoIcons.device_phone_portrait,
+        Icons.smartphone_rounded,
         _service.readerReady,
       ),
-      ('SIM', CupertinoIcons.creditcard, _service.simReady),
+      ('SIM', Icons.sim_card_rounded, _service.simReady),
       (
         'ePDG',
-        CupertinoIcons.shield,
+        Icons.shield_rounded,
         const {'ims', 'ready'}.contains(phase) ||
             (phase == 'failed' && _lastProgressStep > 2),
       ),
       (
         'IMS',
-        CupertinoIcons.phone,
+        Icons.call_rounded,
         _service.registered || (phase == 'failed' && _lastProgressStep > 3),
       ),
       (
         voWifiL10n(context).voWifiReady,
-        CupertinoIcons.checkmark_seal,
+        Icons.verified_rounded,
         _service.messagingReady && _service.callReady,
       ),
     ];
@@ -2037,7 +2081,7 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
           ? voWifiL10n(context).voWifiInProgress
           : voWifiL10n(context).voWifiWaiting;
       final icon = Icon(
-        stepFailed ? CupertinoIcons.exclamationmark : steps[index].$2,
+        stepFailed ? Icons.error_outline_rounded : steps[index].$2,
         size: 23,
         color: color,
       );

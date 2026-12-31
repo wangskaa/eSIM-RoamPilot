@@ -80,14 +80,17 @@
     --fg-soft: #334155;
     --muted: #5b6b82;
     --accent: #4f46e5;
+    --accent-solid: #4f46e5;
     --accent-soft: #eef2ff;
     --accent-border: #c7d2fe;
     --success: #047857;
     --success-soft: #ecfdf5;
+    --success-border: rgba(4, 120, 87, 0.28);
     --warning: #b45309;
     --warning-soft: #fffbeb;
     --danger: #dc2626;
     --danger-soft: #fef2f2;
+    --danger-border: rgba(220, 38, 38, 0.28);
     --keycap-bg: #ffffff;
     --keycap-border: #cbd5e1;
     --radius: 16px;
@@ -521,7 +524,7 @@
   }
 </style>
 </head>
-<body>
+<body class="dark" data-preset="titanium">
 
 <aside class="sidebar">
   <div class="brand">
@@ -744,7 +747,7 @@
       <div class="card" style="border-color:var(--accent-border);background:var(--accent-soft);margin:0;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
           <div>
-            <div style="font-size:12px;color:var(--accent);font-weight:700;">● 临时接码会话进行中</div>
+            <div style="font-size:12px;color:var(--accent);font-weight:700;">临时接码会话进行中</div>
             <div style="font-size:15px;font-weight:700;margin-top:2px;" id="sessionBannerTitle">—</div>
             <div style="font-size:12.5px;color:var(--fg-soft);margin-top:2px;" id="sessionBannerSub">—</div>
           </div>
@@ -1290,9 +1293,9 @@ function renderPhoneDashboard(d) {
     const h = String(alias || '');
     if (/香港|港卡|club\s*sim|csl|\bhk\b/i.test(h)) return 'HK';
     if (/新加坡|singtel|eskimo|\bsg\b/i.test(h)) return 'SG';
-    if (/英国|voxi|giffgaff|vodafone|\b(?:uk|gb)\b|\bee\s*(?:uk|gb|5g|4g|sim|esim)\b/i.test(h)) return 'GB';
-    if (/美国|美卡|t-mobile|verizon|\bus\b/i.test(h)) return 'US';
     if (/爱沙尼亚|乌龟|elisa|estonia|\+372\b/i.test(h)) return 'EE';
+    if (/英国|voxi|giffgaff|vodafone|\b(?:uk|gb|ee)\b/i.test(h)) return 'GB';
+    if (/美国|美卡|t-mobile|verizon|\bus\b/i.test(h)) return 'US';
     if (/日本|docomo|softbank|\bjp\b/i.test(h)) return 'JP';
     if (/台湾|中华|中華|\btw\b/i.test(h)) return 'TW';
     if (/波兰|estk|\bpl\b/i.test(h)) return 'PL';
@@ -1314,7 +1317,7 @@ function renderPhoneDashboard(d) {
           '<span class="badge ' + (p.enabled ? 'on' : 'off') + '" style="font-size:11px;">#' + slot + '</span>' +
           '<span class="iso-badge">' + escapeHtml(iso) + '</span>' +
           '<span>' + escapeHtml(alias) + '</span>' +
-          (p.enabled ? '<span class="badge on">● 当前驻网</span>' : '') +
+          (p.enabled ? '<span class="badge on">当前驻网</span>' : '') +
         '</div>' +
         '<div class="list-sub mono">' + iccidLabel + '</div>' +
       '</div>' +
@@ -1435,7 +1438,22 @@ function explainGatewayError(code, detail) {
     cannot_delete_default_profile: '不能删除默认主卡，请先将主卡改绑到其它卡',
     delete_target_mismatch: '确认码与当前目标卡不匹配，已拒绝删除',
     invalid_delete_token: '确认码不正确',
-    delete_token_expired: '确认码已失效，请重新发起删除'
+    delete_token_expired: '确认码已失效，请重新发起删除',
+    no_active_profile_to_revert: '当前没有正在进行的临时切卡会话',
+    default_profile_reader_mismatch: '默认主卡位于其他读卡器或芯片槽位，请先切回对应通道',
+    keepalive_restore_failed: '保号完成后回切默认主卡失败，请手动检查当前驻网卡',
+    injection_failed: '虚拟定位注入失败，请确认已在开发者选项将 SimPilot 设为模拟位置应用',
+    coordinates_required: '请填写完整的经纬度坐标',
+    latitude_out_of_range: '纬度超出有效范围（-90 ~ 90）',
+    longitude_out_of_range: '经度超出有效范围（-180 ~ 180）',
+    alias_required: '卡片名称不能为空',
+    custom_rules_too_large: '自定义代理规则过大，请精简后再试',
+    invalid_custom_rules: '自定义代理规则格式无效',
+    busy: '读卡器通道正忙，请稍候再试',
+    omapi_corrupted: '系统 OMAPI 通道处于异常保护锁状态，请重启手机恢复底层读卡会话',
+    pin_locked: 'SIM 卡需要 PIN/PUK 解锁后才能操作',
+    insufficient_memory: '芯片剩余 NVRAM 闪存不足以写入该配置',
+    download_failed: 'eSIM 下载写入失败，请检查网络与激活码状态'
   };
   const friendly = map[code];
   if (friendly) return friendly;
@@ -1565,7 +1583,7 @@ async function openReaderModal() {
     const b = document.createElement('button');
     b.className = isSelected ? 'primary' : '';
     b.style.justifyContent = 'flex-start';
-    b.textContent = (isSelected ? '● ' : '○ ') + (r.name || id) + '（' + id + '）';
+    b.textContent = (isSelected ? '[当前] ' : '') + (r.name || id) + '（' + id + '）';
     b.onclick = async () => {
       dismissModal(mask);
       showToast('正在切换读卡器…');
@@ -1600,6 +1618,7 @@ async function retryFailedSms() {
 }
 
 async function downloadSpeedtestCard() {
+  if (!confirm('确认向当前手机读卡器下载写入 Truphone Speedtest 测试 eSIM 吗？这将占用芯片 NVRAM 空间。')) return;
   showToast('正在下发 Speedtest 测试卡…');
   const res = await fetch('/api/phone/download', {
     method: 'POST',
@@ -1608,7 +1627,7 @@ async function downloadSpeedtestCard() {
   });
   const data = await res.json().catch(() => ({}));
   if (res.ok) showToast('测试卡下载成功');
-  else showToast('下载失败：' + (data.error || res.status) + (data.detail ? ' · ' + data.detail : ''));
+  else showToast('下载失败：' + explainGatewayError(data.error || ('HTTP ' + res.status), data.detail));
   await loadPhoneDashboard();
 }
 

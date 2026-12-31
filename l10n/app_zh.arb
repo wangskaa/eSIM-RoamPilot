@@ -1331,5 +1331,71 @@
   "reset": "重置",
   "themeFollowSystem": "跟随系统",
   "themeCeramicLight": "陶瓷白钛",
-  "themeObsidianDark": "黑曜暗钛"
+  "themeObsidianDark": "黑曜暗钛",
+  "navTabCards": "卡片矩阵",
+  "navTabLinkage": "3D 联动",
+  "navTabLinkageHint": "基带监控、代理联动与虚拟定位",
+  "navTabComms": "通信接码",
+  "navTabCommsHint": "Wi-Fi 通话、短信验证码与远控网关",
+  "navTabVault": "金库诊断",
+  "navTabVaultHint": "保号账本、LPA 囤卡库与离线排障",
+  "linkageHubTitle": "3D 环境联动中枢",
+  "linkageTabBaseband": "基带态势",
+  "linkageTabProxy": "代理联动",
+  "linkageTabLocation": "虚拟定位",
+  "commsHubTitle": "通信与接码中枢",
+  "commsTabVoWifi": "Wi-Fi 通话",
+  "commsTabSmsGateway": "短信接码与远控",
+  "vaultHubTitle": "金库与系统诊断",
+  "vaultHubSubtitle": "保号账本 · 囤卡保险箱 · 离线排障 · 系统诊断",
+  "vaultStatPendingCards": "待激活囤卡",
+  "vaultStatDueSoon": "近期需保号",
+  "vaultStatBoundServices": "已绑重要服务",
+  "vaultChipFreeNvram": "当前芯片可用 NVRAM",
+  "vaultReaderQuickActions": "当前读卡器快捷操作",
+  "vaultQuickPlainSim": "实体 SIM 诊断 & 芯片短信",
+  "vaultQuickSimPin": "SIM PIN / PUK 管理",
+  "vaultCardLedgerTitle": "保号账本与资费日历",
+  "vaultCardLedgerSubtitle": "记录海外卡余额、单次保号成本与到期日历",
+  "vaultBadgeBidirectionalSync": "双向同步",
+  "vaultBadgeDueCount": "近期到期 {count} 张",
+  "@vaultBadgeDueCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultCardDormantTitle": "未启用 LPA 卡片保险箱",
+  "vaultCardDormantSubtitle": "加密托管待写激活码，对比芯片容量一键写卡",
+  "vaultBadgePendingCount": "待激活 {count} 张",
+  "@vaultBadgePendingCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultCardBindingTitle": "服务绑定与防误删台账",
+  "vaultCardBindingSubtitle": "登记重要账号绑卡关系，删卡前自动拦截警示",
+  "vaultBadgeBoundCount": "已登记 {count} 项",
+  "@vaultBadgeBoundCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultCardOfflineTitle": "离线运营商与容量工具箱",
+  "vaultCardOfflineSubtitle": "离线查询主流运营商 PLMN、APN 与 ePDG 配置",
+  "vaultCardVoWifiTitle": "独立 Wi-Fi 通话控制台",
+  "vaultCardVoWifiSubtitle": "通过读卡器拉起 VoWiFi 短信、语音与 USSD",
+  "vaultCardDisplayTitle": "外观模式与排版设置",
+  "vaultCardDisplaySubtitle": "切换浅色/深色外观、卡片密度与显示偏好",
+  "vaultCardDiagTitle": "硬件诊断与缓存维护",
+  "vaultCardDiagSubtitle": "查看读卡器排查报告与清理本地运行日志",
+  "stashToPendingVault": "暂存到未启用卡片保险箱",
+  "sortKeepAlive": "保号优先",
+  "tempOtpSwitch5Min": "5 分钟临时切卡接码",
+  "roamingDataGuardActivePill": "流量卫士"
 }

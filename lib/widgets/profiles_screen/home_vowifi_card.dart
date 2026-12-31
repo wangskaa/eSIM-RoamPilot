@@ -131,9 +131,22 @@ class _HomeVoWifiCardState extends State<HomeVoWifiCard> {
       }
 
       final profile = _resolvedProfile;
+      if (widget.profiles.isNotEmpty && profile == null) {
+        const noEnabledMsg = '当前读卡器暂无已启用卡片，请先启用一张卡片后再开启 Wi-Fi 通话。';
+        setState(() => _localError = noEnabledMsg);
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text(noEnabledMsg)));
+        return;
+      }
       final Map<String, dynamic> startConfig;
       if (profile != null && profile.iccid.trim().isNotEmpty) {
-        final saved = await _settingsStore.load(profile.iccid.trim());
+        final rawIccid = profile.iccid.trim();
+        var saved = await _settingsStore.load(rawIccid);
+        final canonical = VoWifiSessionOwner.canonicalIccid(rawIccid);
+        if (saved.isEmpty && canonical != rawIccid) {
+          saved = await _settingsStore.load(canonical);
+        }
         startConfig = {
           'epdg': (saved['epdg'] ?? '').trim(),
           if ((saved['epdg_port'] ?? '').trim().isNotEmpty)
@@ -481,7 +494,7 @@ class _HomeVoWifiCardState extends State<HomeVoWifiCard> {
 
     final toggleSwitch = PilotSwitch(
       value: isOn,
-      activeColor: activeGreen,
+      activeColor: tokens.successSolid,
       isLoading: _toggling,
       isLocked: widget.isSwitchingProfile,
       semanticLabel: 'Wi-Fi 通话开关',

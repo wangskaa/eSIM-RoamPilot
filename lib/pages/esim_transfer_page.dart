@@ -6,6 +6,7 @@ import '../adapter/euicc_adapter.dart';
 import '../l10n/app_localizations.dart';
 import '../logic/profile_manager.dart';
 import '../models/euicc_profile.dart';
+import '../services/card_ledger_service.dart';
 import '../services/notification_service.dart';
 import '../services/smds_discovery_service.dart';
 import '../services/transfer_downloader.dart';
@@ -20,6 +21,7 @@ import '../ts43/ts43_client.dart';
 import '../ts43/types.dart';
 import '../ts43/websheet.dart';
 import '../utils/imei_codec.dart';
+import '../utils/swallowed_error.dart';
 import '../widgets/common/loading_spinner.dart';
 import '../widgets/common/pilot_visuals.dart';
 import '../widgets/common/simple_dialog_container.dart';
@@ -323,16 +325,40 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
   }
 
   Future<bool> _deleteSourceProfile(String iccid) async {
+    List<BoundServiceEntry> boundServices = const [];
+    var bindingReadFailed = false;
+    try {
+      boundServices = await CardLedgerService().listBindingsForIccid(iccid);
+    } catch (e, st) {
+      bindingReadFailed = true;
+      logSwallowed(_log, 'listBindingsForIccid_transferDelete', e, st);
+    }
+    if (!mounted) return false;
+
+    final String? bindingWarning = bindingReadFailed
+        ? '防误删提醒：当前无法读取「服务绑定台账」，请人工确认该源卡关联的重要账号均已迁移或可在新卡接收验证码后再删除！'
+        : (boundServices.isEmpty
+              ? null
+              : '防误删警告：该源卡在「服务绑定台账」中登记了 ${boundServices.length} 个重要服务：\n'
+                    '${boundServices.map((b) => '• ${b.serviceName}${b.accountHint != null ? ' (${b.accountHint})' : ''}').join('\n')}\n\n'
+                    '请确认目标新卡已正常驻网并可接收验证码后再删除源卡！');
+    final baseBody = _l10n.transferDeleteSourceBody(iccid);
+    final promptBody = bindingWarning == null
+        ? baseBody
+        : '$bindingWarning\n\n$baseBody';
+
     final confirmed = await showGeneralDialog<bool>(
       context: context,
-      barrierDismissible: true,
+      barrierDismissible: false,
       barrierLabel: _l10n.transferClose,
       barrierColor: PilotThemeTokens.of(context).scrim,
       transitionDuration: PilotThemeTokens.motionDuration(context),
       pageBuilder: (ctx, anim1, anim2) {
         final tokens = PilotThemeTokens.of(ctx);
         return SimpleDialogContainer(
-          title: _l10n.transferDeleteSourceTitle,
+          title: boundServices.isNotEmpty
+              ? '该源卡已绑定重要服务'
+              : _l10n.transferDeleteSourceTitle,
           secondaryActionLabel: _l10n.transferClose,
           onSecondaryAction: () => Navigator.pop(ctx, false),
           primaryActionLabel: _l10n.transferDeleteSourceConfirm,
@@ -341,7 +367,7 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
           child: Padding(
             padding: const EdgeInsets.all(18),
             child: Text(
-              _l10n.transferDeleteSourceBody(iccid),
+              promptBody,
               style: TextStyle(
                 fontSize: 13.5,
                 height: 1.5,
@@ -352,41 +378,80 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
         );
       },
     );
-    if (confirmed != true) return false;
+    if (confirmed != true || !mounted) return false;
+
+    final secondConfirmed = await showGeneralDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      barrierLabel: _l10n.transferClose,
+      barrierColor: PilotThemeTokens.of(context).scrim,
+      transitionDuration: PilotThemeTokens.motionDuration(context),
+      pageBuilder: (ctx, anim1, anim2) {
+        final tokens = PilotThemeTokens.of(ctx);
+        return SimpleDialogContainer(
+          title: _l10n.transferDeleteSourceTitle,
+          secondaryActionLabel: _l10n.transferDeleteSourceConfirm,
+          isSecondaryDestructive: true,
+          onSecondaryAction: () => Navigator.pop(ctx, true),
+          primaryActionLabel: _l10n.transferClose,
+          isPrimaryDestructive: false,
+          onPrimaryAction: () => Navigator.pop(ctx, false),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Text(
+              promptBody,
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.5,
+                color: tokens.textSecondary,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    if (secondConfirmed != true) return false;
 
     await _source?.dispose();
     if (!mounted) return false;
     _setStatus(_l10n.transferEnablingSource);
-    final session = await widget.manager.openSession();
-    try {
-      await widget.manager.disableProfile(iccid, useChannel: session);
-      await widget.manager.deleteProfile(iccid, useChannel: session);
-      final settings = AppSettings();
-      if (settings.isAnyNotificationProcessingEnabled) {
+    await widget.adapter.runExclusive(() async {
+      await widget.adapter.connect(widget.reader);
+      final session = await widget.manager.openSession();
+      try {
         try {
-          await NotificationService().processPendingNotifications(
-            widget.manager,
-            session,
-            autoSendInstall: settings.notifAutoSendInstall,
-            autoRemoveInstall: settings.notifAutoRemoveInstall,
-            autoSendEnable: settings.notifAutoSendEnable,
-            autoRemoveEnable: settings.notifAutoRemoveEnable,
-            deleteWithoutSendingEnable:
-                settings.notifDeleteWithoutSendingEnable,
-            autoSendDisable: settings.notifAutoSendDisable,
-            autoRemoveDisable: settings.notifAutoRemoveDisable,
-            deleteWithoutSendingDisable:
-                settings.notifDeleteWithoutSendingDisable,
-            autoSendDelete: settings.notifAutoSendDelete,
-            autoRemoveDelete: settings.notifAutoRemoveDelete,
-          );
-        } catch (e) {
-          _log.warning('Source delete notification failed: $e');
+          await widget.manager.disableProfile(iccid, useChannel: session);
+        } catch (e, st) {
+          logSwallowed(_log, 'disableSourceBeforeDelete', e, st);
         }
+        await widget.manager.deleteProfile(iccid, useChannel: session);
+        final settings = AppSettings();
+        if (settings.isAnyNotificationProcessingEnabled) {
+          try {
+            await NotificationService().processPendingNotifications(
+              widget.manager,
+              session,
+              autoSendInstall: settings.notifAutoSendInstall,
+              autoRemoveInstall: settings.notifAutoRemoveInstall,
+              autoSendEnable: settings.notifAutoSendEnable,
+              autoRemoveEnable: settings.notifAutoRemoveEnable,
+              deleteWithoutSendingEnable:
+                  settings.notifDeleteWithoutSendingEnable,
+              autoSendDisable: settings.notifAutoSendDisable,
+              autoRemoveDisable: settings.notifAutoRemoveDisable,
+              deleteWithoutSendingDisable:
+                  settings.notifDeleteWithoutSendingDisable,
+              autoSendDelete: settings.notifAutoSendDelete,
+              autoRemoveDelete: settings.notifAutoRemoveDelete,
+            );
+          } catch (e, st) {
+            logSwallowed(_log, 'processNotificationsAfterTransferDelete', e, st);
+          }
+        }
+      } finally {
+        await session.close();
       }
-    } finally {
-      await session.close();
-    }
+    });
     return true;
   }
 
@@ -644,7 +709,7 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             color: i < _activeStep
-                                ? tokens.success
+                                ? tokens.successSolid
                                 : (i == _activeStep
                                       ? tokens.primarySolid
                                       : tokens.cockpitSurface),
@@ -657,10 +722,10 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
                             ),
                           ),
                           child: i < _activeStep
-                              ? const Icon(
+                              ? Icon(
                                   Icons.check_rounded,
                                   size: 14,
-                                  color: Colors.white,
+                                  color: tokens.switchThumbOn,
                                 )
                               : Text(
                                   '${i + 1}',
@@ -668,24 +733,30 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
                                     fontSize: 11,
                                     fontWeight: FontWeight.w800,
                                     color: i == _activeStep
-                                        ? Colors.white
+                                        ? tokens.switchThumbOn
                                         : tokens.textTertiary,
                                   ),
                                 ),
                         ),
                         const SizedBox(height: 5),
-                        Text(
-                          steps[i],
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: i <= _activeStep
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: i < _activeStep
-                                ? tokens.success
-                                : (i == _activeStep
-                                      ? tokens.primary
-                                      : tokens.textTertiary),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 64),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              steps[i],
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: i <= _activeStep
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: i < _activeStep
+                                    ? tokens.success
+                                    : (i == _activeStep
+                                          ? tokens.primary
+                                          : tokens.textTertiary),
+                              ),
+                            ),
                           ),
                         ),
                       ],

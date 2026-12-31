@@ -116,12 +116,21 @@ class SimpleDialogContainer extends StatelessWidget {
                                 : (onSecondaryAction ??
                                       () => Navigator.pop(context)),
                             style: TextButton.styleFrom(
-                              backgroundColor: tokens.surfaceElevated,
+                              backgroundColor: isSecondaryDestructive
+                                  ? tokens.danger.withValues(
+                                      alpha: tokens.isDark ? 0.15 : 0.09,
+                                    )
+                                  : tokens.surfaceElevated,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(
                                   tokens.smallRadius + 1,
                                 ),
-                                side: BorderSide(color: tokens.border),
+                                side: BorderSide(
+                                  color: isSecondaryDestructive
+                                      ? tokens.danger.withValues(alpha: 0.52)
+                                      : tokens.border,
+                                  width: isSecondaryDestructive ? 1.3 : 1.0,
+                                ),
                               ),
                             ),
                             child: Text(
@@ -130,7 +139,9 @@ class SimpleDialogContainer extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: isSecondaryDestructive
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
                                 color: isSecondaryDestructive
                                     ? tokens.danger
                                     : tokens.textPrimary,
@@ -149,7 +160,7 @@ class SimpleDialogContainer extends StatelessWidget {
                             onPressed: isLoading ? null : onPrimaryAction,
                             style: FilledButton.styleFrom(
                               backgroundColor: isPrimaryDestructive
-                                  ? tokens.danger
+                                  ? tokens.dangerSolid
                                   : tokens.primarySolid,
                               foregroundColor: tokens.switchThumbOn,
                               shape: RoundedRectangleBorder(
@@ -201,11 +212,44 @@ class SimpleDialogContainer extends StatelessWidget {
     if (useAnimate) {
       return AnimatedPadding(
         padding: EdgeInsets.only(bottom: keyboardInset),
-        duration: const Duration(milliseconds: 150),
+        duration: PilotThemeTokens.motionDuration(context, 150),
         curve: Curves.easeOut,
         child: dialogBody,
       );
     }
     return dialogBody;
   }
+}
+
+/// Disposes [controllers] only after [routeAnimation] finishes its reverse exit
+/// transition ([AnimationStatus.dismissed]), creating zero `Timer`s (safe for
+/// `testWidgets`) while preventing mid-transition `used after being disposed` errors.
+void disposeControllersAfterModal(
+  Animation<double>? routeAnimation,
+  List<ChangeNotifier> controllers,
+) {
+  var disposed = false;
+  void disposeAll() {
+    if (disposed) return;
+    disposed = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final c in controllers) {
+        c.dispose();
+      }
+    });
+  }
+
+  if (routeAnimation == null ||
+      routeAnimation.status == AnimationStatus.dismissed) {
+    disposeAll();
+    return;
+  }
+  late final AnimationStatusListener listener;
+  listener = (status) {
+    if (status == AnimationStatus.dismissed) {
+      routeAnimation.removeStatusListener(listener);
+      disposeAll();
+    }
+  };
+  routeAnimation.addStatusListener(listener);
 }

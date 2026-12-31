@@ -241,6 +241,7 @@ class _DormantVaultPageState extends State<DormantVaultPage> {
     final notesController = TextEditingController(text: existing?.notes ?? '');
     DateTime? activateBy = existing?.activateBy;
     String? errorText;
+    Animation<double>? routeAnim;
 
     final saved = await showGeneralDialog<bool>(
       context: context,
@@ -248,8 +249,10 @@ class _DormantVaultPageState extends State<DormantVaultPage> {
       barrierLabel: '取消',
       barrierColor: PilotThemeTokens.of(context).scrim,
       transitionDuration: PilotThemeTokens.motionDuration(context),
-      pageBuilder: (dialogContext, anim1, anim2) => StatefulBuilder(
-        builder: (context, setModalState) {
+      pageBuilder: (dialogContext, anim1, anim2) {
+        routeAnim = anim1;
+        return StatefulBuilder(
+          builder: (context, setModalState) {
           final tokens = PilotThemeTokens.of(context);
           final parsed = LpaClipboardParser.parse(lpaController.text);
           final predictedSize = parsed == null
@@ -437,91 +440,81 @@ class _DormantVaultPageState extends State<DormantVaultPage> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  Row(
+                  PilotAdaptiveRow(
+                    minWidth: 280,
+                    flexes: const [64, 36],
+                    spacing: 8,
+                    runSpacing: 10,
                     children: [
-                      Expanded(
-                        flex: 64,
-                        child: PilotLabeledField(
-                          label: '运营商',
-                          child: TextField(
-                            controller: carrierController,
-                            onChanged: (_) => setModalState(() {}),
-                          ),
+                      PilotLabeledField(
+                        label: '运营商',
+                        child: TextField(
+                          controller: carrierController,
+                          onChanged: (_) => setModalState(() {}),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        flex: 36,
-                        child: PilotLabeledField(
-                          label: '国家码',
-                          child: TextField(
-                            controller: countryController,
-                            style: tokens.tabularStyle(fontSize: 13),
-                            decoration: const InputDecoration(
-                              hintText: 'GB / HK / US',
-                            ),
+                      PilotLabeledField(
+                        label: '国家码',
+                        child: TextField(
+                          controller: countryController,
+                          style: tokens.tabularStyle(fontSize: 13),
+                          decoration: const InputDecoration(
+                            hintText: 'GB / HK / US',
                           ),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 10),
-                  Row(
+                  PilotAdaptiveRow(
+                    minWidth: 280,
+                    flexes: const [64, 36],
+                    spacing: 8,
+                    runSpacing: 10,
                     children: [
-                      Expanded(
-                        flex: 64,
-                        child: PilotLabeledField(
-                          label: '购入价格',
-                          child: TextField(
-                            controller: priceController,
-                            keyboardType:
-                                const TextInputType.numberWithOptions(
-                                  decimal: true,
-                                ),
-                            style: tokens.tabularStyle(fontSize: 13),
-                            decoration: const InputDecoration(hintText: '可选'),
+                      PilotLabeledField(
+                        label: '购入价格',
+                        child: TextField(
+                          controller: priceController,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
                           ),
+                          style: tokens.tabularStyle(fontSize: 13),
+                          decoration: const InputDecoration(hintText: '可选'),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        flex: 36,
-                        child: PilotLabeledField(
-                          label: '币种',
-                          child: TextField(
-                            controller: currencyController,
-                            style: tokens.tabularStyle(fontSize: 13),
-                            decoration: const InputDecoration(
-                              hintText: 'GBP / USD',
-                            ),
+                      PilotLabeledField(
+                        label: '币种',
+                        child: TextField(
+                          controller: currencyController,
+                          style: tokens.tabularStyle(fontSize: 13),
+                          decoration: const InputDecoration(
+                            hintText: 'GBP / USD',
                           ),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 10),
-                  Row(
+                  PilotAdaptiveRow(
+                    minWidth: 280,
+                    flexes: const [64, 36],
+                    spacing: 8,
+                    runSpacing: 10,
                     children: [
-                      Expanded(
-                        flex: 64,
-                        child: PilotLabeledField(
-                          label: '购买渠道 / 订单号',
-                          child: TextField(
-                            controller: sourceController,
-                            decoration: const InputDecoration(hintText: '可选'),
-                          ),
+                      PilotLabeledField(
+                        label: '购买渠道 / 订单号',
+                        child: TextField(
+                          controller: sourceController,
+                          decoration: const InputDecoration(hintText: '可选'),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        flex: 36,
-                        child: PilotLabeledField(
-                          label: '确认码 (CC)',
-                          child: TextField(
-                            controller: ccController,
-                            style: tokens.tabularStyle(fontSize: 13),
-                            decoration: const InputDecoration(hintText: '可选'),
-                          ),
+                      PilotLabeledField(
+                        label: '确认码 (CC)',
+                        child: TextField(
+                          controller: ccController,
+                          style: tokens.tabularStyle(fontSize: 13),
+                          decoration: const InputDecoration(hintText: '可选'),
                         ),
                       ),
                     ],
@@ -589,10 +582,11 @@ class _DormantVaultPageState extends State<DormantVaultPage> {
             ),
           );
         },
-      ),
+      );
+      },
     );
 
-    for (final c in [
+    disposeControllersAfterModal(routeAnim, [
       lpaController,
       nameController,
       carrierController,
@@ -602,9 +596,7 @@ class _DormantVaultPageState extends State<DormantVaultPage> {
       currencyController,
       ccController,
       notesController,
-    ]) {
-      c.dispose();
-    }
+    ]);
 
     if (saved == true) {
       await _reload();
@@ -850,14 +842,15 @@ class _DormantVaultPageState extends State<DormantVaultPage> {
     final sizeBytes = entry.predictedSizeBytes;
     final fitsFreeSpace =
         freeBytes != null && sizeBytes != null ? sizeBytes <= freeBytes : null;
+    final fitPct = (freeBytes != null && freeBytes > 0 && sizeBytes != null)
+        ? ((sizeBytes / freeBytes) * 100).round().clamp(1, 999)
+        : null;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: BorderRadius.circular(tokens.cardRadius),
-        border: Border.all(color: tokens.border),
+      decoration: tokens.elevatedCardDecoration(
+        radius: tokens.cardRadius,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -942,6 +935,56 @@ class _DormantVaultPageState extends State<DormantVaultPage> {
                 ),
             ],
           ),
+          if (entry.isDormant &&
+              freeBytes != null &&
+              sizeBytes != null &&
+              fitPct != null) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: tokens.recessedBayDecoration(radius: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '当前芯片装填预检',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        fitsFreeSpace == true
+                            ? '✓ 占可用闪存 $fitPct%'
+                            : '空间不足 ($fitPct%)',
+                        style: tokens.tabularStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: fitsFreeSpace == true
+                              ? tokens.success
+                              : tokens.danger,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  DualColorNvramBar(
+                    freeBytes: freeBytes,
+                    projectedBytes: sizeBytes,
+                    totalReferenceBytes: freeBytes,
+                    height: 6,
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (entry.sourceNote != null && entry.sourceNote!.isNotEmpty) ...[
             const SizedBox(height: 6),
             Text(
