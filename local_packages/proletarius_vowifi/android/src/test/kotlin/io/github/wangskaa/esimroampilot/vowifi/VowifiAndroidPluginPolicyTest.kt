@@ -364,6 +364,20 @@ class VowifiAndroidPluginPolicyTest {
     fun rfc8484WireDohCodecDecodesVodafoneDeCompressedCnameAndARecords() {
         val q = Rfc8484WireDohCodec.buildQuery("epdg.epc.mnc002.mcc262.pub.3gppnetwork.org", 1)
         assertNotNull(q)
+        // ARCOUNT = 1 and trailing 2 bytes carry DE /16 ECS prefix (88.134).
+        assertEquals(0x01, q!![11].toInt() and 0xFF)
+        assertEquals(88, q[q.size - 2].toInt() and 0xFF)
+        assertEquals(134, q[q.size - 1].toInt() and 0xFF)
+
+        val plainQ = Rfc8484WireDohCodec.buildQuery(
+            "epdg.epc.mnc002.mcc262.pub.3gppnetwork.org",
+            1,
+            includeEcs = false,
+        )
+        assertNotNull(plainQ)
+        assertEquals(0x00, plainQ!![11].toInt() and 0xFF)
+        assertEquals(q.size - 21, plainQ.size)
+
         val hex = "123481800001000300000000046570646703657063066d6e63303032066d" +
             "6363323632037075620b336770706e6574776f726b036f72670000010001" +
             "c00c000500010000001e001e0465706467036570630464727a310b766f64" +
@@ -378,5 +392,116 @@ class VowifiAndroidPluginPolicyTest {
         assertEquals("139.7.117.168", answers[1].hostAddress)
         assertTrue(Rfc8484WireDohCodec.isUsablePublicAddress(answers[0]))
         assertFalse(Rfc8484WireDohCodec.isUsablePublicAddress(InetAddress.getByName("198.18.0.48")))
+    }
+
+    @Test
+    fun autoRestorePrefsOnlyAcceptsEnabledBuiltinOmapiReaders() {
+        assertTrue(
+            VoWiFiAutoRestorePrefs.parseDesiredOnlineJson(
+                """{"enabled":true,"reader_id":"omapi:SIM1","line_key":"8949020000000000001"}""",
+            ),
+        )
+        assertFalse(
+            VoWiFiAutoRestorePrefs.parseDesiredOnlineJson(
+                """{"enabled":false,"reader_id":"omapi:SIM1","line_key":"8949020000000000001"}""",
+            ),
+        )
+        assertFalse(
+            VoWiFiAutoRestorePrefs.parseDesiredOnlineJson(
+                """{"enabled":true,"reader_id":"ble:redble","line_key":"8949020000000000001"}""",
+            ),
+        )
+        assertFalse(VoWiFiAutoRestorePrefs.parseDesiredOnlineJson(null))
+        assertFalse(VoWiFiAutoRestorePrefs.parseDesiredOnlineJson("{broken"))
+    }
+
+    @Test
+    fun hardAuthFailureCircuitBreakerSeparatesSimAndAccountRejectionsFromTransientNetworkErrors() {
+        assertTrue(
+            VoWiFiAutoRestorePrefs.isHardAuthOrSimFailure(
+                errorMessage = "SIM rejected AKA challenge: SIM status 6982",
+            ),
+        )
+        assertTrue(
+            VoWiFiAutoRestorePrefs.isHardAuthOrSimFailure(
+                errorMessage = "IKE_AUTH failed",
+                failureCode = "peer_notify_authentication_failed",
+            ),
+        )
+        assertTrue(
+            VoWiFiAutoRestorePrefs.isHardAuthOrSimFailure(
+                errorMessage = "Carrier reported EntitlementStatus=0 (disabled)",
+            ),
+        )
+        assertTrue(
+            VoWiFiAutoRestorePrefs.isHardAuthOrSimFailure(
+                errorMessage = "EAP failure from ePDG",
+                failureCode = "eap_failure",
+            ),
+        )
+
+        // Transient DNS / NAT-T / timeout errors must NEVER trip the permanent circuit breaker.
+        assertFalse(
+            VoWiFiAutoRestorePrefs.isHardAuthOrSimFailure(
+                errorMessage = "IKE_SA_INIT exchange timed out waiting for ePDG response",
+            ),
+        )
+        assertFalse(
+            VoWiFiAutoRestorePrefs.isHardAuthOrSimFailure(
+                errorMessage = "Unable to resolve host epdg.epc.mnc002.mcc262.pub.3gppnetwork.org",
+            ),
+        )
+        assertFalse(
+            VoWiFiAutoRestorePrefs.isHardAuthOrSimFailure(
+                errorMessage = "IMS incoming SIP listener ended: connection reset by peer",
+            ),
+        )
+    }
+
+    @Test
+    fun intentionalForegroundStopDoesNotTriggerImmediateDestroyRevivalLoop() {
+        // Intentional stop (e.g., transient IKE timeout teardown waiting for 15-min Doze pulse)
+        // MUST NOT overwrite the 15-min heartbeat alarm with a 2.5s revival storm.
+        assertFalse(
+            VoWiFiEngineForegroundService.shouldReviveOnDestroy(
+                desiredOnline = true,
+                wasStoppedIntentionally = true,
+            ),
+        )
+        // Unexpected OS kill while desired online MUST schedule self-revival.
+        assertTrue(
+            VoWiFiEngineForegroundService.shouldReviveOnDestroy(
+                desiredOnline = true,
+                wasStoppedIntentionally = false,
+            ),
+        )
+        assertFalse(
+            VoWiFiEngineForegroundService.shouldReviveOnDestroy(
+                desiredOnline = false,
+                wasStoppedIntentionally = false,
+            ),
+        )
+
+        // Consecutive revivals within 60s coerce to 15-min heartbeat instead of 2.5s spin.
+        val first = VoWiFiKeepaliveAlarm.resolveReviveDelayMillis(
+            nowElapsedMs = 100_000L,
+            previousFastReviveElapsedMs = 0L,
+        )
+        assertEquals(VoWiFiKeepaliveAlarm.TASK_REMOVED_REVIVE_DELAY_MS, first.first)
+        assertTrue(first.second)
+
+        val secondWithinCooldown = VoWiFiKeepaliveAlarm.resolveReviveDelayMillis(
+            nowElapsedMs = 115_000L,
+            previousFastReviveElapsedMs = 100_000L,
+        )
+        assertEquals(VoWiFiKeepaliveAlarm.HEARTBEAT_INTERVAL_MS, secondWithinCooldown.first)
+        assertFalse(secondWithinCooldown.second)
+
+        val afterCooldown = VoWiFiKeepaliveAlarm.resolveReviveDelayMillis(
+            nowElapsedMs = 170_000L,
+            previousFastReviveElapsedMs = 100_000L,
+        )
+        assertEquals(VoWiFiKeepaliveAlarm.TASK_REMOVED_REVIVE_DELAY_MS, afterCooldown.first)
+        assertTrue(afterCooldown.second)
     }
 }

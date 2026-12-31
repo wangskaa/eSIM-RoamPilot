@@ -3,7 +3,7 @@
 <p align="center">
   <b>Full-Channel eSIM & Physical SIM Manager · Native Android VoWiFi Call & SMS Console · Card Asset Vault & Keep-Alive Ledger · Multi-Domain Environment Orchestration & Remote Gateway</b><br/>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/Release-v1.1.5-0ea5e9?style=flat-square" alt="Release v1.1.5" />
+  <img src="https://img.shields.io/badge/Release-v1.1.6-0ea5e9?style=flat-square" alt="Release v1.1.6" />
   <a href="https://github.com/iebb/NekokoLPA2"><img src="https://img.shields.io/badge/Upstream-NekokoLPA2-6E56CF?style=flat-square" alt="Based on NekokoLPA2" /></a>
 </p>
 
@@ -23,7 +23,7 @@
 
 | Domain | Core Capabilities |
 | :--- | :--- |
-| **1. Full-Channel Android VoWiFi** | Brings up overseas carrier Wi-Fi Calling via built-in OMAPI SIM slots, external USB CCID readers, and BLE Bluetooth readers; releases logical SIM channels immediately after AKA authentication; includes 3-second pre-flight diagnostics, physical Wi-Fi VPN-TUN bypass, and GSMA TS.43 `ap2004` E911 WebSheet registration; provides an inline Home status card + a dedicated 4-tab console (Connection Logs & USSD / SMS Inbox & OTP Extraction / Plain-Text Keypad & Voice Calls / Per-`ICCID` Isolated Configuration) with steady long-lived keep-alive. |
+| **1. Full-Channel Android VoWiFi** | Brings up overseas carrier Wi-Fi Calling via built-in OMAPI SIM slots, external USB CCID readers, and BLE Bluetooth readers; releases logical SIM channels immediately after AKA authentication; includes 3-second pre-flight diagnostics, physical Wi-Fi VPN-TUN bypass with domestic IP-literal RFC 7871 Geo-DNS resolution, and GSMA TS.43 `ap2004` E911 WebSheet registration; provides an inline Home status card + a dedicated 4-tab console (Connection Logs & USSD / SMS Inbox & OTP Extraction / Plain-Text Keypad & Voice Calls / Per-`ICCID` Isolated Configuration) with Doze anti-zombie pulse and unattended background self-healing. |
 | **2. Full-Channel LPA, Physical SIM & PIN Management** | Supports Android OMAPI (including `SE0/SE1` dual-chip switching), USB CCID, BLE Bluetooth readers, QRTR / SE HAL, remote readers, and desktop PC/SC; probes non-eUICC physical SIMs and reads on-card SMS; provides Android Keystore hardware-encrypted SIM PIN / PUK custody with silent auto-unlock before launching VoWiFi. |
 | **3. Card Asset Vault, Keep-Alive & Anti-Delete Suite** | **Pending LPA Vault** (hardware-encrypted custody for uninstalled `LPA:1$...` activation codes and expiry deadlines, linked with remaining eUICC storage estimation); **Keep-Alive Ledger** (dynamically extends cycles from the actual completion date, synced bidirectionally with expiry tags and scheduled keep-alive jobs); **Account Binding Registry** (strong pre-delete warnings to prevent accidental removal); **Android Home Screen Keep-Alive Widget**. |
 | **4. Multi-Domain Network & Location Orchestration** | Atomically coordinates **Physical SIM Profile + Local Proxy Controller Node (with per-`ICCID` dedicated binding) + Developer Mock Location Injection** upon switching cards; built-in **Roaming Data Guardian** automatically disables cellular data to prevent unexpected roaming charges, with full snapshot rollback after temporary sessions. |

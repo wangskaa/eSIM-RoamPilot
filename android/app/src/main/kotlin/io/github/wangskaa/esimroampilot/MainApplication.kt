@@ -5,11 +5,29 @@ import android.content.Context
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.embedding.engine.dart.DartExecutor
+import io.github.wangskaa.esimroampilot.vowifi.VoWiFiAutoRestorePrefs
+import io.github.wangskaa.esimroampilot.vowifi.VoWiFiEngineForegroundService
+import io.github.wangskaa.esimroampilot.vowifi.VoWiFiKeepaliveAlarm
 
 class MainApplication : Application() {
     companion object {
         const val FLUTTER_ENGINE_ID = "nlpa2_multi_engine"
         private val engineLock = Any()
+
+        internal fun startVoWiFiAutoRestoreForegroundSafely(context: Context) {
+            GatewayAlarmPolicy.startRecoverySafely(
+                startForegroundRecovery = {
+                    VoWiFiEngineForegroundService.startOrUpdate(
+                        context,
+                        title = "SimPilot · Wi-Fi 通话恢复中",
+                        text = "正在自动恢复后台会话…",
+                        inCall = false,
+                        action = VoWiFiEngineForegroundService.ACTION_START,
+                    )
+                },
+            )
+            VoWiFiKeepaliveAlarm.scheduleHeartbeat(context)
+        }
 
         /**
          * Lazily creates and caches the shared [FlutterEngine] for the `m` flavor.
@@ -48,13 +66,25 @@ class MainApplication : Application() {
         super.onCreate()
         if (BuildConfig.FLAVOR != "m") return
 
-        if (GatewayBootReceiver.shouldStartBackgroundService(this)) {
+        VoWiFiKeepaliveAlarm.setColdRestoreWakeHook { ctx ->
+            ensureFlutterEngine(ctx)
+            startVoWiFiAutoRestoreForegroundSafely(ctx)
+        }
+
+        val shouldStartGateway = GatewayBootReceiver.shouldStartBackgroundService(this)
+        val shouldRestoreVoWiFi = VoWiFiAutoRestorePrefs.isDesiredOnline(this)
+
+        if (shouldStartGateway) {
             ensureFlutterEngine(this)
             GatewayAlarmPolicy.startRecoverySafely(
                 startForegroundRecovery = {
                     RemoteGatewayForegroundService.start(this)
                 },
             )
+        }
+        if (shouldRestoreVoWiFi) {
+            ensureFlutterEngine(this)
+            startVoWiFiAutoRestoreForegroundSafely(this)
         }
     }
 }

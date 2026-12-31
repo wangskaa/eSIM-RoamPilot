@@ -33,6 +33,7 @@ import 'omapi_apdu_bridge.dart';
 import 'reader_lease.dart';
 import 'settings_store.dart';
 import 'subscriber_number.dart';
+import 'vowifi_auto_restore.dart';
 import 'vowifi_log_store.dart';
 
 class VoWifiService extends ChangeNotifier {
@@ -207,7 +208,22 @@ class VoWifiService extends ChangeNotifier {
     }
   }
 
+  bool _preserveAutoRestoreNextStartError = false;
+  bool _preserveAutoRestoreNextStop = false;
+
+  Future<void> startForAutoRestore(Map<String, dynamic> configuration) {
+    _preserveAutoRestoreNextStartError = true;
+    return start(configuration);
+  }
+
+  Future<void> stopPreservingAutoRestore() {
+    _preserveAutoRestoreNextStop = true;
+    return stop();
+  }
+
   Future<void> start(Map<String, dynamic> configuration) async {
+    final preserveAutoRestoreOnError = _preserveAutoRestoreNextStartError;
+    _preserveAutoRestoreNextStartError = false;
     if (active || busy) {
       throw StateError('A Wi-Fi calling session is already active');
     }
@@ -356,7 +372,23 @@ class VoWifiService extends ChangeNotifier {
         level: VoWifiLogLevel.success,
       );
       if (card['iccid'] is String && (card['iccid'] as String).isNotEmpty) {
-        _lineKey = card['iccid'] as String;
+        final detectedIccid = card['iccid'] as String;
+        if (preserveAutoRestoreOnError &&
+            VoWifiSessionOwner.isLikelyIccid(initialLineKey) &&
+            VoWifiSessionOwner.isLikelyIccid(detectedIccid) &&
+            VoWifiSessionOwner.canonicalIccid(initialLineKey) !=
+                VoWifiSessionOwner.canonicalIccid(detectedIccid)) {
+          VoWifiLogStore.instance.add(
+            'CONN',
+            '检测到本机卡槽启用卡片已切换 (${VoWifiLogStore.maskTail(initialLineKey)} -> ${VoWifiLogStore.maskTail(detectedIccid)})，已自动取消旧卡后台 Wi-Fi 通话恢复',
+            level: VoWifiLogLevel.info,
+          );
+          await VoWifiAutoRestoreStore.disarm();
+          _preserveAutoRestoreNextStop = false;
+          _cancelStart = true;
+          return;
+        }
+        _lineKey = detectedIccid;
         var resolvedAlias = VoWifiSessionOwner.instance.aliasForIccid(_lineKey);
         if (resolvedAlias == null || resolvedAlias.isEmpty) {
           try {
@@ -506,7 +538,13 @@ class VoWifiService extends ChangeNotifier {
       startingDone.complete();
       busy = _stopping != null;
       if (_cancelStart) {
+        final keepDesired =
+            preserveAutoRestoreOnError &&
+            !VoWifiAutoRestoreStore.isHardAuthOrSimFailure(error);
         // stop is allowed to retry if the native engine could not be stopped.
+        if (keepDesired) {
+          _preserveAutoRestoreNextStop = true;
+        }
         unawaited(stop().catchError((Object _) {}));
       }
       _changed();
@@ -514,6 +552,16 @@ class VoWifiService extends ChangeNotifier {
   }
 
   Future<void> stop({bool suspended = false}) {
+    final preserveAutoRestore = _preserveAutoRestoreNextStop;
+    _preserveAutoRestoreNextStop = false;
+    final disarmAutoRestore = !suspended && !preserveAutoRestore;
+    if (disarmAutoRestore) {
+      unawaited(
+        VoWifiAutoRestoreStore.disarm().catchError((Object e, StackTrace st) {
+          logSwallowed(_log, 'disarmVoWifiAutoRestoreOnStop', e, st);
+        }),
+      );
+    }
     _cancelStart = true;
     _statusRevision++;
     // Let the physical APDU finish, but stop the remaining commands in its
@@ -526,7 +574,10 @@ class VoWifiService extends ChangeNotifier {
     final completion = Completer<void>();
     _stopping = completion.future;
     unawaited(
-      _stop(suspended: suspended).then(
+      _stop(
+        suspended: suspended,
+        disarmAutoRestore: disarmAutoRestore,
+      ).then(
         (_) {
           _stopping = null;
           busy = false;
@@ -544,14 +595,27 @@ class VoWifiService extends ChangeNotifier {
     return completion.future;
   }
 
-  Future<void> _stop({required bool suspended}) async {
+  Future<void> _stop({
+    required bool suspended,
+    bool disarmAutoRestore = false,
+  }) async {
     busy = true;
     _changed();
     try {
+      if (disarmAutoRestore) {
+        try {
+          await VoWifiAutoRestoreStore.disarm();
+        } catch (e, st) {
+          logSwallowed(_log, 'awaitDisarmVoWifiAutoRestoreOnStop', e, st);
+        }
+      }
       if (_nativeMayBeRunning) {
         // Keep the SIM reservation if native stop fails: the engine may still
         // authenticate. Releasing the reader in that case would be unsafe.
-        await _invoke('stop', null);
+        await _invoke(
+          'stop',
+          disarmAutoRestore ? <String, dynamic>{'disarm_auto_restore': true} : null,
+        );
         _nativeMayBeRunning = false;
       }
       // Native cancellation wakes a pending readCard/Start callback first;
@@ -976,6 +1040,14 @@ class VoWifiService extends ChangeNotifier {
       }
       return null;
     }
+    if (call.method == 'autoRestoreTick') {
+      unawaited(
+        VoWifiAutoRestoreService.instance.restoreIfDesired(
+          trigger: 'doze_pulse',
+        ),
+      );
+      return true;
+    }
     throw MissingPluginException('Unknown Wi-Fi calling callback');
   }
 
@@ -1008,7 +1080,18 @@ class VoWifiService extends ChangeNotifier {
     _statusQueryError = null;
     status = event;
     if (registered) {
+      final firstRegistration = _registeredSince == null;
       _registeredSince ??= DateTime.now();
+      if (firstRegistration && PlatformX.isAndroid && isOmapiTransport) {
+        unawaited(
+          VoWifiAutoRestoreStore.arm(
+            readerId: reader.id,
+            lineKey: _lineKey,
+          ).catchError((Object e, StackTrace st) {
+            logSwallowed(_log, 'armVoWifiAutoRestore', e, st);
+          }),
+        );
+      }
     } else {
       _registeredSince = null;
     }
@@ -1062,12 +1145,36 @@ class VoWifiService extends ChangeNotifier {
       if (error == _statusError) error = null;
       _statusError = null;
     }
+    if (phase == 'failed' &&
+        event['terminal'] == true &&
+        event['retrying'] != true) {
+      final diag = event['ike_auth_diagnostic'];
+      final diagCode = diag is Map ? diag['failure_code']?.toString() : null;
+      if (VoWifiAutoRestoreStore.isHardAuthOrSimFailure(
+        error,
+        failureCode: diagCode,
+      )) {
+        VoWifiLogStore.instance.add(
+          'CONN',
+          '检测到卡片或鉴权终端硬拒绝，已熔断后台自动重连以保护 SIM 卡',
+          level: VoWifiLogLevel.warn,
+        );
+        unawaited(
+          VoWifiAutoRestoreStore.disarm().catchError((Object e, StackTrace st) {
+            logSwallowed(_log, 'disarmVoWifiAutoRestoreOnHardFail', e, st);
+          }),
+        );
+      }
+    }
     _changed();
     // The engine may retry a failed IKE/IMS connection under this lease.
     // Only a confirmed native stop/suspension triggers automatic release.
     if (const {'stopped', 'suspended'}.contains(phase) &&
         _nativeMayBeRunning &&
         _stopping == null) {
+      if (phase == 'suspended') {
+        _preserveAutoRestoreNextStop = true;
+      }
       unawaited(
         stop(suspended: phase == 'suspended').catchError((Object _) {}),
       );
@@ -1204,16 +1311,10 @@ class VoWifiService extends ChangeNotifier {
           '排查提示：当前已启用 SOCKS5 代理且卡在 IKE_SA_INIT 握手超时，通常表示所选代理节点不支持 UDP 转发（端口 500/4500）或出口地区受限，建议切换支持 UDP 的目标归属地节点或检查代理分流规则。',
           level: VoWifiLogLevel.warn,
         );
-      }
-      final currentMcc = status['mcc']?.toString() ?? '';
-      final currentEpdg =
-          (newEpdg.isNotEmpty ? newEpdg : (_lastLoggedEpdg ?? '')).toLowerCase();
-      if (effectiveStage == 'ike_sa_init' &&
-          isTimeout &&
-          (currentMcc == '262' || currentEpdg.contains('.mcc262.'))) {
+      } else if (!proxyEnabled && effectiveStage == 'ike_sa_init' && isTimeout) {
         VoWifiLogStore.instance.add(
           'IKEv2',
-          '排查提示：德国运营商（如 Vodafone DE 262-02）严格封锁非德国出口 IP；请在代理软件选择支持 UDP 的德国 (DE) 节点（确保 +.mcc262.pub.3gppnetwork.org 走代理而非 DIRECT），并在配置中填入本地 SOCKS5 端口。',
+          '排查提示：直连 IKE_SA_INIT 握手超时，若当前运营商网关锁归属国出口 IP（如 giffgaff / 3HK / Skinny / Orange FR），请在代理软件选择支持 UDP 的归属国节点并在配置中填入本地 SOCKS5 端口。',
           level: VoWifiLogLevel.warn,
         );
       }
@@ -1263,6 +1364,23 @@ class VoWifiService extends ChangeNotifier {
     assert(!active, 'Stop the native engine before disposing its SIM bridge');
     _disposed = true;
     _channel.setMethodCallHandler(null);
+    if (_channel.name == 'proletarius/vowifi' &&
+        (VoWifiSessionOwner.instance.service == null ||
+            identical(VoWifiSessionOwner.instance.service, this))) {
+      if (PlatformX.isAndroid) {
+        _channel.setMethodCallHandler((MethodCall call) async {
+          if (call.method == 'autoRestoreTick') {
+            unawaited(
+              VoWifiAutoRestoreService.instance.restoreIfDesired(
+                trigger: 'doze_pulse',
+              ),
+            );
+            return true;
+          }
+          return null;
+        });
+      }
+    }
     super.dispose();
   }
 }

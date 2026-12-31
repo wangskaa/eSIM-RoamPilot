@@ -703,13 +703,21 @@ class _ProfilesScreenState extends State<ProfilesScreen>
       setState(() {});
     }
     if (released) {
-      // Resume deferred eSIM notifications outside the SIM reservation zone.
+      // Resume deferred eSIM notifications outside the SIM reservation zone,
+      // and auto-load profiles if the app opened while VoWiFi held the reader.
       Zone.root.run(() {
-        unawaited(
-          _loadPendingNotificationCount().catchError((Object error) {
-            _log.warning('Post-Wi-Fi-calling notification refresh failed');
-          }),
-        );
+        if (_profiles == null &&
+            _selectedReader != null &&
+            AppSettings().autoLoadProfiles &&
+            _isAppInForeground) {
+          unawaited(_listProfiles());
+        } else {
+          unawaited(
+            _loadPendingNotificationCount().catchError((Object error) {
+              _log.warning('Post-Wi-Fi-calling notification refresh failed');
+            }),
+          );
+        }
       });
     }
   }
@@ -1803,7 +1811,11 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     bool persistSelection = true,
     bool rethrowError = false,
   }) async {
-    if (_voWifiOwnsReader) return;
+    // When VoWiFi already owns a reader on a headless background engine before
+    // MainActivity ever opened (_readers is still empty), allow read-only
+    // reader discovery to populate SIM tabs & persisted EID without auto-loading
+    // APDU profile lists.
+    if (_voWifiOwnsReader && _readers.isNotEmpty) return;
     if (!skipLoading && mounted) {
       setState(() {
         _loading = true;
@@ -1994,7 +2006,7 @@ class _ProfilesScreenState extends State<ProfilesScreen>
             _unsupportedFallbackDetails = null;
           }
         });
-        if (autoLoad && shouldAutoLoad) {
+        if (autoLoad && shouldAutoLoad && !_voWifiLocksSelectedReader) {
           await _listProfiles();
         }
       }
@@ -7402,6 +7414,34 @@ class _ProfilesScreenState extends State<ProfilesScreen>
     }
 
     if (!_isSwitching && (_profiles == null && !_loading || _eid == null)) {
+      if (_voWifiLocksSelectedReader &&
+          reader != null &&
+          (PlatformX.isAndroid || PlatformX.isIOS) &&
+          VoWifiService.supports(reader)) {
+        return Column(
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(padding, 10, padding, 6),
+              child: HomeVoWifiCard(
+                adapter: _adapter,
+                reader: reader,
+                profiles: const <EuiccProfile>[],
+                isSwitchingProfile: _isSwitching,
+                onOpenConsole: _openVoWifi,
+              ),
+            ),
+            Expanded(
+              child: NotLoadedState(
+                onLoad: () async {
+                  if (await _confirmStopVoWifiAndContinue()) {
+                    await _listProfiles();
+                  }
+                },
+              ),
+            ),
+          ],
+        );
+      }
       return NotLoadedState(onLoad: _listProfiles);
     }
 

@@ -2,6 +2,18 @@
 
 All notable changes to **eSIM-RoamPilot** are documented in this file.
 
+## [v1.1.6] - 2026-12-31
+
+### English
+
+1. **Doze Screen-Off Anti-Zombie Pulse & Unattended VoWiFi Self-Healing**: Added a 15-minute monotonic (`ELAPSED_REALTIME_WAKEUP`) Doze keep-alive pulse (`VoWiFiKeepaliveAlarm`) that periodically unfreezes OEM cgroup freezers, detects physical Wi-Fi interface shifts while screen-off, and automatically revives built-in `omapi:*` Wi-Fi Calling sessions across reboots, OTA package updates, and unexpected OEM background kills; includes an intentional-stop guard with a 60-second fast-revival cooldown (preventing rapid offline wake loops), terminal SIM/AKA/Entitlement hard-rejection circuit breaking (`SIM 69xx/98xx`, `EAP failure`, `EntitlementStatus=0/2`) with user alert notifications, `OMAPI_SESSION_CORRUPTED` poison-lock halting, physical-slot `ICCID` change verification (preventing stale auto-restore or cross-card config writes after switching cards), automatic pause/resume across 5-minute temporary OTP switches, synchronous alarm cancellation on manual disconnect, and immediate Home-screen live VoWiFi card mounting after headless background recovery.
+2. **Domestic IP-Literal DoH + RFC 7871 `/16` Regional ECS for Geo-DNS Carriers**: Upgraded Android `NOT_VPN` physical Wi-Fi resolution, Go `mobilecore` Fake-IP DoH fallback, and 3-second pre-flight diagnostics to race domestic IP-literal RFC 8484 DoH (`https://1.12.12.12/dns-query` and `https://120.53.53.53/dns-query`) carrying privacy-safe `/16` country carrier prefixes (RFC 7871 EDNS0 Client Subnet across 35+ roaming `MCC`s); resolves Geo-DNS-restricted ePDGs such as Vodafone Germany (`262-02` -> `139.7.117.169 / 170`) directly over domestic Wi-Fi in `~180ms` without relying on SNI-reset overseas DoH hosts or requiring a German proxy node; bound pre-flight DoH probing strictly to the active physical/SOCKS5 bridge and added automatic `1.4s` post-switch reader-busy retry in pre-flight checks.
+
+### 简体中文
+
+1. **Doze 息屏防假死脉冲与异常中断后台自愈重连**：新增基于单调时钟（`ELAPSED_REALTIME_WAKEUP`）的 15 分钟低功耗 Doze 保活脉冲（`VoWiFiKeepaliveAlarm`），息屏期间定时唤醒解冻厂商进程冻结器、探测底层物理网卡漂移，并在整机重启、应用覆盖升级或后台进程被异常回收后无头自动重连本机 `omapi:*` 卡槽 Wi-Fi 通话；内置主动停服识别与 60 秒快速复活冷却保护（杜绝无网离线态高频唤醒环）、SIM/AKA/Entitlement 终端硬拒绝（`SIM 69xx/98xx`、`EAP failure`、`EntitlementStatus=0/2`）自动熔断通知与保卡机制、`OMAPI_SESSION_CORRUPTED` 毒化锁停机保护、物理卡槽启用 `ICCID` 变更校验（防止离线切卡后误恢复旧卡或串写配置）、5 分钟临时切卡接码期间自动礼让与回切主卡无感续连、手动断开瞬间同步撤除唤醒闹钟，以及无头自愈后首次打开首页直显实时在线通话舱。
+2. **国内 IP 字面量 DoH + RFC 7871 `/16` 国家网段 ECS 穿透 Geo-DNS 锁区**：在 Android 底层物理 Wi-Fi 直连桥、Go `mobilecore` Fake-IP 兜底与 3 秒链路体检中统一接入国内 IP 字面量 RFC 8484 DoH（`https://1.12.12.12/dns-query`、`https://120.53.53.53/dns-query`），按 `35+` 个主流漫游 `MCC` 自动附带零用户隐私的 `/16` 运营商公网网段（RFC 7871 EDNS0 Client Subnet）；无需域名引导、完全不受海外 DoH TLS SNI 连接重置影响，国内直连免代理 `~180ms` 即可稳定解析德国 Vodafone DE（`262-02` -> `139.7.117.169 / 170`）等 Geo-DNS 隐藏网关并一键直连拉起；同步将链路体检 DoH 严格绑定至物理网卡桥，并为切卡后立即点击链路体检补齐 `1.4s` 读卡器忙自动退避重试。
+
 ## [v1.1.5] - 2026-12-31
 
 ### English

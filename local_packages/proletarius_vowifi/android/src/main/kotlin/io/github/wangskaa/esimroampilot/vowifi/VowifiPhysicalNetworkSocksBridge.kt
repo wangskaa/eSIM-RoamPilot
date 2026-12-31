@@ -111,6 +111,58 @@ internal interface PhysicalDatagramTransport {
 }
 
 internal object Rfc8484WireDohCodec {
+    private val MCC_REGEX = Regex("""\.mcc(\d{3})\.""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Public carrier /16 IPv4 prefixes per 3GPP MCC for RFC 7871 EDNS0 Client Subnet.
+     * Passing a country-matching /16 ECS prefix (0 user-IP bits) allows domestic
+     * IP-literal DoH resolvers (such as 1.12.12.12 / 120.53.53.53) to obtain
+     * authoritative Geo-DNS ePDG records (e.g. Vodafone DE 262-02 -> 139.7.117.169)
+     * directly over CN physical Wi-Fi without relying on GFW-reset overseas DoH hosts.
+     */
+    fun ecsIpv4PrefixForHost(host: String): ByteArray? {
+        val mcc = MCC_REGEX.find(host)?.groupValues?.getOrNull(1) ?: return null
+        val pair: Pair<Int, Int> = when (mcc) {
+            "262" -> 88 to 134 // Germany (Vodafone / Telekom DE)
+            "234", "235" -> 82 to 132 // UK
+            "208" -> 80 to 12 // France
+            "204" -> 62 to 140 // Netherlands
+            "222" -> 83 to 224 // Italy
+            "214" -> 88 to 1 // Spain
+            "228" -> 178 to 192 // Switzerland
+            "232" -> 77 to 116 // Austria
+            "206" -> 81 to 240 // Belgium
+            "240" -> 90 to 224 // Sweden
+            "238" -> 80 to 62 // Denmark
+            "242" -> 88 to 88 // Norway
+            "244" -> 91 to 152 // Finland
+            "260" -> 83 to 8 // Poland
+            "268" -> 85 to 240 // Portugal
+            "272" -> 86 to 40 // Ireland
+            "202" -> 94 to 64 // Greece
+            "230" -> 89 to 24 // Czechia
+            "216" -> 84 to 0 // Hungary
+            "226" -> 86 to 120 // Romania
+            "248" -> 90 to 190 // Estonia
+            "310", "311", "312" -> 172 to 56 // USA
+            "302" -> 24 to 114 // Canada
+            "454" -> 14 to 136 // Hong Kong
+            "455" -> 202 to 175 // Macau
+            "466" -> 111 to 240 // Taiwan
+            "525" -> 116 to 14 // Singapore
+            "440", "441" -> 126 to 0 // Japan
+            "450" -> 175 to 223 // South Korea
+            "505" -> 1 to 128 // Australia
+            "530" -> 122 to 56 // New Zealand
+            "502" -> 121 to 120 // Malaysia
+            "520" -> 49 to 228 // Thailand
+            "515" -> 112 to 198 // Philippines
+            "510" -> 36 to 64 // Indonesia
+            else -> return null
+        }
+        return byteArrayOf(pair.first.toByte(), pair.second.toByte())
+    }
+
     fun isUsablePublicAddress(addr: InetAddress): Boolean {
         if (addr.isAnyLocalAddress ||
             addr.isLoopbackAddress ||
@@ -132,12 +184,18 @@ internal object Rfc8484WireDohCodec {
         return true
     }
 
-    fun buildQuery(host: String, qtype: Int): ByteArray? {
+    fun buildQuery(
+        host: String,
+        qtype: Int,
+        includeEcs: Boolean = true,
+    ): ByteArray? {
         val trimmed = host.trim().trimEnd('.')
         if (trimmed.isEmpty()) return null
-        val out = ByteArrayOutputStream(64)
-        // 12-byte header: ID=0x1234, Flags=0x0100 (RD=1), QDCOUNT=1
-        out.write(byteArrayOf(0x12, 0x34, 0x01, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0))
+        val ecsPrefix = if (includeEcs) ecsIpv4PrefixForHost(trimmed) else null
+        val arCountByte: Byte = if (ecsPrefix != null) 0x01 else 0x00
+        val out = ByteArrayOutputStream(80)
+        // 12-byte header: ID=0x1234, Flags=0x0100 (RD=1), QDCOUNT=1, ARCOUNT=0/1
+        out.write(byteArrayOf(0x12, 0x34, 0x01, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, arCountByte))
         for (label in trimmed.split('.')) {
             val bytes = label.toByteArray(StandardCharsets.US_ASCII)
             if (bytes.isEmpty() || bytes.size > 63) return null
@@ -149,6 +207,25 @@ internal object Rfc8484WireDohCodec {
         out.write(qtype and 0xFF)
         out.write(0x00)
         out.write(0x01) // IN
+        if (ecsPrefix != null && ecsPrefix.size == 2) {
+            // RFC 6891 OPT RR (type=41, UDP size=4096) + RFC 7871 ECS (option=8, IPv4 /16)
+            out.write(
+                byteArrayOf(
+                    0x00,
+                    0x00, 0x29,
+                    0x10, 0x00,
+                    0x00, 0x00, 0x00, 0x00,
+                    0x00, 0x0A,
+                    0x00, 0x08,
+                    0x00, 0x06,
+                    0x00, 0x01,
+                    0x10,
+                    0x00,
+                    ecsPrefix[0],
+                    ecsPrefix[1],
+                ),
+            )
+        }
         return out.toByteArray()
     }
 
@@ -266,7 +343,7 @@ internal class AndroidNotVpnDatagramTransport(
     }
 
     private fun querySingleWireDoh(
-        network: Network,
+        network: Network?,
         endpoint: String,
         b64: String,
         qtype: Int,
@@ -274,10 +351,11 @@ internal class AndroidNotVpnDatagramTransport(
         var conn: HttpURLConnection? = null
         return try {
             val url = URL("$endpoint?dns=$b64")
-            conn = (network.openConnection(url) as? HttpURLConnection) ?: return null
+            val opened = if (network != null) network.openConnection(url) else url.openConnection()
+            conn = (opened as? HttpURLConnection) ?: return null
             conn.requestMethod = "GET"
-            conn.connectTimeout = 2_200
-            conn.readTimeout = 2_200
+            conn.connectTimeout = 2_400
+            conn.readTimeout = 2_400
             conn.setRequestProperty("Accept", "application/dns-message")
             if (conn.responseCode != 200) return null
             val raw = conn.inputStream.use { inp ->
@@ -301,55 +379,98 @@ internal class AndroidNotVpnDatagramTransport(
         }
     }
 
+    private fun raceWireDohEndpoints(
+        network: Network?,
+        endpoints: List<String>,
+        b64: String,
+        qtype: Int,
+        timeoutMs: Long = 2_600L,
+    ): InetAddress? {
+        if (endpoints.isEmpty()) return null
+        if (endpoints.size == 1) {
+            return querySingleWireDoh(network, endpoints[0], b64, qtype)
+        }
+        val winner = java.util.concurrent.LinkedBlockingQueue<Any>(endpoints.size)
+        for (endpoint in endpoints) {
+            Thread({
+                val addr = querySingleWireDoh(network, endpoint, b64, qtype)
+                winner.offer(addr ?: NO_DOH_ANSWER)
+            }, "vowifi-doh-race").apply {
+                isDaemon = true
+                start()
+            }
+        }
+        var remaining = endpoints.size
+        val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
+        while (remaining > 0) {
+            val waitMs = (deadline - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(1L)
+            val item = winner.poll(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS) ?: break
+            remaining -= 1
+            if (item is InetAddress) return item
+        }
+        return null
+    }
+
     private fun resolveViaPhysicalDoh(network: Network, host: String): InetAddress? {
         val lower = host.lowercase()
         val isGermanGeo = lower.contains(".mcc262.")
+        // Domestic IP-literal DoH endpoints (1.12.12.12 / 120.53.53.53) require
+        // zero DNS bootstrap, never hit GFW TLS SNI resets on physical CN Wi-Fi,
+        // and honor RFC 7871 EDNS0 Client Subnet to resolve Geo-DNS carriers
+        // such as Vodafone DE (262-02 -> 139.7.117.169/170) in ~200ms.
         val primaryEndpoints = if (isGermanGeo) {
             listOf(
+                "https://1.12.12.12/dns-query",
+                "https://120.53.53.53/dns-query",
                 "https://doh.ffmuc.net/dns-query",
-                "https://dnsforge.de/dns-query",
             )
         } else {
-            listOf("https://223.5.5.5/dns-query")
+            listOf(
+                "https://1.12.12.12/dns-query",
+                "https://223.5.5.5/dns-query",
+            )
         }
         val secondaryEndpoints = if (isGermanGeo) {
-            listOf("https://223.5.5.5/dns-query")
+            listOf(
+                "https://dnsforge.de/dns-query",
+                "https://223.5.5.5/dns-query",
+            )
         } else {
             listOf(
+                "https://120.53.53.53/dns-query",
                 "https://doh.ffmuc.net/dns-query",
                 "https://dnsforge.de/dns-query",
             )
         }
         for (qtype in intArrayOf(1, 28)) {
-            val query = Rfc8484WireDohCodec.buildQuery(host, qtype) ?: continue
-            val b64 = Base64.getUrlEncoder().withoutPadding().encodeToString(query)
-            if (primaryEndpoints.size > 1) {
-                val winner = java.util.concurrent.LinkedBlockingQueue<Any>(primaryEndpoints.size)
-                for (endpoint in primaryEndpoints) {
-                    Thread({
-                        val addr = querySingleWireDoh(network, endpoint, b64, qtype)
-                        winner.offer(addr ?: NO_DOH_ANSWER)
-                    }, "vowifi-doh-race").apply {
-                        isDaemon = true
-                        start()
-                    }
-                }
-                var remaining = primaryEndpoints.size
-                val deadline = android.os.SystemClock.elapsedRealtime() + 2_500L
-                while (remaining > 0) {
-                    val waitMs = (deadline - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(1L)
-                    val item = winner.poll(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS) ?: break
-                    remaining -= 1
-                    if (item is InetAddress) return item
-                }
-            } else {
-                for (endpoint in primaryEndpoints) {
-                    querySingleWireDoh(network, endpoint, b64, qtype)?.let { return it }
+            val queryWithEcs = Rfc8484WireDohCodec.buildQuery(host, qtype, includeEcs = true) ?: continue
+            val b64Ecs = Base64.getUrlEncoder().withoutPadding().encodeToString(queryWithEcs)
+            raceWireDohEndpoints(network, primaryEndpoints, b64Ecs, qtype)?.let { return it }
+            raceWireDohEndpoints(network, secondaryEndpoints, b64Ecs, qtype)?.let { return it }
+
+            // Fallback without OPT ECS in case an upstream network middlebox dislikes EDNS0.
+            if (Rfc8484WireDohCodec.ecsIpv4PrefixForHost(host) != null) {
+                val plainQuery = Rfc8484WireDohCodec.buildQuery(host, qtype, includeEcs = false)
+                if (plainQuery != null) {
+                    val b64Plain = Base64.getUrlEncoder().withoutPadding().encodeToString(plainQuery)
+                    raceWireDohEndpoints(network, secondaryEndpoints, b64Plain, qtype, 2_000L)?.let { return it }
                 }
             }
-            for (endpoint in secondaryEndpoints) {
-                querySingleWireDoh(network, endpoint, b64, qtype)?.let { return it }
-            }
+
+            // Last-resort read-only DNS fallback via default process network (e.g. active VPN
+            // tunnel when captive/campus Wi-Fi blocks direct port 443 to public DoH IPs).
+            // All IKEv2/ESP UDP sockets still remain strictly bound to physical NOT_VPN Wi-Fi.
+            raceWireDohEndpoints(
+                null,
+                listOf(
+                    "https://1.12.12.12/dns-query",
+                    "https://doh.ffmuc.net/dns-query",
+                    "https://dnsforge.de/dns-query",
+                ),
+                b64Ecs,
+                qtype,
+                2_400L,
+            )?.let { return it }
         }
         return null
     }
@@ -774,6 +895,13 @@ internal class VowifiPhysicalNetworkSocksBridge private constructor(
                     val host = String(buf, 5, hostLen, StandardCharsets.UTF_8)
                     targetAddr = dnsCache[host] ?: runCatching {
                         transport.resolve(host).also { dnsCache[host] = it }
+                    }.onFailure { err ->
+                        runCatching {
+                            android.util.Log.w(
+                                "VowifiNotVpnBridge",
+                                "Physical DNS resolve failed for $host: ${err.message}",
+                            )
+                        }
                     }.getOrNull() ?: return null
                     portOffset = 5 + hostLen
                 }

@@ -3,7 +3,7 @@
 <p align="center">
   <b>全通道 eSIM / 实体 SIM 管理 · Android 原生 VoWiFi 通话短信控制台 · 卡片资产保险箱与保号账本 · 多维环境协同与远程网关</b><br/>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/Release-v1.1.5-0ea5e9?style=flat-square" alt="Release v1.1.5" />
+  <img src="https://img.shields.io/badge/Release-v1.1.6-0ea5e9?style=flat-square" alt="Release v1.1.6" />
   <a href="https://github.com/iebb/NekokoLPA2"><img src="https://img.shields.io/badge/Upstream-NekokoLPA2-6E56CF?style=flat-square" alt="Based on NekokoLPA2" /></a>
 </p>
 
@@ -23,7 +23,7 @@
 
 | 功能域 | 核心能力摘要 |
 | :--- | :--- |
-| **1. 全通道 Android VoWiFi** | 支持本机卡槽 OMAPI、外接 USB CCID 与蓝牙读卡器拉起海外运营商 Wi-Fi 通话；鉴权完成后即刻释放读卡逻辑通道；内置 3 秒环境预检、物理 Wi-Fi 自动穿隧绕过 VPN 与 GSMA TS.43 `ap2004` E911 地址登记；提供首页内嵌状态卡片 + 独立 4 页控制台（连接日志与 USSD / 短信收发与验证码提取 / 明文拨号与通话 / 按 `ICCID` 独立隔离配置），长连稳态保活不断线。 |
+| **1. 全通道 Android VoWiFi** | 支持本机卡槽 OMAPI、外接 USB CCID 与蓝牙读卡器拉起海外运营商 Wi-Fi 通话；鉴权完成后即刻释放读卡逻辑通道；内置 3 秒环境预检、物理 Wi-Fi 自动穿隧绕过 VPN（含国内 IP 字面量 DoH + RFC 7871 Geo-DNS 解析）与 GSMA TS.43 `ap2004` E911 地址登记；提供首页内嵌状态卡片 + 独立 4 页控制台（连接日志与 USSD / 短信收发与验证码提取 / 明文拨号与通话 / 按 `ICCID` 独立隔离配置），具备 Doze 息屏防假死脉冲与异常强杀无头后台自愈重连能力。 |
 | **2. 全通道 LPA & 实体卡 / PIN 管理** | 支持 Android OMAPI（含双芯片 `SE0/SE1` 切换）、USB CCID、BLE 蓝牙读卡器、QRTR / SE HAL、远程读卡器与桌面 PC/SC；支持非 eUICC 普通实体 SIM 探测与芯片内短信读取；支持 Keystore 硬件加密 SIM PIN / PUK 托管与拉起 VoWiFi 前自动静默解锁。 |
 | **3. 卡片资产库与保号防误删体系** | **未启用 LPA 保险箱**（硬件加密保管待写 `LPA:1$...` 激活码与激活期限，联动芯片剩余容量预估）；**保号账本**（按实际完成日动态顺延周期，与到期标签及定时保号双向同步）；**绑定备忘台账**（删卡前强提醒防误删）；**Android 桌面保号看板小组件**。 |
 | **4. 多维网络与位置协同联动** | 切卡时可原子级协同切换 **物理 SIM Profile + 本地代理控制器节点（支持按 `ICCID` 专属绑定）+ 开发者模拟位置注入**，内置**漫游流量卫士**自动关闭蜂窝移动数据防漫游资费消耗，临时切卡结束后全自动快照回滚。 |

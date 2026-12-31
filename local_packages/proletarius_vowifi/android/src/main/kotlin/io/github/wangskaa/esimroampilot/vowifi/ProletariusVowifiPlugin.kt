@@ -466,6 +466,47 @@ class ProletariusVowifiPlugin :
                 }
             }
         }
+        VoWiFiKeepaliveAlarm.setInProcessPulseHook {
+            val activeRun = currentRun()
+            val cachedObj = parseJsonObject(cachedStatus)
+            val isDeadTerminal = cachedObj?.optString("phase") == "failed" &&
+                cachedObj.optBoolean("terminal", false) &&
+                !cachedObj.optBoolean("retrying", false)
+            if (activeRun != null && !activeRun.cardOnly && !activeRun.isCancelled && !isDeadTerminal) {
+                mainHandler.post {
+                    if (detached || !isCurrentRun(activeRun)) return@post
+                    probePhysicalNetworkShiftOnPulse(activeRun)
+                }
+                val engine = activeRun.snapshot()
+                if (engine != null) {
+                    activeRun.enterOp()
+                    controlExecutor.execute {
+                        try {
+                            val snapshot = engine.status()
+                            mainHandler.post {
+                                if (!isCurrentRun(activeRun)) return@post
+                                val obj = parseJsonObject(snapshot) ?: return@post
+                                enrichAndCacheStatus(obj)
+                                handleStatusSideEffects(obj)
+                            }
+                        } catch (_: Throwable) {
+                        } finally {
+                            activeRun.leaveOp()
+                        }
+                    }
+                }
+                true
+            } else if (VoWiFiAutoRestorePrefs.isDesiredOnline(appContext)) {
+                mainHandler.post {
+                    if (!detached) {
+                        channel.invokeMethod("autoRestoreTick", null)
+                    }
+                }
+                true
+            } else {
+                false
+            }
+        }
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
@@ -474,6 +515,7 @@ class ProletariusVowifiPlugin :
             (appContext as? Application)?.unregisterActivityLifecycleCallbacks(activityLifecycleCallbacks)
             lifecycleRegistered = false
         }
+        VoWiFiKeepaliveAlarm.setInProcessPulseHook(null)
         VoWiFiEngineForegroundService.setUserActionHandler(null)
         VowifiTelecomManager.setActionListener(null)
         VowifiTelecomManager.clearActiveCall()
@@ -537,7 +579,13 @@ class ProletariusVowifiPlugin :
                 result.success("{}")
             }
             "status" -> refreshStatus(result)
-            "stop" -> stopSession("stopped", result)
+            "stop" -> {
+                val payload = (call.arguments as? String)?.let(::parseJsonObject)
+                if (payload?.optBoolean("disarm_auto_restore", false) == true) {
+                    VoWiFiAutoRestorePrefs.disarm(appContext)
+                }
+                stopSession("stopped", result)
+            }
             "notifySms" -> {
                 val json = call.arguments as? String
                 val payload = json?.let(::parseJsonObject)
@@ -774,7 +822,52 @@ class ProletariusVowifiPlugin :
             VoWiFiEngineForegroundService.clearIncomingCallNotification(appContext)
             if (phase == "stopped") {
                 unregisterNetworkMonitor()
-                VoWiFiEngineForegroundService.stop(appContext)
+                VoWiFiEngineForegroundService.stop(
+                    appContext,
+                    cancelKeepaliveAlarm = !VoWiFiAutoRestorePrefs.isDesiredOnline(appContext),
+                )
+                return
+            }
+            val retrying = status.optBoolean("retrying", false)
+            val terminal = status.optBoolean("terminal", false)
+            val errText = status.optString("error", "")
+            val failureCode = status.optJSONObject("ike_auth_diagnostic")
+                ?.optString("failure_code", "")
+            if (retrying && !terminal) {
+                val retryTitle = "SimPilot · Wi-Fi 通话重连中"
+                val retrySubtitle = "连接中断，正在后台自动恢复…"
+                if (currentRun()?.shouldUpdateForegroundNotification(retryTitle, retrySubtitle, false) != false) {
+                    VoWiFiEngineForegroundService.startOrUpdate(
+                        appContext,
+                        title = retryTitle,
+                        text = retrySubtitle,
+                        inCall = false,
+                        action = VoWiFiEngineForegroundService.ACTION_UPDATE,
+                    )
+                }
+                return
+            }
+            if (terminal || !retrying) {
+                val hardFailure = VoWiFiAutoRestorePrefs.isHardAuthOrSimFailure(errText, failureCode)
+                val wasDesired = VoWiFiAutoRestorePrefs.isDesiredOnline(appContext)
+                if (hardFailure) {
+                    VoWiFiAutoRestorePrefs.disarm(appContext)
+                    if (wasDesired) {
+                        VoWiFiEngineForegroundService.showTerminalCircuitBreakerNotification(
+                            appContext,
+                            errText,
+                        )
+                    }
+                }
+                val keepAlarmForTransientBootRetry = wasDesired && !hardFailure
+                unregisterNetworkMonitor()
+                VoWiFiEngineForegroundService.stop(
+                    appContext,
+                    cancelKeepaliveAlarm = !keepAlarmForTransientBootRetry,
+                )
+                if (keepAlarmForTransientBootRetry) {
+                    VoWiFiKeepaliveAlarm.scheduleHeartbeat(appContext)
+                }
             }
             return
         }
@@ -1044,7 +1137,10 @@ class ProletariusVowifiPlugin :
         current?.cancel()
         audio?.stop()
         unregisterNetworkMonitor()
-        VoWiFiEngineForegroundService.stop(appContext)
+        VoWiFiEngineForegroundService.stop(
+            appContext,
+            cancelKeepaliveAlarm = !VoWiFiAutoRestorePrefs.isDesiredOnline(appContext),
+        )
         emitStatus(phase, current?.generation ?: 0L)
 
         if (current == null) {
@@ -1209,6 +1305,29 @@ class ProletariusVowifiPlugin :
         networkCallback = cb
         runCatching { cm.registerDefaultNetworkCallback(cb) }
             .onFailure { Log.w(TAG, "registerDefaultNetworkCallback failed: ${it.message}") }
+    }
+
+    private fun probePhysicalNetworkShiftOnPulse(activeRun: VowifiRun) {
+        val cm = connectivityManager
+            ?: (appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)
+            ?: return
+        val nextPhys = runCatching {
+            AndroidNotVpnDatagramTransport.selectBestPhysicalNetwork(cm)?.networkHandle
+        }.getOrNull()
+        val prevPhys = lastPhysicalNetworkHandle
+        if (nextPhys == null) {
+            if (prevPhys != null) {
+                sawPhysicalNetworkLoss = true
+            }
+        } else if ((prevPhys != null && nextPhys != prevPhys) || sawPhysicalNetworkLoss) {
+            lastPhysicalNetworkHandle = nextPhys
+            sawPhysicalNetworkLoss = false
+            activeRun.bypassVpnBridge?.resetActiveSessions()
+            recovery.pathUpdated(changed = true)
+            scheduleRecovery()
+        } else if (prevPhys == null) {
+            lastPhysicalNetworkHandle = nextPhys
+        }
     }
 
     private fun unregisterNetworkMonitor() {

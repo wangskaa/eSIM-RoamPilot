@@ -54,6 +54,7 @@ class VoWiFiEngineForegroundService : Service() {
         private const val CHANNEL_SMS = "vowifi_sms_channel"
         private const val NOTIFICATION_ID = 49101
         private const val INCOMING_CALL_NOTIFICATION_ID = 49102
+        private const val CIRCUIT_BREAKER_NOTIFICATION_ID = 49108
 
         const val ACTION_START = "io.github.wangskaa.esimroampilot.vowifi.ACTION_START"
         const val ACTION_UPDATE = "io.github.wangskaa.esimroampilot.vowifi.ACTION_UPDATE"
@@ -72,6 +73,14 @@ class VoWiFiEngineForegroundService : Service() {
 
         private val userActionHandler = AtomicReference<((String) -> Unit)?>(null)
 
+        @Volatile
+        internal var stoppingIntentionally: Boolean = false
+
+        internal fun shouldReviveOnDestroy(
+            desiredOnline: Boolean,
+            wasStoppedIntentionally: Boolean,
+        ): Boolean = desiredOnline && !wasStoppedIntentionally
+
         fun setUserActionHandler(handler: ((String) -> Unit)?) {
             userActionHandler.set(handler)
         }
@@ -83,6 +92,7 @@ class VoWiFiEngineForegroundService : Service() {
             inCall: Boolean = false,
             action: String = ACTION_START,
         ) {
+            stoppingIntentionally = false
             val intent = Intent(context, VoWiFiEngineForegroundService::class.java).apply {
                 this.action = action
                 putExtra(EXTRA_TITLE, title)
@@ -100,13 +110,53 @@ class VoWiFiEngineForegroundService : Service() {
             }
         }
 
-        fun stop(context: Context) {
+        fun stop(context: Context, cancelKeepaliveAlarm: Boolean = true) {
+            stoppingIntentionally = true
+            if (cancelKeepaliveAlarm) {
+                VoWiFiKeepaliveAlarm.cancel(context)
+            }
             try {
                 context.stopService(Intent(context, VoWiFiEngineForegroundService::class.java))
             } catch (_: Throwable) {
             }
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             nm?.cancel(INCOMING_CALL_NOTIFICATION_ID)
+        }
+
+        fun showTerminalCircuitBreakerNotification(context: Context, reason: String) {
+            ensureChannels(context)
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                ?: return
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            val contentIntent = launchIntent?.let {
+                PendingIntent.getActivity(
+                    context,
+                    49109,
+                    it,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+            }
+            val cleanReason = reason.trim().ifBlank { "SIM 卡鉴权失败或卡片不可用" }
+            val body = "检测到卡片或鉴权终端拒绝，已自动停止后台重试以保护 SIM 卡：$cleanReason"
+            val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(context, CHANNEL_SMS)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(context)
+            }
+            builder
+                .setSmallIcon(resolveBrandSmallIcon(context, android.R.drawable.stat_notify_error))
+                .setColor(0xFFDC2626.toInt())
+                .setContentTitle("SimPilot · Wi-Fi 通话已熔断暂停")
+                .setContentText(body)
+                .setStyle(Notification.BigTextStyle().bigText(body))
+                .setAutoCancel(true)
+            if (contentIntent != null) {
+                builder.setContentIntent(contentIntent)
+            }
+            runCatching { nm.notify(CIRCUIT_BREAKER_NOTIFICATION_ID, builder.build()) }
         }
 
         fun showIncomingCallNotification(context: Context, peer: String) {
@@ -304,10 +354,17 @@ class VoWiFiEngineForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                stoppingIntentionally = true
+                if (!VoWiFiAutoRestorePrefs.isDesiredOnline(applicationContext)) {
+                    VoWiFiKeepaliveAlarm.cancel(applicationContext)
+                }
                 stopSelf()
                 return START_NOT_STICKY
             }
             ACTION_DISCONNECT_REQUEST -> {
+                stoppingIntentionally = true
+                VoWiFiAutoRestorePrefs.disarm(applicationContext)
+                VoWiFiKeepaliveAlarm.cancel(applicationContext)
                 userActionHandler.get()?.invoke("disconnect") ?: stopSelf()
                 return START_NOT_STICKY
             }
@@ -346,12 +403,14 @@ class VoWiFiEngineForegroundService : Service() {
             }
         }
 
+        stoppingIntentionally = false
         ensureChannels(this)
         val title = intent?.getStringExtra(EXTRA_TITLE) ?: "Wi-Fi 通话运行中"
         val text = intent?.getStringExtra(EXTRA_TEXT) ?: "IMS 会话后台保持在线"
         val inCall = intent?.getBooleanExtra(EXTRA_IN_CALL, false) ?: false
 
         acquireLocks(inCall)
+        VoWiFiKeepaliveAlarm.scheduleHeartbeat(applicationContext)
         if (foregroundStarted &&
             intent?.action == ACTION_UPDATE &&
             title == lastTitle &&
@@ -399,13 +458,29 @@ class VoWiFiEngineForegroundService : Service() {
         return START_NOT_STICKY
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (foregroundStarted && VoWiFiAutoRestorePrefs.isDesiredOnline(applicationContext)) {
+            val scheduled = VoWiFiKeepaliveAlarm.scheduleTaskRemovedRevival(applicationContext)
+            Log.i(TAG, "Task removed while VoWiFi desired online; scheduled self-revival=$scheduled")
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
+        val desiredOnline = VoWiFiAutoRestorePrefs.isDesiredOnline(applicationContext)
+        val wasIntentionalStop = stoppingIntentionally
+        stoppingIntentionally = false
         foregroundStarted = false
         lastTitle = null
         lastText = null
         lastInCall = null
         releaseLocks()
         clearIncomingCallNotification(this)
+        if (shouldReviveOnDestroy(desiredOnline, wasIntentionalStop)) {
+            VoWiFiKeepaliveAlarm.scheduleTaskRemovedRevival(applicationContext)
+        } else if (!desiredOnline) {
+            VoWiFiKeepaliveAlarm.cancel(applicationContext)
+        }
         super.onDestroy()
     }
 

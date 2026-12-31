@@ -31,5 +31,9 @@
                 <action android:name="android.telecom.ConnectionService" />
             </intent-filter>
         </service>
+        <receiver
+            android:name="io.github.wangskaa.esimroampilot.vowifi.VoWiFiKeepaliveAlarmReceiver"
+            android:enabled="true"
+            android:exported="false" />
     </application>
 </manifest>

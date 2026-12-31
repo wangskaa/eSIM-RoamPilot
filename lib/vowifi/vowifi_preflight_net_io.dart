@@ -525,10 +525,13 @@ probeEpdgDnsAndDoh({
   }
 
   final realIps = <String>[];
-  final client = HttpClient()..connectionTimeout = const Duration(seconds: 2);
+  final client = _createHttpClient(
+    socks,
+    timeout: const Duration(milliseconds: 2400),
+  );
   try {
-    final preferGermanWireDoh = epdgHost.toLowerCase().contains('.mcc262.');
-    if (preferGermanWireDoh) {
+    final preferWireEcs = epdgHost.toLowerCase().contains('.mcc');
+    if (preferWireEcs) {
       await _queryRegionalWireDohEpdg(
         client,
         epdgHost,
@@ -572,7 +575,7 @@ probeEpdgDnsAndDoh({
         }
       }
     }
-    if (realIps.isEmpty && !preferGermanWireDoh) {
+    if (realIps.isEmpty && !preferWireEcs) {
       await _queryRegionalWireDohEpdg(
         client,
         epdgHost,
@@ -600,6 +603,8 @@ Future<void> _queryRegionalWireDohEpdg(
   if (query == null) return;
   final b64 = base64UrlEncode(query).replaceAll('=', '');
   const wireEndpoints = <String>[
+    'https://1.12.12.12/dns-query',
+    'https://120.53.53.53/dns-query',
     'https://doh.ffmuc.net/dns-query',
     'https://dnsforge.de/dns-query',
   ];

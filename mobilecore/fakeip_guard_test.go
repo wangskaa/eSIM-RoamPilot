@@ -66,8 +66,14 @@ func TestDecorateFakeIPTimeoutError(t *testing.T) {
 
 func TestParseRFC8484AnswersDecodesVodafoneDeCompressedCnameAndARecords(t *testing.T) {
 	q, err := buildRFC8484Query("epdg.epc.mnc002.mcc262.pub.3gppnetwork.org", 1)
-	if err != nil || len(q) == 0 {
+	if err != nil || len(q) < 33 {
 		t.Fatalf("buildRFC8484Query failed: %v", err)
+	}
+	if q[11] != 0x01 || q[len(q)-2] != 88 || q[len(q)-1] != 134 {
+		t.Fatalf("expected ARCOUNT=1 with DE /16 ECS 88.134, got header=%x tail=%x", q[:12], q[len(q)-6:])
+	}
+	if len(defaultRegionalWireDoHEndpoints) == 0 || !strings.HasPrefix(defaultRegionalWireDoHEndpoints[0], "https://1.12.12.12/") {
+		t.Fatalf("expected IP-literal DNSPod DoH primary endpoint, got: %v", defaultRegionalWireDoHEndpoints)
 	}
 	rawHex := "123481800001000300000000046570646703657063066d6e63303032066d" +
 		"6363323632037075620b336770706e6574776f726b036f72670000010001" +

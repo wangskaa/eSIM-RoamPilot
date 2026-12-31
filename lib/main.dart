@@ -26,6 +26,7 @@ import 'pages/card_ledger_page.dart';
 import 'pages/glass_preview_page.dart';
 import 'pages/main_tab_screen.dart';
 import 'vowifi/inbox_page.dart';
+import 'vowifi/vowifi_auto_restore.dart';
 import 'vowifi/vowifi_console_page.dart';
 
 import 'utils/migration_helper.dart';
@@ -114,6 +115,7 @@ Future<void> runPostStartupServices({
   Future<void> Function()? notificationInit,
   Future<void> Function()? runMigration,
   Future<void> Function()? resumeGateway,
+  Future<void> Function()? restoreVoWifi,
 }) async {
   final startupLog = Logger('Startup');
   try {
@@ -151,6 +153,11 @@ Future<void> runPostStartupServices({
       await (resumeGateway ?? RemoteGatewayService.instance.resumeIfEnabled)();
     } catch (e, st) {
       logSwallowed(startupLog, 'RemoteGatewayService.resumeIfEnabled', e, st);
+    }
+    try {
+      await (restoreVoWifi ?? VoWifiAutoRestoreService.instance.restoreIfDesired)();
+    } catch (e, st) {
+      logSwallowed(startupLog, 'VoWifiAutoRestoreService.restoreIfDesired', e, st);
     }
   }
 }

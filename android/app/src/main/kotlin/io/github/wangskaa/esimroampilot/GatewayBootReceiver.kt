@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import io.github.wangskaa.esimroampilot.vowifi.VoWiFiAutoRestorePrefs
 
 internal class GatewayBootReceiver : BroadcastReceiver() {
     companion object {
@@ -75,6 +76,11 @@ internal class GatewayBootReceiver : BroadcastReceiver() {
                     )
                 },
             )
+        }
+        if (VoWiFiAutoRestorePrefs.isDesiredOnline(context)) {
+            Log.i(TAG, "Initiating VoWiFi auto-restore after $action")
+            MainApplication.ensureFlutterEngine(context)
+            MainApplication.startVoWiFiAutoRestoreForegroundSafely(context)
         }
     }
 }

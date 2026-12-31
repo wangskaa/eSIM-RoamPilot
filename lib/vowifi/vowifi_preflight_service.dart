@@ -574,20 +574,8 @@ class VoWifiPreflightService {
       }
     }
 
-    if (mcc == '262' && stunRes.ip != null) {
-      final httpCountryUpper = (httpRes.country ?? '').trim().toUpperCase();
-      final udpDiffersFromProxy =
-          httpRes.ip != null && stunRes.ip != httpRes.ip;
-      if (usingNotVpnProbeBridge ||
-          udpDiffersFromProxy ||
-          (httpCountryUpper.isNotEmpty && httpCountryUpper != 'DE')) {
-        advice.add(
-          '德国运营商（如 Vodafone DE 262-02）严格封锁非德国出口 IP：直连或非德国 UDP 出口会在 IKE_SA_INIT 阶段无响应；请在代理软件中选择支持 UDP 的德国 (DE) 节点，确保 +.mcc262.pub.3gppnetwork.org 未被分流至 DIRECT，并在当前卡配置中填写本地 SOCKS5 端口。',
-        );
-      }
-    }
-
-    if (advice.isEmpty && stunRes.ip != null) {
+    final hasFailure = items.any((i) => i.status == VoWifiCheckStatus.fail);
+    if (advice.isEmpty && stunRes.ip != null && !hasFailure) {
       advice.add('网络 UDP 通路、ePDG 解析与鉴权前置条件正常，可直接点击「拉起 Wi-Fi 通话」。');
     }
 
@@ -627,7 +615,13 @@ class VoWifiPreflightService {
       if (adapter.connectedReader?.id != reader.id) {
         await adapter.connect(reader).timeout(const Duration(seconds: 5));
       }
-      lease = await VoWifiReaderLease.acquire(adapter, reader);
+      try {
+        lease = await VoWifiReaderLease.acquire(adapter, reader);
+      } on StateError catch (e) {
+        if (!e.message.contains('The SIM reader is busy')) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 1400));
+        lease = await VoWifiReaderLease.acquire(adapter, reader);
+      }
       final fakeAkaHex = buildHarmlessFakeAkaApduHex();
 
       Future<List<String>> runBatch(List<String> cmds) async {
@@ -738,12 +732,15 @@ class VoWifiPreflightService {
     } catch (e) {
       final text = e.toString();
       final isAram = text.contains('ARA-M') || text.contains('SecurityException');
+      final isBusy = text.contains('The SIM reader is busy');
       return (
         item: VoWifiCheckItem(
           title: 'SIM / USIM AKA 鉴权通道',
           status: VoWifiCheckStatus.fail,
           detail: isAram
               ? '本机卡槽 ARA-M 未放行 USIM 鉴权通道'
+              : isBusy
+              ? '读卡器正忙（后台卡片刷新尚未释放通道），请稍候 1–2 秒点击「重新检测」'
               : '读卡器 USIM 探测异常：$text',
         ),
         mcc: null,
@@ -813,11 +810,115 @@ class VoWifiPreflightService {
     return (mcc: imsi.substring(0, 3), mnc: imsi.substring(3, 3 + mncLen));
   }
 
-  static Uint8List? buildRfc8484WireQuery(String host, int qtype) {
+  static List<int>? ecsIpv4PrefixForHost(String host) {
+    final match = RegExp(
+      r'\.mcc(\d{3})\.',
+      caseSensitive: false,
+    ).firstMatch(host);
+    final mcc = match?.group(1);
+    if (mcc == null) return null;
+    switch (mcc) {
+      case '262':
+        return const <int>[88, 134]; // Germany
+      case '234':
+      case '235':
+        return const <int>[82, 132]; // UK
+      case '208':
+        return const <int>[80, 12]; // France
+      case '204':
+        return const <int>[62, 140]; // Netherlands
+      case '222':
+        return const <int>[83, 224]; // Italy
+      case '214':
+        return const <int>[88, 1]; // Spain
+      case '228':
+        return const <int>[178, 192]; // Switzerland
+      case '232':
+        return const <int>[77, 116]; // Austria
+      case '206':
+        return const <int>[81, 240]; // Belgium
+      case '240':
+        return const <int>[90, 224]; // Sweden
+      case '238':
+        return const <int>[80, 62]; // Denmark
+      case '242':
+        return const <int>[88, 88]; // Norway
+      case '244':
+        return const <int>[91, 152]; // Finland
+      case '260':
+        return const <int>[83, 8]; // Poland
+      case '268':
+        return const <int>[85, 240]; // Portugal
+      case '272':
+        return const <int>[86, 40]; // Ireland
+      case '202':
+        return const <int>[94, 64]; // Greece
+      case '230':
+        return const <int>[89, 24]; // Czechia
+      case '216':
+        return const <int>[84, 0]; // Hungary
+      case '226':
+        return const <int>[86, 120]; // Romania
+      case '248':
+        return const <int>[90, 190]; // Estonia
+      case '310':
+      case '311':
+      case '312':
+        return const <int>[172, 56]; // USA
+      case '302':
+        return const <int>[24, 114]; // Canada
+      case '454':
+        return const <int>[14, 136]; // Hong Kong
+      case '455':
+        return const <int>[202, 175]; // Macau
+      case '466':
+        return const <int>[111, 240]; // Taiwan
+      case '525':
+        return const <int>[116, 14]; // Singapore
+      case '440':
+      case '441':
+        return const <int>[126, 0]; // Japan
+      case '450':
+        return const <int>[175, 223]; // South Korea
+      case '505':
+        return const <int>[1, 128]; // Australia
+      case '530':
+        return const <int>[122, 56]; // New Zealand
+      case '502':
+        return const <int>[121, 120]; // Malaysia
+      case '520':
+        return const <int>[49, 228]; // Thailand
+      case '515':
+        return const <int>[112, 198]; // Philippines
+      case '510':
+        return const <int>[36, 64]; // Indonesia
+      default:
+        return null;
+    }
+  }
+
+  static Uint8List? buildRfc8484WireQuery(
+    String host,
+    int qtype, {
+    bool includeEcs = true,
+  }) {
     final trimmed = host.trim().replaceAll(RegExp(r'\.+$'), '');
     if (trimmed.isEmpty) return null;
+    final ecsPrefix = includeEcs ? ecsIpv4PrefixForHost(trimmed) : null;
+    final arCount = ecsPrefix != null ? 0x01 : 0x00;
     final bytes = <int>[
-      0x12, 0x34, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      0x12,
+      0x34,
+      0x01,
+      0x00,
+      0x00,
+      0x01,
+      0x00,
+      0x00,
+      0x00,
+      0x00,
+      0x00,
+      arCount,
     ];
     for (final label in trimmed.split('.')) {
       final ascii = utf8.encode(label);
@@ -826,6 +927,31 @@ class VoWifiPreflightService {
       bytes.addAll(ascii);
     }
     bytes.addAll(<int>[0x00, (qtype >> 8) & 0xFF, qtype & 0xFF, 0x00, 0x01]);
+    if (ecsPrefix != null && ecsPrefix.length == 2) {
+      bytes.addAll(<int>[
+        0x00,
+        0x00,
+        0x29,
+        0x10,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x0A,
+        0x00,
+        0x08,
+        0x00,
+        0x06,
+        0x00,
+        0x01,
+        0x10,
+        0x00,
+        ecsPrefix[0],
+        ecsPrefix[1],
+      ]);
+    }
     return Uint8List.fromList(bytes);
   }
 

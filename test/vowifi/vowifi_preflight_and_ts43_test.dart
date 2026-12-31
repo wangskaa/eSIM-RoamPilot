@@ -264,12 +264,25 @@ void main() {
       },
     );
 
-    test('decodes RFC 8484 wire DNS CNAME + A records for Vodafone DE ePDG', () {
+    test('decodes RFC 8484 wire DNS CNAME + A records and embeds RFC 7871 /16 ECS for Vodafone DE ePDG', () {
       final q = VoWifiPreflightService.buildRfc8484WireQuery(
         'epdg.epc.mnc002.mcc262.pub.3gppnetwork.org',
         1,
       );
       expect(q, isNotNull);
+      expect(q![11], 0x01);
+      expect(q[q.length - 2], 88);
+      expect(q[q.length - 1], 134);
+
+      final plain = VoWifiPreflightService.buildRfc8484WireQuery(
+        'epdg.epc.mnc002.mcc262.pub.3gppnetwork.org',
+        1,
+        includeEcs: false,
+      );
+      expect(plain, isNotNull);
+      expect(plain![11], 0x00);
+      expect(plain.length, q.length - 21);
+
       const hex =
           '123481800001000300000000046570646703657063066d6e63303032066d'
           '6363323632037075620b336770706e6574776f726b036f72670000010001'

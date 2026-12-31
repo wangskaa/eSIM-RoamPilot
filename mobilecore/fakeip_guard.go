@@ -23,12 +23,98 @@ var defaultDoHEndpoints = []string{
 	"https://dns.google/resolve",
 }
 
-// Regional RFC 8484 wire-format DoH resolvers located in Germany/Europe for
-// carriers (such as Vodafone Germany 262-02 / drns1.vodafone-ip.de) whose
-// authoritative Geo-DNS drops A/AAAA answers when queried from non-DE resolvers.
+// RFC 8484 wire-format DoH resolvers supporting RFC 7871 EDNS0 Client Subnet
+// (including domestic IP-literal DNSPod Anycast 1.12.12.12 / 120.53.53.53,
+// which avoid GFW TLS SNI resets on direct CN Wi-Fi while resolving Geo-DNS
+// carriers such as Vodafone Germany 262-02 -> 139.7.117.169/170).
 var defaultRegionalWireDoHEndpoints = []string{
+	"https://1.12.12.12/dns-query",
+	"https://120.53.53.53/dns-query",
 	"https://doh.ffmuc.net/dns-query",
 	"https://dnsforge.de/dns-query",
+}
+
+func ecsIPv4PrefixForHost(host string) []byte {
+	lower := strings.ToLower(host)
+	idx := strings.Index(lower, ".mcc")
+	if idx < 0 || idx+8 > len(lower) || lower[idx+7] != '.' {
+		return nil
+	}
+	mcc := lower[idx+4 : idx+7]
+	switch mcc {
+	case "262":
+		return []byte{88, 134} // Germany
+	case "234", "235":
+		return []byte{82, 132} // UK
+	case "208":
+		return []byte{80, 12} // France
+	case "204":
+		return []byte{62, 140} // Netherlands
+	case "222":
+		return []byte{83, 224} // Italy
+	case "214":
+		return []byte{88, 1} // Spain
+	case "228":
+		return []byte{178, 192} // Switzerland
+	case "232":
+		return []byte{77, 116} // Austria
+	case "206":
+		return []byte{81, 240} // Belgium
+	case "240":
+		return []byte{90, 224} // Sweden
+	case "238":
+		return []byte{80, 62} // Denmark
+	case "242":
+		return []byte{88, 88} // Norway
+	case "244":
+		return []byte{91, 152} // Finland
+	case "260":
+		return []byte{83, 8} // Poland
+	case "268":
+		return []byte{85, 240} // Portugal
+	case "272":
+		return []byte{86, 40} // Ireland
+	case "202":
+		return []byte{94, 64} // Greece
+	case "230":
+		return []byte{89, 24} // Czechia
+	case "216":
+		return []byte{84, 0} // Hungary
+	case "226":
+		return []byte{86, 120} // Romania
+	case "248":
+		return []byte{90, 190} // Estonia
+	case "310", "311", "312":
+		return []byte{172, 56} // USA
+	case "302":
+		return []byte{24, 114} // Canada
+	case "454":
+		return []byte{14, 136} // Hong Kong
+	case "455":
+		return []byte{202, 175} // Macau
+	case "466":
+		return []byte{111, 240} // Taiwan
+	case "525":
+		return []byte{116, 14} // Singapore
+	case "440", "441":
+		return []byte{126, 0} // Japan
+	case "450":
+		return []byte{175, 223} // South Korea
+	case "505":
+		return []byte{1, 128} // Australia
+	case "530":
+		return []byte{122, 56} // New Zealand
+	case "502":
+		return []byte{121, 120} // Malaysia
+	case "520":
+		return []byte{49, 228} // Thailand
+	case "515":
+		return []byte{112, 198} // Philippines
+	case "510":
+		return []byte{36, 64} // Indonesia
+	default:
+		return nil
+	}
 }
 
 // isProxyFakeIP returns true when ip belongs to a synthetic Fake-IP range
@@ -91,7 +177,7 @@ func resolveEPDGViaDoH(ctx context.Context, host, ipStack string, endpoints []st
 		types = []string{"A"}
 	}
 	client := &http.Client{Timeout: 2500 * time.Millisecond}
-	preferGermanDoh := useDefaultWireFallback && strings.Contains(strings.ToLower(host), ".mcc262.")
+	preferWireEcs := useDefaultWireFallback && ecsIPv4PrefixForHost(host) != nil
 
 	queryWireEndpoints := func(wantType uint16, wireEndpoints []string) net.IP {
 		queryPkt, err := buildRFC8484Query(host, wantType)
@@ -136,7 +222,7 @@ func resolveEPDGViaDoH(ctx context.Context, host, ipStack string, endpoints []st
 		if qtype == "AAAA" {
 			wantType = 28
 		}
-		if preferGermanDoh {
+		if preferWireEcs {
 			if ip := queryWireEndpoints(wantType, defaultRegionalWireDoHEndpoints); ip != nil {
 				return ip, nil
 			}
@@ -181,7 +267,7 @@ func resolveEPDGViaDoH(ctx context.Context, host, ipStack string, endpoints []st
 				}
 			}
 		}
-		if useDefaultWireFallback && !preferGermanDoh {
+		if useDefaultWireFallback && !preferWireEcs {
 			if ip := queryWireEndpoints(wantType, defaultRegionalWireDoHEndpoints); ip != nil {
 				return ip, nil
 			}
@@ -195,10 +281,16 @@ func buildRFC8484Query(host string, qtype uint16) ([]byte, error) {
 	if trimmed == "" {
 		return nil, fmt.Errorf("empty DNS query name")
 	}
-	buf := make([]byte, 12, 64)
+	ecsPrefix := ecsIPv4PrefixForHost(trimmed)
+	arCount := uint16(0)
+	if len(ecsPrefix) == 2 {
+		arCount = 1
+	}
+	buf := make([]byte, 12, 80)
 	binary.BigEndian.PutUint16(buf[0:2], 0x1234)
-	binary.BigEndian.PutUint16(buf[2:4], 0x0100) // RD=1
-	binary.BigEndian.PutUint16(buf[4:6], 1)      // QDCOUNT=1
+	binary.BigEndian.PutUint16(buf[2:4], 0x0100)  // RD=1
+	binary.BigEndian.PutUint16(buf[4:6], 1)       // QDCOUNT=1
+	binary.BigEndian.PutUint16(buf[10:12], arCount) // ARCOUNT=0/1
 	for _, label := range strings.Split(trimmed, ".") {
 		if len(label) == 0 || len(label) > 63 {
 			return nil, fmt.Errorf("invalid DNS label in %s", host)
@@ -210,7 +302,25 @@ func buildRFC8484Query(host string, qtype uint16) ([]byte, error) {
 	tail := make([]byte, 4)
 	binary.BigEndian.PutUint16(tail[0:2], qtype)
 	binary.BigEndian.PutUint16(tail[2:4], 1) // IN
-	return append(buf, tail...), nil
+	buf = append(buf, tail...)
+	if len(ecsPrefix) == 2 {
+		// RFC 6891 OPT RR (type=41, UDP size=4096) + RFC 7871 ECS (option=8, IPv4 /16)
+		buf = append(buf,
+			0x00,
+			0x00, 0x29,
+			0x10, 0x00,
+			0x00, 0x00, 0x00, 0x00,
+			0x00, 0x0A,
+			0x00, 0x08,
+			0x00, 0x06,
+			0x00, 0x01,
+			0x10,
+			0x00,
+			ecsPrefix[0],
+			ecsPrefix[1],
+		)
+	}
+	return buf, nil
 }
 
 func skipDNSWireName(pkt []byte, offset int) int {

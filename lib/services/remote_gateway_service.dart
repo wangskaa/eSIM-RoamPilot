@@ -34,6 +34,7 @@ import 'card_vault_service.dart';
 import '../adapter/composite_adapter.dart';
 import '../adapter/euicc_adapter.dart';
 import '../vowifi/session_owner.dart';
+import '../vowifi/vowifi_auto_restore.dart';
 import '../vowifi/vowifi_log_store.dart';
 import '../vowifi/vowifi_service.dart';
 
@@ -1681,6 +1682,20 @@ class RemoteGatewayService {
     }
 
     try {
+      final activeVoWifi = VoWifiSessionOwner.instance.activeService;
+      if (activeVoWifi != null && activeVoWifi.reader.id == readerId) {
+        if (deadline != null) {
+          await activeVoWifi.stopPreservingAutoRestore();
+        } else {
+          await activeVoWifi.stop();
+        }
+      } else if (deadline == null && readerId.startsWith('omapi:')) {
+        unawaited(
+          VoWifiAutoRestoreStore.disarm().catchError((Object e, StackTrace st) {
+            logSwallowed(_log, 'disarmVoWifiOnPermanentSwitch', e, st);
+          }),
+        );
+      }
       // Best effort before the card even resets: if the slot already has a
       // subscription, its data is off before the new profile can attach.
       await _applyDataGuard(preferredSlot: _profiles.networkSlotIndex);
@@ -1891,6 +1906,16 @@ class RemoteGatewayService {
     _readyNotificationSent = false;
     await _saveSession(null);
     await _savePendingKeepAliveRestore(null);
+    if (targetDefaultReader == null ||
+        targetDefaultReader.startsWith('omapi:')) {
+      unawaited(
+        VoWifiAutoRestoreService.instance
+            .restoreIfDesired(trigger: 'temp_switch_revert')
+            .catchError((Object e, StackTrace st) {
+              logSwallowed(_log, 'restoreVoWifiAfterTempRevert', e, st);
+            }),
+      );
+    }
     ++_linkageGeneration;
     final restoredProxy = await _triggerProxyRestore(
       targetDefaultIccid: targetDefaultIccid,
