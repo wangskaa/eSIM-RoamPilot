@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nlpa2/adapter/euicc_adapter.dart' show ReaderBusyException;
+import 'package:nlpa2/services/cellular_data_guardian.dart';
 import 'package:nlpa2/services/network_status_service.dart';
 import 'package:nlpa2/services/proxy_linkage_service.dart';
 import 'package:nlpa2/services/remote_gateway_service.dart';
@@ -113,6 +115,8 @@ void main() {
       expect(body, contains('delete_target_mismatch'));
       expect(body, contains('profileIdOf'));
       expect(body, contains('profileTargetChanged'));
+      expect(body, contains('--accent-solid:#5B55F0'));
+      expect(body, isNot(contains('--accent-solid:#6366F1')));
       expect(body, isNot(contains("{reader:'2'}")));
       expect(body, isNot(contains('<option value="\'+(i+1)+\'">')));
     });
@@ -215,6 +219,31 @@ void main() {
       expect((matchedConfirm.body! as Map).containsKey('iccid'), isFalse);
       expect((matchedConfirm.body! as Map)['profileId'], startsWith('pid_'));
       expect(profiles.deletedIccids, ['8901000000000000002']);
+    });
+
+    test('delete confirm requires non-empty bound profile parameter', () async {
+      final delReq = await post(
+        '/api/v1/delete/request',
+        payload: {'profile': '8901000000000000002'},
+      );
+      expect(delReq.status, HttpStatus.ok);
+      final deleteToken = (delReq.body! as Map)['token'] as String;
+
+      final missingProfile = await post(
+        '/api/v1/delete/confirm',
+        payload: {'token': deleteToken},
+      );
+      expect(missingProfile.status, HttpStatus.conflict);
+      expect((missingProfile.body! as Map)['error'], 'profile_required');
+      expect(profiles.deletedIccids, isEmpty);
+
+      final blankProfile = await post(
+        '/api/v1/delete/confirm',
+        payload: {'token': deleteToken, 'profile': '   '},
+      );
+      expect(blankProfile.status, HttpStatus.conflict);
+      expect((blankProfile.body! as Map)['error'], 'profile_required');
+      expect(profiles.deletedIccids, isEmpty);
     });
 
     test('proxy test rejects non-loopback SSRF URLs and never leaks saved secret to another port', () async {
@@ -747,6 +776,131 @@ void main() {
       },
     );
 
+    test(
+      'restores mobile data after offline startLocalTemporarySwitch when HTTP gateway is stopped',
+      () async {
+        await AppSettings().setDataGuardEnabled(true);
+        await AppSettings().setDataGuardRestoreOnRevert(true);
+        final fakeGuard = _FakeDataGuard();
+        profiles.emitSubscriptionOnRefresh = true;
+        addTearDown(() {
+          profiles.emitSubscriptionOnRefresh = false;
+        });
+
+        final localService = RemoteGatewayService(
+          smsRelay: _DisabledWithCredentialsRelay(),
+          profiles: profiles,
+          dataGuard: fakeGuard,
+          bindAddress: InternetAddress.loopbackIPv4,
+          listenPort: 0,
+        );
+        addTearDown(() async {
+          await localService.stop();
+        });
+
+        expect(localService.isRunning, isFalse);
+        await localService.startLocalTemporarySwitch(
+          '8901000000000000002',
+          duration: const Duration(minutes: 5),
+        );
+        expect(fakeGuard.lockdownCalls, contains(7));
+        expect(fakeGuard.mobileDataEnabled, isFalse);
+
+        final reverted = await localService.revertProfile();
+        expect(reverted['state'], 'reverted');
+        expect(
+          fakeGuard.restoreCalls,
+          contains((subId: 7, data: true, roaming: false)),
+        );
+        expect(fakeGuard.mobileDataEnabled, isTrue);
+      },
+    );
+
+    test(
+      'locks down newly activated roaming subId on switched slot while preserving home subId for revert',
+      () async {
+        await AppSettings().setDataGuardEnabled(true);
+        await AppSettings().setDataGuardRestoreOnRevert(true);
+        final fakeGuard = _FakeDataGuard()
+          ..extraStates = [
+            const SubscriptionDataState(
+              subscriptionId: 8,
+              slotIndex: 1,
+              dataEnabled: true,
+              roamingEnabled: true,
+            ),
+          ];
+        profiles.emitSubscriptionOnRefresh = true;
+        addTearDown(() {
+          profiles.emitSubscriptionOnRefresh = false;
+        });
+
+        final localService = RemoteGatewayService(
+          smsRelay: _DisabledWithCredentialsRelay(),
+          profiles: profiles,
+          dataGuard: fakeGuard,
+          bindAddress: InternetAddress.loopbackIPv4,
+          listenPort: 0,
+        );
+        addTearDown(localService.stop);
+
+        await localService.startLocalTemporarySwitch(
+          '8901000000000000002',
+          duration: const Duration(minutes: 5),
+        );
+        expect(fakeGuard.lockdownCalls, contains(7));
+
+        // Modem drops service during REFRESH, then registers the newly enabled
+        // roaming eSIM on slotIndex 1 under a new Android subscriptionId (subId = 8).
+        profiles.emitNetworkUpdate(
+          const NetworkStatusUpdate(
+            subscriptions: [
+              NetworkStatusSubscription(
+                subscriptionId: 7,
+                slotIndex: 1,
+                displayName: 'ClubSim HK',
+                carrierName: 'No service',
+                serviceState: 1,
+                roaming: false,
+                signalDbm: null,
+                signalLevel: 0,
+                error: null,
+              ),
+            ],
+            error: null,
+          ),
+        );
+        profiles.emitNetworkUpdate(
+          const NetworkStatusUpdate(
+            subscriptions: [
+              NetworkStatusSubscription(
+                subscriptionId: 8,
+                slotIndex: 1,
+                displayName: 'Saily US',
+                carrierName: 'AT&T',
+                serviceState: 0,
+                roaming: true,
+                signalDbm: -84,
+                signalLevel: 4,
+                error: null,
+              ),
+            ],
+            error: null,
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+
+        expect(fakeGuard.lockdownCalls, containsAll(<int>[7, 8]));
+
+        final reverted = await localService.revertProfile();
+        expect(reverted['state'], 'reverted');
+        expect(
+          fakeGuard.restoreCalls,
+          contains((subId: 7, data: true, roaming: false)),
+        );
+      },
+    );
+
     test('webhook configure restricts unauthenticated ADB bootstrap to initial loopback setup and rejects CRLF tokens', () async {
       var ticketCounter = 1;
       String issueTicket() {
@@ -933,6 +1087,20 @@ void main() {
       expect(rules.single['dwellSeconds'], 300);
       expect(rules.single['intervalDays'], 45);
     });
+
+    test('ReaderBusyException maps to HTTP 409 reader_busy and dashboard ERR_MAP explains reader_busy', () async {
+      final htmlResp = await get('/', auth: false);
+      final html = await htmlResp.transform(utf8.decoder).join();
+      expect(html, contains('reader_busy:'));
+
+      profiles.failRenameWithReaderBusy = true;
+      final res = await post(
+        '/api/v1/rename',
+        payload: {'profile': '0002', 'alias': 'UK Busy'},
+      );
+      expect(res.status, HttpStatus.conflict);
+      expect((res.body as Map)['error'], 'reader_busy');
+    });
   });
 }
 
@@ -958,6 +1126,8 @@ class _Profiles implements RemoteProfileControl {
   final StreamController<NetworkStatusUpdate> _networks =
       StreamController<NetworkStatusUpdate>.broadcast();
 
+  void emitNetworkUpdate(NetworkStatusUpdate update) => _networks.add(update);
+
   Future<void> dispose() => _networks.close();
 
   @override
@@ -969,8 +1139,31 @@ class _Profiles implements RemoteProfileControl {
   @override
   Stream<NetworkStatusUpdate> get networkUpdates => _networks.stream;
 
+  bool emitSubscriptionOnRefresh = false;
+
   @override
-  Future<void> refreshNetworkStatus() async {}
+  Future<void> refreshNetworkStatus() async {
+    if (emitSubscriptionOnRefresh) {
+      _networks.add(
+        const NetworkStatusUpdate(
+          error: null,
+          subscriptions: [
+            NetworkStatusSubscription(
+              subscriptionId: 7,
+              slotIndex: 1,
+              carrierName: 'ClubSim',
+              displayName: 'ClubSim',
+              serviceState: 0,
+              roaming: false,
+              signalDbm: -85,
+              signalLevel: 4,
+              error: null,
+            ),
+          ],
+        ),
+      );
+    }
+  }
 
   @override
   Future<List<RemoteProfileEntry>> listProfiles() async => _entries;
@@ -1007,8 +1200,12 @@ class _Profiles implements RemoteProfileControl {
   @override
   Future<void> purgeSwitchNotifications() async {}
 
+  bool failRenameWithReaderBusy = false;
+
   @override
-  Future<void> renameProfile(String iccid, String nickname) async {}
+  Future<void> renameProfile(String iccid, String nickname) async {
+    if (failRenameWithReaderBusy) throw const ReaderBusyException();
+  }
 
   @override
   Future<RemoteCardResourceInfo> getCardResourceInfo() async =>
@@ -1170,4 +1367,65 @@ class _DisabledWithCredentialsRelay extends _Relay {
         lastDeliveryAtMillis: null,
         lastDeliveryError: null,
       );
+}
+
+class _FakeDataGuard extends CellularDataGuardian {
+  bool mobileDataEnabled = true;
+  bool roamingEnabled = false;
+  List<SubscriptionDataState> extraStates = const [];
+  final List<int> lockdownCalls = <int>[];
+  final List<({int subId, bool? data, bool? roaming})> restoreCalls =
+      <({int subId, bool? data, bool? roaming})>[];
+
+  @override
+  Future<List<SubscriptionDataState>> status() async => [
+    SubscriptionDataState(
+      subscriptionId: 7,
+      slotIndex: 1,
+      dataEnabled: mobileDataEnabled,
+      roamingEnabled: roamingEnabled,
+    ),
+    ...extraStates,
+  ];
+
+  @override
+  Future<DataGuardResult> lockdown(int subscriptionId) async {
+    lockdownCalls.add(subscriptionId);
+    final before = SubscriptionDataState(
+      subscriptionId: subscriptionId,
+      slotIndex: 1,
+      dataEnabled: mobileDataEnabled,
+      roamingEnabled: roamingEnabled,
+    );
+    mobileDataEnabled = false;
+    roamingEnabled = false;
+    return DataGuardResult(
+      subscriptionId: subscriptionId,
+      enforced: true,
+      viaApi: true,
+      viaShell: false,
+      before: before,
+    );
+  }
+
+  @override
+  Future<DataGuardResult> restore({
+    required int subscriptionId,
+    bool? dataEnabled,
+    bool? roamingEnabled,
+  }) async {
+    restoreCalls.add((
+      subId: subscriptionId,
+      data: dataEnabled,
+      roaming: roamingEnabled,
+    ));
+    if (dataEnabled != null) mobileDataEnabled = dataEnabled;
+    if (roamingEnabled != null) this.roamingEnabled = roamingEnabled;
+    return DataGuardResult(
+      subscriptionId: subscriptionId,
+      enforced: true,
+      viaApi: true,
+      viaShell: false,
+    );
+  }
 }

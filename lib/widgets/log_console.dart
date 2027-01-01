@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:logging/logging.dart';
 
+import '../services/diagnostics_service.dart';
 import '../services/log_buffer.dart';
 import '../theme/pilot_theme_tokens.dart';
 
@@ -126,9 +127,10 @@ class _LogConsoleState extends State<LogConsole> {
   Future<void> _copyAll() async {
     final text = _visible
         .map(
-          (record) =>
-              '${record.time.toIso8601String()} ${record.level.name} '
-              '${record.loggerName}: ${record.message}',
+          (record) => DiagnosticsService.redact(
+            '${record.time.toIso8601String()} ${record.level.name} '
+            '${record.loggerName}: ${record.message}',
+          ),
         )
         .join('\n');
     await Clipboard.setData(ClipboardData(text: text));
@@ -187,64 +189,125 @@ class _LogConsoleState extends State<LogConsole> {
   }
 
   Widget _buildHeader(PilotThemeTokens tokens, int shown) {
-    return Container(
-      height: 44,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        border: Border(bottom: BorderSide(color: tokens.border)),
+    final actions = <Widget>[
+      _IconAction(
+        icon: _follow
+            ? Icons.vertical_align_bottom_rounded
+            : Icons.pause_rounded,
+        tooltip: _follow ? '自动跟随新日志' : '已暂停滚动',
+        active: _follow,
+        onPressed: () => setState(() {
+          _follow = !_follow;
+          if (_follow) _scrollToEnd();
+        }),
       ),
-      child: Row(
-        children: [
-          Icon(Icons.terminal_rounded, size: 15, color: tokens.primary),
-          const SizedBox(width: 7),
-          Text(
-            '控制台',
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w700,
-              color: tokens.textPrimary,
+      _IconAction(
+        icon: Icons.copy_rounded,
+        tooltip: '复制当前日志',
+        onPressed: _copyAll,
+      ),
+      _IconAction(
+        icon: Icons.playlist_remove_rounded,
+        tooltip: '清空控制台',
+        onPressed: () => setState(_records.clear),
+      ),
+      _IconAction(
+        icon: Icons.close_rounded,
+        tooltip: '关闭控制台',
+        onPressed: widget.onClose,
+      ),
+    ];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 520) {
+          return Container(
+            padding: const EdgeInsets.fromLTRB(10, 2, 4, 6),
+            decoration: BoxDecoration(
+              color: tokens.surface,
+              border: Border(bottom: BorderSide(color: tokens.border)),
             ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.terminal_rounded,
+                      size: 15,
+                      color: tokens.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        '控制台',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    _Pill(
+                      text: '$shown',
+                      colour: tokens.primary.withValues(alpha: 0.14),
+                      textColour: tokens.primary,
+                    ),
+                    const Spacer(),
+                    ...actions,
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    Expanded(child: _buildFilterField(tokens)),
+                    const SizedBox(width: 8),
+                    _buildLevelSelector(tokens),
+                  ],
+                ),
+              ],
+            ),
+          );
+        }
+
+        return Container(
+          height: 44,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            border: Border(bottom: BorderSide(color: tokens.border)),
           ),
-          const SizedBox(width: 8),
-          _Pill(
-            text: '$shown',
-            colour: tokens.primary.withValues(alpha: 0.14),
-            textColour: tokens.primary,
+          child: Row(
+            children: [
+              Icon(Icons.terminal_rounded, size: 15, color: tokens.primary),
+              const SizedBox(width: 7),
+              Text(
+                '控制台',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
+              ),
+              const SizedBox(width: 8),
+              _Pill(
+                text: '$shown',
+                colour: tokens.primary.withValues(alpha: 0.14),
+                textColour: tokens.primary,
+              ),
+              const SizedBox(width: 10),
+              Expanded(child: _buildFilterField(tokens)),
+              const SizedBox(width: 8),
+              _buildLevelSelector(tokens),
+              const SizedBox(width: 4),
+              ...actions,
+            ],
           ),
-          const SizedBox(width: 10),
-          Expanded(child: _buildFilterField(tokens)),
-          const SizedBox(width: 8),
-          _buildLevelSelector(tokens),
-          const SizedBox(width: 4),
-          _IconAction(
-            icon: _follow
-                ? Icons.vertical_align_bottom_rounded
-                : Icons.pause_rounded,
-            tooltip: _follow ? '自动跟随新日志' : '已暂停滚动',
-            active: _follow,
-            onPressed: () => setState(() {
-              _follow = !_follow;
-              if (_follow) _scrollToEnd();
-            }),
-          ),
-          _IconAction(
-            icon: Icons.copy_rounded,
-            tooltip: '复制当前日志',
-            onPressed: _copyAll,
-          ),
-          _IconAction(
-            icon: Icons.playlist_remove_rounded,
-            tooltip: '清空控制台',
-            onPressed: () => setState(_records.clear),
-          ),
-          _IconAction(
-            icon: Icons.close_rounded,
-            tooltip: '关闭控制台',
-            onPressed: widget.onClose,
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -393,7 +456,7 @@ class _LogConsoleState extends State<LogConsole> {
               style: TextStyle(color: tokens.primary),
             ),
             TextSpan(
-              text: record.message,
+              text: DiagnosticsService.redact(record.message),
               style: TextStyle(color: palette.colour),
             ),
           ],

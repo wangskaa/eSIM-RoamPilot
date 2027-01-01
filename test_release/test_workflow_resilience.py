@@ -278,6 +278,47 @@ class WorkflowResilienceTest(unittest.TestCase):
         self.assertIn(".dart_tool/hooks_runner/shared", text)
         self.assertTrue(SYNC_WORKFLOW.is_file(), "Missing sync_aram_keystores.yml workflow")
 
+    def test_ci_and_release_workflows_enforce_full_dart_suite_mobilecore_tests_and_libgojni_check(self):
+        apk_text = APK_WORKFLOW.read_text(encoding="utf-8")
+        ci_text = CI_WORKFLOW.read_text(encoding="utf-8")
+        local_ps1 = (ROOT / "scripts" / "build_local_apk.ps1").read_text(encoding="utf-8")
+
+        self.assertNotIn(
+            "TEST_TARGETS=",
+            apk_text,
+            "Release workflow must execute full flutter test suite instead of a partial TEST_TARGETS subset",
+        )
+        self.assertRegex(
+            apk_text,
+            r"(?m)^\s*flutter test --concurrency=1\s*$",
+            "Release workflow must run full flutter test --concurrency=1",
+        )
+        self.assertRegex(
+            apk_text,
+            r"mobilecore[\s\S]{0,160}go test",
+            "Release workflow must run mobilecore Go unit tests before packaging AAR",
+        )
+        self.assertRegex(
+            apk_text,
+            r"third_party/swu-go[\s\S]{0,160}go test",
+            "Release workflow must also run nested third_party/swu-go Go unit tests before packaging AAR",
+        )
+        self.assertIn(
+            "actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff",
+            ci_text,
+            "CI workflow must pin actions/setup-go to 40-char SHA for Go 1.26.7",
+        )
+        self.assertRegex(
+            ci_text,
+            r"mobilecore[\s\S]{0,160}go test",
+            "CI workflow must run mobilecore Go unit tests",
+        )
+        self.assertIn(
+            "lib/$abiDir/libgojni.so",
+            local_ps1,
+            "build_local_apk.ps1 must verify lib/$abiDir/libgojni.so inside the built APK",
+        )
+
     def test_workflows_parse_cleanly_and_all_bash_steps_pass_syntax_check(self):
         bash = shutil.which("bash")
         if not bash and os.name == "nt":

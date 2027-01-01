@@ -36,26 +36,30 @@ class MainApplication : Application() {
          * broadcasts (`PHONE_STATE`, `APPWIDGET_UPDATE`, `SMS_RECEIVED`) stay pure
          * lightweight Kotlin without booting Dart VM / SQLite / OMAPI in standby.
          */
+        fun registerAppPlugins(engine: FlutterEngine) {
+            engine.plugins.add(NBridgePlugin())
+            engine.plugins.add(OmapiPlugin())
+            engine.plugins.add(TelephonyPlugin())
+            engine.plugins.add(NetworkStatusPlugin())
+            engine.plugins.add(CellularDataGuardianPlugin())
+            engine.plugins.add(SmsRelayPlugin())
+            engine.plugins.add(CertificatePlugin())
+            engine.plugins.add(QrtrPlugin())
+            engine.plugins.add(AdbBridgePlugin())
+            engine.plugins.add(ShizukuInstallerPlugin())
+            engine.plugins.add(MockLocationPlugin())
+            engine.plugins.add(PhysicalSimSlotPlugin())
+            engine.plugins.add(VowifiPlugin())
+            engine.plugins.add(SecureVaultPlugin())
+        }
+
         fun ensureFlutterEngine(context: Context): FlutterEngine {
             FlutterEngineCache.getInstance().get(FLUTTER_ENGINE_ID)?.let { return it }
             synchronized(engineLock) {
                 FlutterEngineCache.getInstance().get(FLUTTER_ENGINE_ID)?.let { return it }
                 val appCtx = context.applicationContext
                 val engine = FlutterEngine(appCtx)
-                engine.plugins.add(NBridgePlugin())
-                engine.plugins.add(OmapiPlugin())
-                engine.plugins.add(TelephonyPlugin())
-                engine.plugins.add(NetworkStatusPlugin())
-                engine.plugins.add(CellularDataGuardianPlugin())
-                engine.plugins.add(SmsRelayPlugin())
-                engine.plugins.add(CertificatePlugin())
-                engine.plugins.add(QrtrPlugin())
-                engine.plugins.add(AdbBridgePlugin())
-                engine.plugins.add(ShizukuInstallerPlugin())
-                engine.plugins.add(MockLocationPlugin())
-                engine.plugins.add(PhysicalSimSlotPlugin())
-                engine.plugins.add(VowifiPlugin())
-                engine.plugins.add(SecureVaultPlugin())
+                registerAppPlugins(engine)
                 FlutterEngineCache.getInstance().put(FLUTTER_ENGINE_ID, engine)
                 engine.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
                 return engine

@@ -13,7 +13,7 @@ final RegExp _keywordAdjacentOtpPattern = RegExp(
 final RegExp _prefixedOtpPattern = RegExp(r'\b([A-Z]-[0-9]{4,8})\b');
 
 final RegExp _standaloneOtpPattern = RegExp(
-  r'(?<![0-9+¥￥$€£₩#.-])([0-9]{4,8})(?![0-9.%元圆块角分])',
+  r'(?<![0-9+¥￥$€£₩#.-])([0-9]{4,8})(?![0-9%元圆块角分]|\.[0-9])',
 );
 
 final RegExp _currencyPrefixGuard = RegExp(

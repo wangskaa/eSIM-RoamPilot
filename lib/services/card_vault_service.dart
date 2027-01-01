@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:logging/logging.dart';
 import 'package:sqflite/sqflite.dart';
 
 import 'card_ledger_service.dart';
@@ -313,6 +314,7 @@ class DormantEsimEntry {
 
 /// Local SQLite storage for unactivated ("dormant") eSIM LPA codes.
 class CardVaultService {
+  static final Logger _log = Logger('CardVaultService');
   static final CardVaultService _instance = CardVaultService._internal();
   factory CardVaultService() => _instance;
 
@@ -376,32 +378,57 @@ class CardVaultService {
   }
 
   Future<DormantEsimEntry> _unprotectEntry(DormantEsimEntry entry) async {
+    var matchingId = entry.matchingId.isEmpty
+        ? ''
+        : await _crypto.unprotect(entry.matchingId);
+    final midFailed = SecureVaultService.isEncrypted(matchingId);
+    if (midFailed) {
+      matchingId = '';
+    }
+
     var lpa = await _crypto.unprotect(entry.lpaCode);
-    // If an entry came from another device's raw hardware-KeyStore DB file and
-    // could not be decrypted locally, reconstruct the canonical LPA string
-    // from smdp_address + matching_id (+ smdp_oid) so the card is never lost.
+    // If an entry came from a legacy raw DB with plaintext matching_id where
+    // lpa_code could not be decrypted locally, reconstruct canonical LPA.
     if (SecureVaultService.isEncrypted(lpa) &&
         entry.smdpAddress.trim().isNotEmpty &&
-        entry.matchingId.trim().isNotEmpty) {
-      final oidPart = (entry.smdpOid != null && entry.smdpOid!.trim().isNotEmpty)
+        matchingId.trim().isNotEmpty) {
+      final oidPart =
+          (entry.smdpOid != null && entry.smdpOid!.trim().isNotEmpty)
           ? '\$${entry.smdpOid!.trim()}'
           : '';
-      lpa = 'LPA:1\$${entry.smdpAddress.trim()}\$${entry.matchingId.trim()}$oidPart';
+      lpa = 'LPA:1\$${entry.smdpAddress.trim()}\$${matchingId.trim()}$oidPart';
     }
-    var cc = entry.confirmationCode == null
+    final lpaFailed = SecureVaultService.isEncrypted(lpa);
+    if (lpaFailed) {
+      lpa = '';
+    }
+
+    final cc = entry.confirmationCode == null
         ? null
         : await _crypto.unprotect(entry.confirmationCode!);
-    final clearCc = SecureVaultService.isEncrypted(cc);
+    final ccFailed = SecureVaultService.isEncrypted(cc);
+
+    if (lpaFailed || midFailed || ccFailed) {
+      _log.warning(
+        'Keystore failed to decrypt dormant vault fields for entry '
+        'id=${entry.id ?? "unknown"}; suppressing residual ciphertext.',
+      );
+    }
+
     return entry.copyWith(
       lpaCode: lpa,
-      confirmationCode: clearCc ? null : cc,
-      clearConfirmationCode: clearCc,
+      matchingId: matchingId,
+      confirmationCode: ccFailed ? null : cc,
+      clearConfirmationCode: ccFailed,
     );
   }
 
   Future<Map<String, Object?>> _protectRow(DormantEsimEntry entry) async {
     final row = entry.toRow()..remove('id');
     row['lpa_code'] = await _crypto.protect(entry.lpaCode);
+    if (entry.matchingId.isNotEmpty) {
+      row['matching_id'] = await _crypto.protect(entry.matchingId);
+    }
     if (entry.confirmationCode != null && entry.confirmationCode!.isNotEmpty) {
       row['confirmation_code'] = await _crypto.protect(entry.confirmationCode!);
     }

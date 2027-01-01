@@ -264,14 +264,18 @@ class VowifiPlugin :
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         // Every branch shells out to `su`, so none of it may run on the
         // platform thread.
-        executor.execute {
-            val answer = runCatching { dispatch(call) }
-            mainHandler.post {
-                answer.fold(
-                    onSuccess = { result.success(it) },
-                    onFailure = { result.error("vowifi_failed", it.message, null) },
-                )
+        try {
+            executor.execute {
+                val answer = runCatching { dispatch(call) }
+                mainHandler.post {
+                    answer.fold(
+                        onSuccess = { result.success(it) },
+                        onFailure = { result.error("vowifi_failed", it.message, null) },
+                    )
+                }
             }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            mainHandler.post { result.error("vowifi_failed", "Plugin detached", null) }
         }
     }
 

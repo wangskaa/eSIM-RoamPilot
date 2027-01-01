@@ -402,7 +402,7 @@ class ThemeIndustrialOverlay extends StatelessWidget {
 /// Unified 46×26dp Precision Hardware Toggle Switch (`PilotSwitch`)
 /// inside a >=48×48dp accessible hit target, featuring internal `✓` / `🔒` / spinner
 /// state glyphs so color is never the sole indicator.
-class PilotSwitch extends StatelessWidget {
+class PilotSwitch extends StatefulWidget {
   const PilotSwitch({
     super.key,
     required this.value,
@@ -421,114 +421,163 @@ class PilotSwitch extends StatelessWidget {
   final String? semanticLabel;
 
   @override
+  State<PilotSwitch> createState() => _PilotSwitchState();
+}
+
+class _PilotSwitchState extends State<PilotSwitch> {
+  bool _focused = false;
+
+  void _trigger() {
+    if (widget.isLoading || widget.onChanged == null) return;
+    HapticFeedback.lightImpact();
+    widget.onChanged!(!widget.value);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final tokens = PilotThemeTokens.of(context);
-    final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     final duration = Duration(milliseconds: reduceMotion ? 0 : 180);
-    final effectiveActive = activeColor ?? tokens.primarySolid;
-    final interactive = !isLoading && onChanged != null;
+    final effectiveActive = widget.activeColor ?? tokens.primarySolid;
+    final interactive = !widget.isLoading && widget.onChanged != null;
 
-    final trackColor = value
-        ? effectiveActive.withValues(alpha: (isLocked || !interactive) ? 0.72 : 1.0)
+    final trackColor = widget.value
+        ? effectiveActive.withValues(
+            alpha: (widget.isLocked || !interactive) ? 0.72 : 1.0,
+          )
         : tokens.switchTrackOff;
-    final borderColor = value
-        ? effectiveActive.withValues(alpha: 0.85)
-        : tokens.switchBorderOff;
-    final thumbColor = value ? tokens.switchThumbOn : tokens.switchThumbOff;
+    final borderColor = _focused
+        ? tokens.borderActive
+        : (widget.value
+              ? effectiveActive.withValues(alpha: 0.85)
+              : tokens.switchBorderOff);
+    final thumbColor = widget.value
+        ? tokens.switchThumbOn
+        : tokens.switchThumbOff;
 
     return Semantics(
       button: true,
-      toggled: value,
+      toggled: widget.value,
       enabled: interactive,
-      label: semanticLabel,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: interactive
-            ? () {
-                HapticFeedback.lightImpact();
-                onChanged!(!value);
-              }
-            : null,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-          child: Center(
-            child: AnimatedContainer(
-              duration: duration,
-              curve: Curves.easeOutCubic,
-              width: 46,
-              height: 26,
-              padding: const EdgeInsets.all(2.5),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(999),
-                color: trackColor,
-                border: Border.all(color: borderColor, width: 1.25),
-              ),
-              child: isLoading
-                  ? Center(
-                      child: SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          value: duration == Duration.zero ? 0.72 : null,
-                          strokeWidth: 2.0,
-                          color: value ? tokens.switchThumbOn : tokens.primary,
+      label: widget.semanticLabel,
+      excludeSemantics: true,
+      onTap: interactive ? _trigger : null,
+      child: FocusableActionDetector(
+        enabled: interactive,
+        mouseCursor: interactive
+            ? SystemMouseCursors.click
+            : SystemMouseCursors.basic,
+        onShowFocusHighlight: (focused) {
+          if (_focused != focused) {
+            setState(() => _focused = focused);
+          }
+        },
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              _trigger();
+              return null;
+            },
+          ),
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: interactive ? _trigger : null,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            child: Center(
+              child: AnimatedContainer(
+                duration: duration,
+                curve: Curves.easeOutCubic,
+                width: 46,
+                height: 26,
+                padding: const EdgeInsets.all(2.5),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(999),
+                  color: trackColor,
+                  border: Border.all(
+                    color: borderColor,
+                    width: _focused ? 1.8 : 1.25,
+                  ),
+                  boxShadow: _focused
+                      ? [
+                          BoxShadow(
+                            color: tokens.borderActive.withValues(alpha: 0.32),
+                            blurRadius: 6,
+                          ),
+                        ]
+                      : null,
+                ),
+                child: widget.isLoading
+                    ? Center(
+                        child: SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            value: duration == Duration.zero ? 0.72 : null,
+                            strokeWidth: 2.0,
+                            color: widget.value
+                                ? tokens.switchThumbOn
+                                : tokens.primary,
+                          ),
                         ),
-                      ),
-                    )
-                  : AnimatedAlign(
-                      duration: duration,
-                      curve: Curves.easeOutCubic,
-                      alignment: value
-                          ? Alignment.centerRight
-                          : Alignment.centerLeft,
-                      child: Container(
-                        width: 19,
-                        height: 19,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: thumbColor,
-                          border: value
-                              ? null
-                              : Border.all(
-                                  color: tokens.switchBorderOff.withValues(
-                                    alpha: 0.42,
+                      )
+                    : AnimatedAlign(
+                        duration: duration,
+                        curve: Curves.easeOutCubic,
+                        alignment: widget.value
+                            ? Alignment.centerRight
+                            : Alignment.centerLeft,
+                        child: Container(
+                          width: 19,
+                          height: 19,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: thumbColor,
+                            border: widget.value
+                                ? null
+                                : Border.all(
+                                    color: tokens.switchBorderOff.withValues(
+                                      alpha: 0.42,
+                                    ),
+                                    width: 0.8,
                                   ),
-                                  width: 0.8,
-                                ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: tokens.switchThumbShadow,
-                              blurRadius: 3,
-                              offset: const Offset(0, 1.5),
-                            ),
-                          ],
-                        ),
-                        child: Center(
-                          child: isLocked
-                              ? Icon(
-                                  Icons.lock_rounded,
-                                  size: 10.5,
-                                  color: value
-                                      ? effectiveActive
-                                      : tokens.textSecondary,
-                                )
-                              : (value
-                                    ? Icon(
-                                        Icons.check_rounded,
-                                        size: 12,
-                                        color: effectiveActive,
-                                      )
-                                    : Container(
-                                        width: 4.5,
-                                        height: 4.5,
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          color: tokens.switchBorderOff,
-                                        ),
-                                      )),
+                            boxShadow: [
+                              BoxShadow(
+                                color: tokens.switchThumbShadow,
+                                blurRadius: 3,
+                                offset: const Offset(0, 1.5),
+                              ),
+                            ],
+                          ),
+                          child: Center(
+                            child: widget.isLocked
+                                ? Icon(
+                                    Icons.lock_rounded,
+                                    size: 10.5,
+                                    color: widget.value
+                                        ? effectiveActive
+                                        : tokens.textSecondary,
+                                  )
+                                : (widget.value
+                                      ? Icon(
+                                          Icons.check_rounded,
+                                          size: 12,
+                                          color: effectiveActive,
+                                        )
+                                      : Container(
+                                          width: 4.5,
+                                          height: 4.5,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: tokens.switchBorderOff,
+                                          ),
+                                        )),
+                          ),
                         ),
                       ),
-                    ),
+              ),
             ),
           ),
         ),
@@ -543,6 +592,7 @@ class PilotSegmentItem {
     this.key,
     required this.label,
     this.icon,
+    this.iconWidget,
     this.showLiveDot = false,
     this.badgeText,
     this.accentColor,
@@ -551,6 +601,7 @@ class PilotSegmentItem {
   final Key? key;
   final String label;
   final IconData? icon;
+  final Widget? iconWidget;
   final bool showLiveDot;
   final String? badgeText;
   final Color? accentColor;
@@ -649,10 +700,10 @@ class PilotSegmentedBar extends StatelessWidget {
           child: AnimatedContainer(
             duration: Duration(milliseconds: reduceMotion ? 0 : 170),
             curve: Curves.easeOutCubic,
-            constraints: BoxConstraints(minHeight: compact ? 36 : 40),
+            constraints: BoxConstraints(minHeight: compact ? 33 : 40),
             padding: EdgeInsets.symmetric(
               horizontal: hPad,
-              vertical: compact ? 6 : 7,
+              vertical: compact ? 4 : 7,
             ),
             decoration: BoxDecoration(
               gradient: isSelected
@@ -699,7 +750,10 @@ class PilotSegmentedBar extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                if (item.icon != null) ...[
+                if (item.iconWidget != null) ...[
+                  item.iconWidget!,
+                  SizedBox(width: iconGap),
+                ] else if (item.icon != null) ...[
                   Icon(item.icon, size: iconSize, color: fg),
                   SizedBox(width: iconGap),
                 ],
@@ -854,76 +908,84 @@ class SplitKeycapOtpCabin extends StatelessWidget {
         ? tokens.textTertiary.withValues(alpha: 0.4)
         : (remainRatio < 0.35 ? tokens.warning : tokens.success);
 
+    final copyDigits = stripOtpPrefix(rawOtp);
+
     Widget buildKeycaps() {
-      return FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: Alignment.centerLeft,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (hasPrefix) ...[
-              Container(
-                height: 36,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                alignment: Alignment.center,
-                decoration: tokens.keycapDecoration(
-                  radius: 8,
-                  active: true,
-                  accent: tokens.borderActive,
-                ),
-                child: Text(
-                  prefixText,
-                  style: tokens.monoStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w800,
-                    color: tokens.primary,
+      return Semantics(
+        label: '验证码 $copyDigits',
+        excludeSemantics: true,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (hasPrefix) ...[
+                Container(
+                  height: 36,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  alignment: Alignment.center,
+                  decoration: tokens.keycapDecoration(
+                    radius: 8,
+                    active: true,
+                    accent: tokens.borderActive,
                   ),
-                ),
-              ),
-              const SizedBox(width: 5),
-            ],
-            for (var i = 0; i < chars.length; i++) ...[
-              if (i > 0 && !(i == splitIndex && chars.length >= 4))
-                const SizedBox(width: 4),
-              if (i == splitIndex && chars.length >= 4)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 5),
                   child: Text(
-                    '•',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w900,
-                      color: tokens.textTertiary,
+                    prefixText,
+                    style: tokens.monoStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: tokens.primary,
                     ),
                   ),
                 ),
-              Container(
-                width: 30,
-                height: 36,
-                alignment: Alignment.center,
-                decoration: tokens.keycapDecoration(radius: 8),
-                child: Text(
-                  chars[i],
-                  style: tokens.tabularStyle(
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w800,
-                    color: tokens.primary,
+                const SizedBox(width: 5),
+              ],
+              for (var i = 0; i < chars.length; i++) ...[
+                if (i > 0 && !(i == splitIndex && chars.length >= 4))
+                  const SizedBox(width: 4),
+                if (i == splitIndex && chars.length >= 4)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 5),
+                    child: Text(
+                      '•',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        color: tokens.textTertiary,
+                      ),
+                    ),
+                  ),
+                Container(
+                  width: 30,
+                  height: 36,
+                  alignment: Alignment.center,
+                  decoration: tokens.keycapDecoration(radius: 8),
+                  child: Text(
+                    chars[i],
+                    style: tokens.tabularStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w800,
+                      color: tokens.primary,
+                    ),
                   ),
                 ),
-              ),
+              ],
             ],
-          ],
+          ),
         ),
       );
     }
 
-    final copyDigits = stripOtpPrefix(rawOtp);
-
     Widget buildCopyButton({bool fullWidth = false}) {
       return ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 40),
+        constraints: const BoxConstraints(minHeight: 44),
         child: SizedBox(
           width: fullWidth ? double.infinity : null,
           child: FilledButton.icon(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, 44),
+              tapTargetSize: MaterialTapTargetSize.padded,
+            ),
             onPressed: () {
               unawaited(Clipboard.setData(ClipboardData(text: copyDigits)));
               unawaited(HapticFeedback.lightImpact());
@@ -1874,38 +1936,36 @@ class PilotSecondaryButton extends StatelessWidget {
       ],
     );
 
-    Widget button = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 44, minWidth: 48),
-      child: Center(
-        widthFactor: expand ? null : 1.0,
-        heightFactor: 1.0,
-        child: Material(
-          color: bgColor,
-          shape: RoundedRectangleBorder(
-            borderRadius: radius,
-            side: BorderSide(color: borderColor, width: 1),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            borderRadius: radius,
-            onTap: enabled
-                ? () {
-                    unawaited(HapticFeedback.lightImpact());
-                    onPressed?.call();
-                  }
-                : null,
-            child: ConstrainedBox(
+    Widget button = Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: radius,
+        onTap: enabled
+            ? () {
+                unawaited(HapticFeedback.lightImpact());
+                onPressed?.call();
+              }
+            : null,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44, minWidth: 48),
+          child: Center(
+            widthFactor: expand ? null : 1.0,
+            heightFactor: 1.0,
+            child: Container(
               constraints: BoxConstraints(
                 minHeight: visualHeight,
                 minWidth: expand ? double.infinity : 0,
               ),
-              child: Padding(
-                padding: EdgeInsets.symmetric(
-                  horizontal: compact ? 12 : 14,
-                  vertical: compact ? 8 : 10,
-                ),
-                child: content,
+              padding: EdgeInsets.symmetric(
+                horizontal: compact ? 12 : 14,
+                vertical: compact ? 8 : 10,
               ),
+              decoration: BoxDecoration(
+                color: bgColor,
+                borderRadius: radius,
+                border: Border.all(color: borderColor, width: 1),
+              ),
+              child: content,
             ),
           ),
         ),

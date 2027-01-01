@@ -117,7 +117,8 @@ extension _RemoteGatewayHttpRoutes on RemoteGatewayService {
       await route.handler(request);
     } catch (error) {
       final code = RemoteGatewayService._errorCode(error);
-      final statusCode = error is RemoteGatewayException
+      final statusCode =
+          (error is RemoteGatewayException || error is ReaderBusyException)
           ? HttpStatus.conflict
           : HttpStatus.internalServerError;
       _recordFailure(request.uri.path, error, code);
@@ -367,11 +368,17 @@ extension _RemoteGatewayHttpRoutes on RemoteGatewayService {
     final body = await _readJsonBody(request);
     final token = body['token'];
     if (token is! String) throw const RemoteGatewayException('token_required');
-    final expectedProfile = RemoteGatewayService._optionalStringField(
-      body,
-      'profile',
-      errorCode: 'invalid_profile',
-    );
+    final rawProfile = body['profile'];
+    if (rawProfile == null) {
+      throw const RemoteGatewayException('profile_required');
+    }
+    if (rawProfile is! String) {
+      throw const RemoteGatewayException('invalid_profile');
+    }
+    final expectedProfile = rawProfile.trim();
+    if (expectedProfile.isEmpty) {
+      throw const RemoteGatewayException('profile_required');
+    }
     await _writeJson(
       request.response,
       HttpStatus.ok,

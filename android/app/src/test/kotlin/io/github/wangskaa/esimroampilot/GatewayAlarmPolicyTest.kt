@@ -312,4 +312,89 @@ class GatewayAlarmPolicyTest {
             ),
         )
     }
+
+    @Test
+    fun gatewayRevertAlarmUsesMonotonicClockAndStopsIdleServiceOrRecoversTempSwitchOnBoot() {
+        assertEquals(
+            350_000L,
+            GatewayAlarm.computeTriggerElapsedRealtime(
+                nowWallMs = 1_700_000_000_000L,
+                deadlineWallMs = 1_700_000_300_000L,
+                nowElapsedMs = 50_000L,
+            ),
+        )
+        assertEquals(
+            51_000L,
+            GatewayAlarm.computeTriggerElapsedRealtime(
+                nowWallMs = 1_700_000_300_000L,
+                deadlineWallMs = 1_700_000_290_000L,
+                nowElapsedMs = 50_000L,
+            ),
+        )
+
+        assertTrue(
+            GatewayBootReceiver.shouldEnsureHeadlessTempRevert(
+                gatewayEnabled = false,
+                smsEnabled = false,
+                persistedGatewaySessionJson = """{"targetIccid":"8944100000000000002"}""",
+                persistedPhysicalTempJson = null,
+            ),
+        )
+        assertTrue(
+            GatewayBootReceiver.shouldEnsureHeadlessTempRevert(
+                gatewayEnabled = false,
+                smsEnabled = false,
+                persistedGatewaySessionJson = null,
+                persistedPhysicalTempJson = """{"slotIndex":1}""",
+            ),
+        )
+        assertFalse(
+            GatewayBootReceiver.shouldEnsureHeadlessTempRevert(
+                gatewayEnabled = false,
+                smsEnabled = false,
+                persistedGatewaySessionJson = "   ",
+                persistedPhysicalTempJson = "",
+            ),
+        )
+        assertFalse(
+            GatewayBootReceiver.shouldEnsureHeadlessTempRevert(
+                gatewayEnabled = true,
+                smsEnabled = false,
+                persistedGatewaySessionJson = """{"targetIccid":"8944100000000000002"}""",
+                persistedPhysicalTempJson = null,
+            ),
+        )
+
+        assertTrue(
+            SmsRelayPlugin.shouldStopServiceOnCancelRevert(
+                gatewayEnabled = false,
+                smsEnabled = false,
+            ),
+        )
+        assertFalse(
+            SmsRelayPlugin.shouldStopServiceOnCancelRevert(
+                gatewayEnabled = false,
+                smsEnabled = true,
+            ),
+        )
+
+        var fgsStarts = 0
+        var headlessFallbacks = 0
+        GatewayBootReceiver.dispatchBootTempRecovery(
+            startForegroundRecovery = { fgsStarts++ },
+            ensureHeadlessEngine = { headlessFallbacks++ },
+        )
+        assertEquals(1, fgsStarts)
+        assertEquals(0, headlessFallbacks)
+
+        GatewayBootReceiver.dispatchBootTempRecovery(
+            startForegroundRecovery = {
+                fgsStarts++
+                throw IllegalStateException("fgs blocked")
+            },
+            ensureHeadlessEngine = { headlessFallbacks++ },
+        )
+        assertEquals(2, fgsStarts)
+        assertEquals(1, headlessFallbacks)
+    }
 }

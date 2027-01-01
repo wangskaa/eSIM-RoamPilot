@@ -19,6 +19,7 @@ class OmapiBridge(private val context: Context) {
     private val serviceLock = Any()
     @Volatile
     private var seService: SEService? = null
+    private val readerSessions = ConcurrentHashMap<String, Session>()
     private val connections = ConcurrentHashMap<String, OmapiConnection>()
 
     fun initialize() {
@@ -28,9 +29,23 @@ class OmapiBridge(private val context: Context) {
     fun closeAll() {
         connections.values.forEach { connection ->
             runCatching { connection.channel.close() }
-            runCatching { connection.session.close() }
+                .onFailure { Log.w(TAG, "Failed to close OMAPI channel ${connection.connectionId}", it) }
         }
         connections.clear()
+        readerSessions.clear()
+        // Never invoke Session.close() or bulk SE channel teardown methods,
+        // which deadlock Samsung/OEM Secure Element services.
+    }
+
+    fun closeSlot(slotId: String) {
+        val matchingIds = connections.values
+            .filter { it.slotId.equals(slotId, ignoreCase = true) }
+            .map { it.connectionId }
+        for (id in matchingIds) {
+            closeLogicalChannel(id)
+        }
+        val readerName = slotId.removePrefix("omapi:")
+        readerSessions.remove(readerName)
     }
 
     fun listSlots(): List<SlotDescriptor> {
@@ -62,8 +77,7 @@ class OmapiBridge(private val context: Context) {
             )
         }
         val readerName = slotId.removePrefix("omapi:")
-        val reader = findReader(readerName)
-        val session = reader.openSession()
+        val session = getOrOpenSession(readerName)
         var lastError: Throwable? = null
 
         for (aid in aids) {
@@ -95,7 +109,6 @@ class OmapiBridge(private val context: Context) {
             }
         }
 
-        runCatching { session.close() }
         throw IllegalStateException(lastError?.message ?: "Failed to open any logical channel")
     }
 
@@ -106,8 +119,8 @@ class OmapiBridge(private val context: Context) {
     }
 
     fun transmitBasic(slotId: String, apduHex: String, basicAid: String?): String {
-        val reader = findReader(slotId.removePrefix("omapi:"))
-        val session = reader.openSession()
+        val readerName = slotId.removePrefix("omapi:")
+        val session = getOrOpenSession(readerName)
         var channel: Channel? = null
         return try {
             channel = if (basicAid.isNullOrBlank()) {
@@ -118,14 +131,14 @@ class OmapiBridge(private val context: Context) {
             channel.transmit(hexToBytes(apduHex)).toHex()
         } finally {
             runCatching { channel?.close() }
-            runCatching { session.close() }
+                .onFailure { Log.w(TAG, "Failed to close OMAPI basic channel on $slotId", it) }
         }
     }
 
     fun closeLogicalChannel(connectionId: String) {
         val connection = connections.remove(connectionId) ?: return
         runCatching { connection.channel.close() }
-        runCatching { connection.session.close() }
+            .onFailure { Log.w(TAG, "Failed to close OMAPI logical channel $connectionId", it) }
     }
 
     fun activeConnections(): List<ActiveConnection> {
@@ -138,6 +151,16 @@ class OmapiBridge(private val context: Context) {
                 aid = connection.aid,
             )
         }.sortedBy { it.slotId }
+    }
+
+    private fun getOrOpenSession(readerName: String): Session {
+        val cached = readerSessions[readerName]
+        if (cached != null && runCatching { !cached.isClosed }.getOrDefault(false)) {
+            return cached
+        }
+        val opened = findReader(readerName).openSession()
+        readerSessions[readerName] = opened
+        return opened
     }
 
     private fun findReader(readerName: String): Reader {

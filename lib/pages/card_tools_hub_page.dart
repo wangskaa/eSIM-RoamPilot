@@ -580,7 +580,7 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
                   label: l10n?.vaultStatDueSoon ?? '近期需保号',
                   value: '$_urgentKeepAliveCount',
                   subCaption: kaSub,
-                  subTone: hasUrgent ? tokens.warning : tokens.success,
+                  subTone: hasUrgent ? tokens.warning : tokens.textSecondary,
                   accent: hasUrgent ? tokens.warning : tokens.textPrimary,
                   highlightBorder: hasUrgent ? tokens.warning : null,
                   ringProgress: hasUrgent ? 0.20 : 0.88,
@@ -592,7 +592,7 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
                   value: '$_bindingCount',
                   subCaption: bindSub,
                   subTone: _bindingCount > 0
-                      ? tokens.success
+                      ? tokens.textSecondary
                       : tokens.textTertiary,
                   accent: tokens.textPrimary,
                   onTap: onTapBindings,
@@ -683,7 +683,9 @@ class _CardToolsHubPageState extends State<CardToolsHubPage> {
                     style: tokens.tabularStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      color: fitsAllDormant ? tokens.success : tokens.warning,
+                      color: fitsAllDormant
+                          ? tokens.textSecondary
+                          : tokens.warning,
                     ),
                   ),
                 ],

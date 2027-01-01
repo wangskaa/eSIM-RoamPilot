@@ -2821,7 +2821,7 @@ class _CardLedgerPageState extends State<CardLedgerPage>
               _metricChip(
                 'TG 定时切卡',
                 '${_cronRules.length} 张',
-                _cronRules.isNotEmpty ? tokens.success : null,
+                null,
               ),
               _metricChip('已绑定服务', '${summary.totalBindings} 项', null),
               if (summary.expiredCount > 0)
@@ -3359,7 +3359,7 @@ class _CardLedgerPageState extends State<CardLedgerPage>
               _metricChip(
                 'TG 自动切卡',
                 cronRule != null ? '已开 · 每 ${cronRule.intervalDays} 天' : '未开启',
-                cronRule != null ? tokens.success : null,
+                null,
               ),
             ],
           ),
@@ -3576,12 +3576,20 @@ class _CardLedgerPageState extends State<CardLedgerPage>
         for (final section in nonEmpty) ...[
           Builder(
             builder: (context) {
-              final (Color secTone, IconData secIcon) = switch (section.key) {
-                '已过期（请立即处理）' => (tokens.danger, Icons.error_rounded),
-                '7 天内到期' => (tokens.gold, Icons.warning_amber_rounded),
-                '30 天内到期' => (tokens.cyan, Icons.schedule_rounded),
-                '30 天以上' => (tokens.success, Icons.verified_rounded),
-                _ => (tokens.slate, Icons.help_outline_rounded),
+              final (
+                Color secTone,
+                IconData secIcon,
+                bool secUrgent,
+              ) = switch (section.key) {
+                '已过期（请立即处理）' => (tokens.danger, Icons.error_rounded, true),
+                '7 天内到期' => (tokens.gold, Icons.warning_amber_rounded, true),
+                '30 天内到期' => (tokens.cyan, Icons.schedule_rounded, true),
+                '30 天以上' => (
+                  tokens.textSecondary,
+                  Icons.verified_rounded,
+                  false,
+                ),
+                _ => (tokens.textSecondary, Icons.help_outline_rounded, false),
               };
               return Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
@@ -3603,10 +3611,9 @@ class _CardLedgerPageState extends State<CardLedgerPage>
                         horizontal: 6.5,
                         vertical: 1.5,
                       ),
-                      decoration: tokens.semanticPillDecoration(
-                        secTone,
-                        radius: 6,
-                      ),
+                      decoration: secUrgent
+                          ? tokens.semanticPillDecoration(secTone, radius: 6)
+                          : tokens.neutralPillDecoration(radius: 6),
                       child: Text(
                         '${section.value.length}',
                         style: tokens.tabularStyle(

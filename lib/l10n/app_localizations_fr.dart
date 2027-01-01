@@ -16,289 +16,294 @@ class AppLocalizationsFr extends AppLocalizations {
       'Unable to set up the Bluetooth reader. Check that Bluetooth is on and the reader is nearby, then try again.';
 
   @override
-  String get networkStatusTab => 'Network';
+  String get networkStatusTab => 'Réseau';
 
   @override
-  String get networkStatusTitle => 'Network status';
+  String get networkStatusTitle => 'État du réseau';
 
   @override
   String get networkStatusSubtitle =>
-      'Local, read-only Android subscription status';
+      'État local d’abonnement Android en lecture seule';
 
   @override
   String get networkStatusPrivacy =>
-      'This local view reads Android subscription and radio status only. It does not read SMS, change eSIM profiles, or send this status elsewhere.';
+      'Cette vue locale lit uniquement l’état d’abonnement et radio d’Android. Elle ne lit aucun SMS, ne modifie aucun profil eSIM et n’envoie ces données nulle part ailleurs.';
 
   @override
   String get networkStatusPermissionRequired =>
-      'Phone-state permission required';
+      'Autorisation d’état du téléphone requise';
 
   @override
   String get networkStatusPermissionMessage =>
-      'Grant phone-state permission to read active Android subscriptions and their registration and signal status. This view does not read SMS or profile contents.';
+      'Accordez l’autorisation d’état du téléphone pour lire les abonnements Android actifs ainsi que leur enregistrement et niveau de signal. Cette vue ne lit ni les SMS ni le contenu des profils.';
 
   @override
-  String get networkStatusGrantPermission => 'Grant phone-state permission';
+  String get networkStatusGrantPermission =>
+      'Accorder l’autorisation téléphone';
 
   @override
   String get networkStatusNoSubscriptions =>
-      'Android reports no active subscriptions. A removable eUICC exposed only through OMAPI may not appear here.';
+      'Android ne signale aucun abonnement actif. Une eUICC amovible exposée uniquement via OMAPI peut ne pas apparaître ici.';
 
   @override
   String get networkStatusUnavailable =>
-      'Android could not provide subscription status on this device.';
+      'Android n’a pas pu fournir l’état d’abonnement sur cet appareil.';
 
   @override
   String get networkStatusUnsupported =>
-      'Live status requires Android 12 or later and telephony subscription support.';
+      'L’état en direct nécessite Android 12 ou ultérieur ainsi que la prise en charge des abonnements téléphoniques.';
 
   @override
-  String get networkStatusSubscription => 'Subscription';
+  String get networkStatusSubscription => 'Abonnement';
 
   @override
-  String get networkStatusCarrier => 'Carrier';
+  String get networkStatusCarrier => 'Opérateur';
 
   @override
   String networkStatusSlot(int slot) {
-    return 'SIM slot $slot';
+    return 'Emplacement SIM $slot';
   }
 
   @override
-  String get networkStatusVoiceRegistration => 'Voice registration';
+  String get networkStatusVoiceRegistration => 'Enregistrement voix';
 
   @override
-  String get networkStatusInService => 'In service';
+  String get networkStatusInService => 'En service';
 
   @override
-  String get networkStatusOutOfService => 'Out of service';
+  String get networkStatusOutOfService => 'Hors service';
 
   @override
-  String get networkStatusEmergencyOnly => 'Emergency only';
+  String get networkStatusEmergencyOnly => 'Urgences uniquement';
 
   @override
-  String get networkStatusRadioOff => 'Radio off';
+  String get networkStatusRadioOff => 'Radio désactivée';
 
   @override
-  String get networkStatusRoaming => 'Roaming';
+  String get networkStatusRoaming => 'Itinérance';
 
   @override
   String get networkStatusSignal => 'Signal';
 
   @override
-  String get networkStatusYes => 'Yes';
+  String get networkStatusYes => 'Oui';
 
   @override
-  String get networkStatusNo => 'No';
+  String get networkStatusNo => 'Non';
 
   @override
-  String get networkStatusWaiting => 'Waiting for Android telephony status…';
+  String get networkStatusWaiting =>
+      'En attente de l’état téléphonique Android…';
 
   @override
   String get networkStatusLimits =>
-      'dBm is the strongest valid cell reading Android reports. Voice registration does not guarantee SMS delivery.';
+      'La valeur en dBm correspond à la cellule valide la plus forte signalée par Android. L’enregistrement voix ne garantit pas la réception des SMS.';
 
   @override
-  String get wfcTitle => 'Wi-Fi Calling';
+  String get wfcTitle => 'Appels Wi-Fi';
 
   @override
   String get wfcSubtitle =>
-      'Controls the phone\'s own IMS switch, per subscription';
+      'Contrôle le commutateur IMS natif du téléphone par abonnement';
 
   @override
   String get wfcRootRequired =>
-      'Wi-Fi Calling needs root: the platform setters are signature-gated, so the subscription table is written directly.';
+      'Les appels Wi-Fi nécessitent l’accès root : les réglages système étant protégés par signature, la table des abonnements est modifiée directement.';
 
   @override
-  String get wfcModeWifiOnly => 'Wi-Fi only';
+  String get wfcModeWifiOnly => 'Wi-Fi uniquement';
 
   @override
-  String get wfcModeCellularPreferred => 'Cellular preferred';
+  String get wfcModeCellularPreferred => 'Réseau mobile préféré';
 
   @override
-  String get wfcModeWifiPreferred => 'Wi-Fi preferred';
+  String get wfcModeWifiPreferred => 'Wi-Fi préféré';
 
   @override
-  String get wfcModeUnknown => 'Unknown';
+  String get wfcModeUnknown => 'Inconnu';
 
   @override
-  String get wfcEnabled => 'Enabled';
+  String get wfcEnabled => 'Activé';
 
   @override
-  String get wfcRoamingEnabled => 'Roaming';
+  String get wfcRoamingEnabled => 'Itinérance';
 
   @override
   String get wfcReloadHint =>
-      'A running IMS stack keeps the old value until it re-reads it. Reloading cycles the radio once.';
+      'Une pile IMS active conserve l’ancienne valeur jusqu’à sa relecture. Recharger redémarre la radio une fois.';
 
   @override
-  String get wfcReload => 'Reload IMS';
+  String get wfcReload => 'Recharger l’IMS';
 
   @override
-  String get wfcReloaded => 'IMS reloaded';
+  String get wfcReloaded => 'IMS rechargé';
 
   @override
-  String get wfcWriteFailed => 'The subscription table rejected the change.';
+  String get wfcWriteFailed =>
+      'La table des abonnements a refusé la modification.';
 
   @override
   String get wfcNoSubscription =>
-      'No subscription is available for this reader.';
+      'Aucun abonnement n’est disponible pour ce lecteur.';
 
   @override
-  String get smsRelayTab => 'SMS relay';
+  String get smsRelayTab => 'Relais SMS';
 
   @override
-  String get locationConsoleTab => 'Location';
+  String get locationConsoleTab => 'Position';
 
   @override
   String get proxyConsoleTab => 'Proxy';
 
   @override
-  String get smsRelayTitle => 'SMS relay';
+  String get smsRelayTitle => 'Relais SMS';
 
   @override
   String get smsRelaySubtitle =>
-      'Forward incoming SMS to your HTTPS webhook or Telegram destination.';
+      'Transférez les SMS entrants vers votre webhook HTTPS ou votre destination Telegram.';
 
   @override
   String get smsRelayPrivacy =>
-      'When enabled, every incoming SMS sender, full text (possibly verification codes), and available SIM slot/subscription/carrier metadata is sent to the selected HTTPS webhook or Telegram chat. Group and channel members may see these messages. The app does not retain SMS content or log it. Use only destinations you control.';
+      'Une fois activé, l’expéditeur, le texte complet (y compris d’éventuels codes OTP) et les métadonnées disponibles d’emplacement SIM, d’abonnement et d’opérateur sont envoyés au webhook HTTPS ou à la discussion Telegram choisie. Les membres d’un groupe ou canal peuvent voir ces messages. L’application ne conserve ni ne journalise le contenu des SMS. N’utilisez que des destinations sous votre contrôle.';
 
   @override
   String get smsRelayUnavailable =>
-      'SMS forwarding is included only in the eSIM-RoamPilot Android APK. This build cannot receive SMS.';
+      'Le transfert de SMS est inclus uniquement dans l’APK Android eSIM-RoamPilot. Cette version ne peut pas recevoir de SMS.';
 
   @override
   String get smsRelayPermissionRequired =>
-      'SMS reception permission is required';
+      'Autorisation de réception SMS requise';
 
   @override
   String get smsRelayPermissionHelp =>
-      'Grant RECEIVE_SMS so Android can deliver incoming messages to this app. The app does not request SMS history or SMS sending permission.';
+      'Accordez RECEIVE_SMS pour permettre à Android de remettre les messages entrants à cette application. L’application ne demande ni l’historique ni l’envoi de SMS.';
 
   @override
-  String get smsRelayGrantPermission => 'Grant SMS permission';
+  String get smsRelayGrantPermission => 'Accorder l’autorisation SMS';
 
   @override
-  String get smsRelayForwardingEnabled => 'Forward incoming SMS';
+  String get smsRelayForwardingEnabled => 'Transférer les SMS entrants';
 
   @override
-  String get smsRelayDestination => 'Delivery destination';
+  String get smsRelayDestination => 'Destination de livraison';
 
   @override
-  String get smsRelayWebhook => 'HTTPS webhook';
+  String get smsRelayWebhook => 'Webhook HTTPS';
 
   @override
-  String get smsRelayTelegram => 'Telegram bot';
+  String get smsRelayTelegram => 'Bot Telegram';
 
   @override
   String get smsRelayTelegramSetupHelp =>
-      'Create a dedicated bot with @BotFather. For a private chat, send /start and tap Find private chat. For a group or channel, add the bot with permission to post and manually enter its negative numeric Chat ID. Confirm and test before enabling. This destination ID is also used by remote control: group/channel delivery disables private remote control until a private destination is restored. Group commands remain blocked. Discovery uses getUpdates and cannot run with a bot webhook.';
+      'Créez un bot dédié via @BotFather. Pour une discussion privée, envoyez /start puis touchez Rechercher une discussion privée. Pour un groupe ou un canal, ajoutez le bot avec droit de publication et saisissez manuellement son Chat ID numérique négatif. Confirmez et testez avant d’activer. Cet identifiant sert aussi au contrôle à distance : l’envoi vers un groupe/canal suspend le contrôle privé jusqu’au rétablissement d’une discussion privée. Les commandes de groupe restent bloquées. La détection utilise getUpdates et ne peut pas fonctionner avec un webhook de bot.';
 
   @override
-  String get smsRelayBotToken => 'Telegram bot token';
+  String get smsRelayBotToken => 'Jeton du bot Telegram';
 
   @override
   String get smsRelayTelegramTokenStored =>
-      'The Telegram bot token is encrypted with Android Keystore.';
+      'Le jeton du bot Telegram est chiffré via Android Keystore.';
 
   @override
   String get smsRelayPrivateChat =>
-      'Telegram destination Chat ID (negative for groups/channels)';
+      'Chat ID Telegram de destination (négatif pour groupes/canaux)';
 
   @override
-  String get smsRelayFindPrivateChat => 'Find private chat';
+  String get smsRelayFindPrivateChat => 'Rechercher une discussion privée';
 
   @override
-  String get smsRelayConfirmPrivateChat => 'Confirm Telegram destination';
+  String get smsRelayConfirmPrivateChat => 'Confirmer la destination Telegram';
 
   @override
   String smsRelayDiscoveredPrivateChat(String displayName, String chatId) {
-    return 'Found $displayName (chat ID $chatId). Confirm this is your account; SMS content will be forwarded there.';
+    return '$displayName détecté (Chat ID $chatId). Confirmez qu’il s’agit bien de votre compte ; le contenu des SMS y sera transféré.';
   }
 
   @override
-  String get smsRelayUsePrivateChat => 'Use this chat';
+  String get smsRelayUsePrivateChat => 'Utiliser cette discussion';
 
   @override
   String get smsRelayPrivateChatNotFound =>
-      'No pending private /start message was found. Open the bot, send /start, and try again.';
+      'Aucun message privé /start en attente n’a été trouvé. Ouvrez le bot, envoyez /start puis réessayez.';
 
   @override
   String get smsRelayInvalidPrivateChat =>
-      'Enter a non-zero numeric Chat ID, or find a private chat. Groups and channels use negative IDs.';
+      'Saisissez un Chat ID numérique non nul ou recherchez une discussion privée. Les groupes et canaux utilisent des ID négatifs.';
 
   @override
   String get smsRelayBotTokenRequired =>
-      'Enter a Telegram bot token before saving.';
+      'Saisissez un jeton de bot Telegram avant d’enregistrer.';
 
   @override
   String get smsRelayTelegramRequestFailed =>
-      'Telegram request failed. Check the token, network, destination Chat ID, and bot posting permissions.';
+      'Échec de la requête Telegram. Vérifiez le jeton, le réseau, le Chat ID de destination et les droits de publication du bot.';
 
   @override
-  String get smsRelayTestTelegram => 'Send test message';
+  String get smsRelayTestTelegram => 'Envoyer un message de test';
 
   @override
-  String get smsRelayTelegramTestSent => 'Telegram test message sent.';
+  String get smsRelayTelegramTestSent => 'Message de test Telegram envoyé.';
 
   @override
-  String get smsRelayEndpoint => 'HTTPS webhook URL';
+  String get smsRelayEndpoint => 'URL du webhook HTTPS';
 
   @override
   String get smsRelayEndpointHint => 'https://your-server.example/api/sms';
 
   @override
-  String get smsRelayToken => 'Bearer token';
+  String get smsRelayToken => 'Jeton Bearer';
 
   @override
-  String get smsRelayTokenHint => 'Leave blank to keep the saved token';
+  String get smsRelayTokenHint =>
+      'Laisser vide pour conserver le jeton enregistré';
 
   @override
   String get smsRelayTokenStored =>
-      'The bearer token is encrypted with Android Keystore.';
+      'Le jeton Bearer est chiffré via Android Keystore.';
 
   @override
   String get smsRelayInvalidEndpoint =>
-      'Use an absolute HTTPS URL with a host. Credentials and fragments in the URL are rejected.';
+      'Utilisez une URL HTTPS absolue avec nom d’hôte. Les identifiants et fragments dans l’URL sont refusés.';
 
   @override
-  String get smsRelayTokenRequired => 'Enter a bearer token before saving.';
+  String get smsRelayTokenRequired =>
+      'Saisissez un jeton Bearer avant d’enregistrer.';
 
   @override
   String get smsRelaySettingsFailed =>
-      'SMS relay settings could not be saved or loaded.';
+      'Impossible de charger ou d’enregistrer les paramètres du relais SMS.';
 
   @override
-  String get smsRelaySaved => 'SMS relay settings saved.';
+  String get smsRelaySaved => 'Paramètres du relais SMS enregistrés.';
 
   @override
-  String get smsRelayClearToken => 'Forget saved credentials?';
+  String get smsRelayClearToken => 'Oublier les identifiants enregistrés ?';
 
   @override
   String get smsRelayClearTokenConfirm =>
-      'This removes saved webhook and Telegram bot tokens and disables SMS forwarding.';
+      'Cela supprime les jetons webhook et Telegram enregistrés et désactive le transfert de SMS.';
 
   @override
-  String get smsRelayForgetToken => 'Forget credentials';
+  String get smsRelayForgetToken => 'Oublier les identifiants';
 
   @override
-  String get smsRelaySave => 'Save';
+  String get smsRelaySave => 'Enregistrer';
 
   @override
   String get smsRelayPermissionDenied =>
-      'SMS permission was denied. Grant it in app settings before enabling forwarding.';
+      'Autorisation SMS refusée. Accordez-la dans les paramètres de l’application avant d’activer le transfert.';
 
   @override
-  String get smsRelayNoDelivery => 'No SMS has been forwarded yet.';
+  String get smsRelayNoDelivery => 'Aucun SMS n’a encore été transféré.';
 
   @override
   String smsRelayDeliveryFailed(String error) {
-    return 'Last delivery failed ($error). The message is not retried.';
+    return 'Échec du dernier envoi ($error). Aucun nouvel essai automatique.';
   }
 
   @override
   String smsRelayLastDelivery(String time) {
-    return 'Last successful delivery: $time';
+    return 'Dernier envoi réussi : $time';
   }
 
   @override
@@ -3411,227 +3416,228 @@ class AppLocalizationsFr extends AppLocalizations {
   String get deleteNotificationHistoryEntry => 'Delete local history entry';
 
   @override
-  String get strictSmdpTlsTitle => 'Strict SM-DP+ TLS verification';
+  String get strictSmdpTlsTitle => 'Vérification TLS stricte SM-DP+';
 
   @override
   String get strictSmdpTlsSubtitle =>
-      'Trust system CAs and built-in GSMA live Root CIs to prevent activation code sniffing; turn off for non-standard carrier certificates';
+      'Faire confiance aux CA système et aux Root CI GSMA officielles intégrées contre l’interception ; désactiver pour les certificats opérateur non standard';
 
   @override
-  String get strictSmdpTlsBadge => 'STRICT TLS';
+  String get strictSmdpTlsBadge => 'TLS STRICT';
 
   @override
   String get strictSmdpTlsHandshakeHint =>
-      'Strict SM-DP+ TLS verification rejected this server\'s certificate chain. If you trust this carrier and your network environment, turn off strict verification and try again.';
+      'La vérification TLS stricte SM-DP+ a rejeté la chaîne de certificats de ce serveur. Si vous faites confiance à cet opérateur et à votre réseau, désactivez la vérification stricte et réessayez.';
 
   @override
-  String get strictSmdpTlsDisableAndRetry => 'Turn off strict TLS & return';
+  String get strictSmdpTlsDisableAndRetry => 'Désactiver TLS strict et revenir';
 
   @override
   String get gatewayAllowLanHttpTitle =>
-      'Allow plaintext LAN access (LAN HTTP)';
+      'Autoriser l’accès LAN en clair (LAN HTTP)';
 
   @override
   String get gatewayAllowLanHttpOnSubtitle =>
-      'Listening on private LAN IP; turn off when leaving trusted home Wi-Fi';
+      'Écoute sur l’IP privée LAN ; désactivez en quittant votre Wi-Fi domestique de confiance';
 
   @override
   String get gatewayAllowLanHttpOffSubtitle =>
-      'Listening on loopback & encrypted Tailscale only to prevent public Wi-Fi sniffing';
+      'Écoute uniquement sur loopback et Tailscale chiffré pour éviter toute écoute sur Wi-Fi public';
 
   @override
   String gatewayLanBindUpdatedToast(String address) {
-    return 'Gateway listening scope updated: $address';
+    return 'Portée d’écoute de la passerelle mise à jour : $address';
   }
 
   @override
-  String get profileActiveBadge => 'Active';
+  String get profileActiveBadge => 'Actif';
 
   @override
-  String get profileTempActiveBadge => 'Temp Active';
+  String get profileTempActiveBadge => 'Actif temp.';
 
   @override
-  String get advancedSettings => 'Advanced Settings';
+  String get advancedSettings => 'Paramètres avancés';
 
   @override
   String get advancedSettingsSubtitle =>
-      'Database backup, ISD-R AID, IMEI/TAC, and developer diagnostics';
+      'Sauvegarde base de données, ISD-R AID, IMEI/TAC et diagnostic développeur';
 
   @override
   String get displaySettingsSubtitle =>
-      'Theme mode, card density, and display preferences';
+      'Mode de thème, densité des cartes et préférences d’affichage';
 
   @override
   String get displayHeroDescription =>
-      'Follow system, light, or dark appearance with clear readability indoors and in sunlight.';
+      'Apparence système, claire ou sombre offrant une lisibilité optimale en intérieur comme en plein soleil.';
 
   @override
-  String get clear => 'Clear';
+  String get clear => 'Effacer';
 
   @override
-  String get copy => 'Copy';
+  String get copy => 'Copier';
 
   @override
-  String get reset => 'Reset';
+  String get reset => 'Réinitialiser';
 
   @override
-  String get themeFollowSystem => 'Follow System';
+  String get themeFollowSystem => 'Suivre le système';
 
   @override
-  String get themeCeramicLight => 'Ceramic Light';
+  String get themeCeramicLight => 'Céramique clair';
 
   @override
-  String get themeObsidianDark => 'Obsidian Dark';
+  String get themeObsidianDark => 'Obsidienne sombre';
 
   @override
-  String get navTabCards => 'Cards';
+  String get navTabCards => 'Cartes';
 
   @override
-  String get navTabLinkage => '3D Link';
+  String get navTabLinkage => 'Lien 3D';
 
   @override
   String get navTabLinkageHint =>
-      'Baseband telemetry, proxy linkage, and mock location';
+      'Télémétrie bande de base, liaison proxy et position simulée';
 
   @override
   String get navTabComms => 'Comms';
 
   @override
   String get navTabCommsHint =>
-      'Wi-Fi Calling, SMS OTP relay, and remote gateway';
+      'Appels Wi-Fi, relais SMS OTP et passerelle distante';
 
   @override
-  String get navTabVault => 'Vault';
+  String get navTabVault => 'Coffre';
 
   @override
   String get navTabVaultHint =>
-      'Keep-Alive Ledger, LPA vault, and offline diagnostics';
+      'Registre de maintien, coffre LPA et diagnostic hors ligne';
 
   @override
-  String get linkageHubTitle => '3D Environment Orchestration';
+  String get linkageHubTitle => 'Orchestration d’environnement 3D';
 
   @override
-  String get linkageTabBaseband => 'Baseband';
+  String get linkageTabBaseband => 'Bande de base';
 
   @override
   String get linkageTabProxy => 'Proxy';
 
   @override
-  String get linkageTabLocation => 'Location';
+  String get linkageTabLocation => 'Position';
 
   @override
-  String get commsHubTitle => 'Comms & OTP Hub';
+  String get commsHubTitle => 'Centre de communications et OTP';
 
   @override
-  String get commsTabVoWifi => 'Wi-Fi Calling';
+  String get commsTabVoWifi => 'Appels Wi-Fi';
 
   @override
-  String get commsTabSmsGateway => 'SMS & Remote Gateway';
+  String get commsTabSmsGateway => 'SMS et passerelle distante';
 
   @override
-  String get vaultHubTitle => 'Vault & Diagnostics';
+  String get vaultHubTitle => 'Coffre et diagnostic';
 
   @override
   String get vaultHubSubtitle =>
-      'Keep-Alive Ledger · LPA Vault · Offline Tools · Diagnostics';
+      'Registre · Coffre LPA · Outils hors ligne · Diagnostic';
 
   @override
-  String get vaultStatPendingCards => 'Pending Cards';
+  String get vaultStatPendingCards => 'En réserve';
 
   @override
-  String get vaultStatDueSoon => 'Due Soon';
+  String get vaultStatDueSoon => 'Échéance proche';
 
   @override
-  String get vaultStatBoundServices => 'Bound Accounts';
+  String get vaultStatBoundServices => 'Comptes liés';
 
   @override
-  String get vaultChipFreeNvram => 'Available eUICC NVRAM';
+  String get vaultChipFreeNvram => 'NVRAM eUICC disponible';
 
   @override
-  String get vaultReaderQuickActions => 'CURRENT READER QUICK ACTIONS';
+  String get vaultReaderQuickActions => 'ACTIONS RAPIDES DU LECTEUR ACTUEL';
 
   @override
-  String get vaultQuickPlainSim => 'Physical SIM & On-Card SMS';
+  String get vaultQuickPlainSim => 'SIM physique et SMS sur carte';
 
   @override
-  String get vaultQuickSimPin => 'SIM PIN / PUK Vault';
+  String get vaultQuickSimPin => 'Coffre PIN / PUK SIM';
 
   @override
-  String get vaultCardLedgerTitle => 'Keep-Alive Ledger & Calendar';
+  String get vaultCardLedgerTitle => 'Registre de maintien et calendrier';
 
   @override
   String get vaultCardLedgerSubtitle =>
-      'Track balances, cycle costs, and expiry deadlines';
+      'Suivre les soldes, coûts de cycle et échéances de validité';
 
   @override
-  String get vaultBadgeBidirectionalSync => '2-Way Sync';
+  String get vaultBadgeBidirectionalSync => 'Sync 2 sens';
 
   @override
   String vaultBadgeDueCount(int count) {
-    return '$count Due';
+    return '$count à échéance';
   }
 
   @override
-  String get vaultCardDormantTitle => 'Pending LPA Card Vault';
+  String get vaultCardDormantTitle => 'Coffre de cartes LPA en attente';
 
   @override
   String get vaultCardDormantSubtitle =>
-      'Encrypt uninstalled activation codes with NVRAM fit checks';
+      'Chiffrer les codes d’activation non installés avec contrôle NVRAM';
 
   @override
   String vaultBadgePendingCount(int count) {
-    return '$count Pending';
+    return '$count en attente';
   }
 
   @override
-  String get vaultCardBindingTitle => 'Account Binding Anti-Delete Registry';
+  String get vaultCardBindingTitle =>
+      'Registre anti-suppression des comptes liés';
 
   @override
   String get vaultCardBindingSubtitle =>
-      'Register linked accounts and warn before profile deletion';
+      'Répertorier les comptes liés et alerter avant la suppression d’un profil';
 
   @override
   String vaultBadgeBoundCount(int count) {
-    return '$count Linked';
+    return '$count liés';
   }
 
   @override
-  String get vaultCardOfflineTitle => 'Offline Carrier & Capacity Toolbox';
+  String get vaultCardOfflineTitle => 'Boîte à outils opérateurs hors ligne';
 
   @override
   String get vaultCardOfflineSubtitle =>
-      'Look up carrier PLMN, APN, and 3GPP ePDG offline';
+      'Consulter hors ligne les profils PLMN, APN et ePDG 3GPP';
 
   @override
-  String get vaultCardVoWifiTitle => 'Standalone Wi-Fi Calling Console';
+  String get vaultCardVoWifiTitle => 'Console autonome d’appels Wi-Fi';
 
   @override
   String get vaultCardVoWifiSubtitle =>
-      'Launch VoWiFi SMS, voice calls, and USSD via reader';
+      'Lancer SMS, appels vocaux et USSD VoWiFi via le lecteur';
 
   @override
-  String get vaultCardDisplayTitle => 'Appearance & Typography';
+  String get vaultCardDisplayTitle => 'Apparence et typographie';
 
   @override
   String get vaultCardDisplaySubtitle =>
-      'Switch light/dark mode, card density, and display options';
+      'Basculer entre mode clair/sombre, densité et options visuelles';
 
   @override
-  String get vaultCardDiagTitle => 'Hardware Diagnostics & Cache';
+  String get vaultCardDiagTitle => 'Diagnostic matériel et cache';
 
   @override
   String get vaultCardDiagSubtitle =>
-      'Inspect reader diagnostic reports and clear local logs';
+      'Consulter les rapports du lecteur et effacer les journaux locaux';
 
   @override
-  String get stashToPendingVault => 'Save to Pending LPA Vault';
+  String get stashToPendingVault => 'Stocker dans le coffre LPA';
 
   @override
-  String get sortKeepAlive => 'Keep-alive';
+  String get sortKeepAlive => 'Échéance';
 
   @override
-  String get tempOtpSwitch5Min => '5-Min Temp OTP Switch';
+  String get tempOtpSwitch5Min => 'Bascule OTP temp. 5 min';
 
   @override
-  String get roamingDataGuardActivePill => 'Data Guard';
+  String get roamingDataGuardActivePill => 'Garde données';
 }

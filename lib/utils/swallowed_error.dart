@@ -18,3 +18,11 @@ void logSwallowed(
     logger.info('$operation failed (${error.runtimeType}): $summary');
   }
 }
+
+/// Alias matching AGENTS.md Rule 4 (`logSwallowedError`).
+void logSwallowedError(
+  Logger logger,
+  String operation,
+  Object error, [
+  StackTrace? stackTrace,
+]) => logSwallowed(logger, operation, error, stackTrace);

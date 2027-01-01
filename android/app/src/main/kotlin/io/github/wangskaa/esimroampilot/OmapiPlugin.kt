@@ -176,18 +176,40 @@ class OmapiPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
                     val action = intent?.action ?: return
                     if (action == "android.intent.action.SIM_STATE_CHANGED") {
                         val state = intent.getStringExtra("ss") ?: ""
-                        Log.d(TAG, "SIM state changed: $state")
+                        val slotIndex = OmapiSimStateCleanupPolicy.extractSlotIndex(intent)
+                        Log.d(TAG, "SIM state changed: state=$state slot=${slotIndex ?: "unknown"}")
                         lifecycleCoordinator?.enqueueHardware(
                                 onRejected = {},
                                 operation = {
-                                    Log.i(
-                                            TAG,
-                                            "SIM state change detected ($state), cleaning up stale sessions/channels",
-                                    )
                                     readerStatusCache.clear()
                                     lastScanTime = 0L
-                                    if (cleanupCoordinator.poisonInfo == null) {
-                                        val cleanup = cleanupAllSessions()
+                                    val decision =
+                                            OmapiSimStateCleanupPolicy.decideCleanupTarget(
+                                                    state = state,
+                                                    slotIndex = slotIndex,
+                                                    profileSwitchInProgress = profileSwitchInProgress,
+                                            )
+                                    if (cleanupCoordinator.poisonInfo == null &&
+                                                    decision != OmapiSimStateCleanupDecision.None
+                                    ) {
+                                        val cleanup: OmapiCleanupResult? =
+                                                when (decision) {
+                                                    is OmapiSimStateCleanupDecision.SingleReader -> {
+                                                        Log.i(
+                                                                TAG,
+                                                                "SIM loss/reset ($state) on ${decision.readerName}; cleaning slot channels",
+                                                        )
+                                                        cleanupReaderSessions(decision.readerName)
+                                                    }
+                                                    OmapiSimStateCleanupDecision.AllReaders -> {
+                                                        Log.i(
+                                                                TAG,
+                                                                "SIM loss/reset ($state) with unknown slot; cleaning all channels",
+                                                        )
+                                                        cleanupAllSessions()
+                                                    }
+                                                    OmapiSimStateCleanupDecision.None -> null
+                                                }
                                         if (cleanup is OmapiCleanupResult.RebootRequired) {
                                             Log.e(
                                                     TAG,
@@ -197,10 +219,12 @@ class OmapiPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
                                     }
 
                                     val eventMap =
-                                            mapOf(
+                                            mutableMapOf<String, Any>(
                                                     "type" to "sim_state_changed",
                                                     "state" to state,
-                                            )
+                                            ).apply {
+                                                if (slotIndex != null) put("slotIndex", slotIndex)
+                                            }
                                     runOnUiThread { sendEvent(eventMap) }
                                 },
                         )
@@ -1197,10 +1221,10 @@ class OmapiPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
             val responseHex = response.toHex()
             if (profileSwitchInProgress && responseHex.endsWith("6f00", ignoreCase = true)) {
                 val info =
-                        cleanupCoordinator.markPoisoned(
+                        cleanupCoordinator.poisonBrokenSwitchChannel(
                                 readerName,
+                                DEFAULT_EUICC_AID,
                                 "6F00 during profile switch",
-                                operationMayHaveSucceeded = true,
                         )
                 return runOnUiThread {
                     result.error(OMAPI_SESSION_CORRUPTED, CORRUPTED_MESSAGE, poisonDetails(info))
@@ -1518,10 +1542,10 @@ class OmapiPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
 
                     if (profileSwitchInProgress && (is6F00 || is6D00 || is6881)) {
                         val info =
-                                cleanupCoordinator.markPoisoned(
+                                cleanupCoordinator.poisonBrokenSwitchChannel(
                                         readerName,
+                                        aidHex,
                                         "${responseHex.takeLast(4).uppercase()} during profile switch",
-                                        operationMayHaveSucceeded = true,
                                 )
                         return runOnUiThread {
                             result.error(
@@ -1624,4 +1648,57 @@ class OmapiPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
     }
 
     private fun cleanupAllSessions(): OmapiCleanupResult = cleanupCoordinator.cleanupAll()
+}
+
+internal sealed interface OmapiSimStateCleanupDecision {
+    data object None : OmapiSimStateCleanupDecision
+    data class SingleReader(val readerName: String) : OmapiSimStateCleanupDecision
+    data object AllReaders : OmapiSimStateCleanupDecision
+}
+
+internal object OmapiSimStateCleanupPolicy {
+    private val cardLossOrResetStates =
+            setOf(
+                    "ABSENT",
+                    "NOT_READY",
+                    "CARD_IO_ERROR",
+                    "CARD_RESTRICTED",
+                    "PERM_DISABLED",
+            )
+
+    fun extractSlotIndex(intent: Intent): Int? {
+        val keys =
+                arrayOf(
+                        android.telephony.SubscriptionManager.EXTRA_SLOT_INDEX,
+                        "android.telephony.extra.SLOT_INDEX",
+                        "slot",
+                        "phone",
+                )
+        for (key in keys) {
+            if (intent.hasExtra(key)) {
+                val value = intent.getIntExtra(key, -1)
+                if (value >= 0) return value
+            }
+        }
+        return null
+    }
+
+    fun isCardLossOrResetState(state: String?): Boolean {
+        val normalized = state?.trim()?.uppercase() ?: return false
+        return normalized in cardLossOrResetStates
+    }
+
+    fun decideCleanupTarget(
+            state: String?,
+            slotIndex: Int?,
+            profileSwitchInProgress: Boolean,
+    ): OmapiSimStateCleanupDecision {
+        if (profileSwitchInProgress || !isCardLossOrResetState(state)) {
+            return OmapiSimStateCleanupDecision.None
+        }
+        if (slotIndex != null && slotIndex >= 0) {
+            return OmapiSimStateCleanupDecision.SingleReader("SIM${slotIndex + 1}")
+        }
+        return OmapiSimStateCleanupDecision.AllReaders
+    }
 }

@@ -11,6 +11,7 @@ import '../utils/mcc_mapper.dart';
 import '../utils/otp.dart';
 import '../utils/platform_adapter.dart';
 import '../utils/swallowed_error.dart';
+import 'sms_relay_service.dart';
 
 /// Rootless runtime capabilities reported by `PhysicalSimSlotPlugin`.
 @immutable
@@ -704,14 +705,18 @@ class PhysicalSimSlotService extends ChangeNotifier {
         errorMessage: '当前没有进行中的临时开卡接码会话',
       );
     }
-    await _clearTempSession();
-    return setSlotEnabled(
-      session.slotIndex,
-      enabled: false,
-      subscriptionId: session.subscriptionId,
-      lockRoamingData: false,
-      preserveTempSession: true,
-    );
+    await _clearTempSession(stopIdleService: false);
+    try {
+      return await setSlotEnabled(
+        session.slotIndex,
+        enabled: false,
+        subscriptionId: session.subscriptionId,
+        lockRoamingData: false,
+        preserveTempSession: true,
+      );
+    } finally {
+      await _stopIdleBackgroundServiceIfNoSessions();
+    }
   }
 
   /// Keeps the physical SIM slot permanently ON and cancels the 5-minute auto-off timer.
@@ -782,7 +787,7 @@ class PhysicalSimSlotService extends ChangeNotifier {
     }
   }
 
-  Future<void> _clearTempSession() async {
+  Future<void> _clearTempSession({bool stopIdleService = true}) async {
     _tempExpiryTimer?.cancel();
     _tempExpiryTimer = null;
     _tempSession = null;
@@ -792,6 +797,21 @@ class PhysicalSimSlotService extends ChangeNotifier {
     } catch (e, st) {
       logSwallowed(_log, 'clearTempPhysicalSlotSession', e, st);
     }
+    if (stopIdleService) {
+      await _stopIdleBackgroundServiceIfNoSessions();
+    }
+  }
+
+  Future<void> _stopIdleBackgroundServiceIfNoSessions() async {
+    if (!_isSupportedPlatform || _tempSession != null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final hasGatewaySession =
+          (prefs.getString('remote_gateway.session.v1') ?? '').trim().isNotEmpty;
+      if (!hasGatewaySession) {
+        await const SmsRelayService().cancelGatewayRevert();
+      }
+    } catch (_) {}
   }
 
   void _armTempExpiryTimer(TempPhysicalSlotSession session) {
@@ -812,12 +832,16 @@ class PhysicalSimSlotService extends ChangeNotifier {
       final raw = prefs.getString(_tempSessionPrefsKey);
       if (raw == null || raw.isEmpty) return;
       final decoded = jsonDecode(raw);
-      if (decoded is! Map<String, dynamic>) return;
+      if (decoded is! Map<String, dynamic>) {
+        await _clearTempSession();
+        return;
+      }
       final session = TempPhysicalSlotSession.fromJson(decoded);
       _tempSession = session;
       _armTempExpiryTimer(session);
     } catch (e, st) {
       logSwallowed(_log, 'restoreTempPhysicalSlotSession', e, st);
+      await _clearTempSession();
     }
   }
 

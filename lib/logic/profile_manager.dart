@@ -1,3 +1,4 @@
+import '../utils/swallowed_error.dart';
 import 'dart:async';
 import 'dart:typed_data';
 import 'dart:convert';
@@ -781,7 +782,7 @@ class ProfileManager {
         try {
           final node = SimpleAsn1Reader(requestData).readNext();
           if (node != null) _logAsn1Request(node);
-        } catch (_) {}
+        } catch (e, st) { logSwallowed(_log, 'renameProfile', e, st); }
       }
 
       try {
@@ -2339,7 +2340,7 @@ class ProfileManager {
       final reader = adapter.connectedReader!;
       try {
         await adapter.disconnect();
-      } catch (_) {}
+      } catch (e, st) { logSwallowed(_log, '_handleRefresh', e, st); }
 
       try {
         await adapter.connect(reader);

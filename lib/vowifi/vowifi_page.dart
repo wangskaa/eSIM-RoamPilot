@@ -681,7 +681,13 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
       return AppleDialer(
         number: _peer.text,
         line: VoWifiPrivacy.phoneNumber(
-          _service.ownNumberDisplay ?? voWifiL10n(context).voWifiWiFiCalling,
+          _service.ownPhoneNumber == null
+              ? voWifiL10n(context).voWifiWiFiCalling
+              : [
+                  if ((_service.ownNumberCountryCode ?? '').trim().isNotEmpty)
+                    '[${_service.ownNumberCountryCode!.trim().toUpperCase()}]',
+                  _service.ownPhoneNumber!,
+                ].join(' '),
         ),
         status: _service.checkingConnection ? _statusLabel() : null,
         onBack: _leave,
@@ -976,8 +982,10 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
   Widget _connectionCard(bool busy, bool active) {
     final tokens = PilotThemeTokens.of(context);
     final error = _actionError ?? _service.error;
-    final ownNumber = _service.registered ? _service.ownNumberDisplay : null;
     final phoneNumber = _service.registered ? _service.ownPhoneNumber : null;
+    final countryCode = _service.registered
+        ? _service.ownNumberCountryCode
+        : null;
     final copied = phoneNumber != null && phoneNumber == _copiedNumber;
     return _surface(
       Column(
@@ -1039,13 +1047,20 @@ class _VoWifiPageState extends State<VoWifiPage> with WidgetsBindingObserver {
               style: TextStyle(fontSize: 12, color: tokens.textSecondary),
             ),
             const SizedBox(height: 4),
-            if (ownNumber != null && phoneNumber != null)
+            if (phoneNumber != null)
               Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
+                  if (countryCode != null && countryCode.isNotEmpty) ...[
+                    IsoCountryBadge(
+                      isoCode: countryCode,
+                      compact: true,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   Expanded(
                     child: SelectableText(
-                      VoWifiPrivacy.phoneNumber(ownNumber),
+                      VoWifiPrivacy.phoneNumber(phoneNumber),
                       key: const ValueKey('vowifi-own-number'),
                       onTap: VoWifiPrivacy.isEnabled ? null : _copyOwnNumber,
                       style: tokens.tabularStyle(

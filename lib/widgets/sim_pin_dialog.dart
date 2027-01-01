@@ -327,91 +327,95 @@ class _SimPinDialogState extends State<SimPinDialog> {
               ),
             ),
             const SizedBox(height: 8),
-            ValueListenableBuilder<TextEditingValue>(
-              valueListenable: controller,
-              builder: (context, val, _) {
-                final text = val.text.trim();
-                final slotCount = text.length > previewSlots
-                    ? text.length.clamp(previewSlots, 8)
-                    : previewSlots;
-                return FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (var i = 0; i < slotCount; i++) ...[
-                        if (i > 0) const SizedBox(width: 6),
-                        Container(
-                          width: slotCount > 6 ? 26 : 34,
-                          height: slotCount > 6 ? 32 : 38,
-                          alignment: Alignment.center,
-                          decoration: tokens.keycapDecoration(
-                            radius: 8,
-                            active:
-                                i == text.length ||
-                                (text.length == slotCount &&
-                                    i == slotCount - 1),
-                          ),
-                          child: Text(
-                            i < text.length
-                                ? (obscure ? '•' : text[i])
-                                : '',
-                            style: tokens.tabularStyle(
-                              fontSize: slotCount > 6 ? 13.5 : 15.5,
-                              fontWeight: FontWeight.w800,
-                              color: tokens.primary,
+            ExcludeSemantics(
+              child: ValueListenableBuilder<TextEditingValue>(
+                valueListenable: controller,
+                builder: (context, val, _) {
+                  final text = val.text.trim();
+                  final slotCount = text.length > previewSlots
+                      ? text.length.clamp(previewSlots, 8)
+                      : previewSlots;
+                  return FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (var i = 0; i < slotCount; i++) ...[
+                          if (i > 0) const SizedBox(width: 6),
+                          Container(
+                            width: slotCount > 6 ? 26 : 34,
+                            height: slotCount > 6 ? 32 : 38,
+                            alignment: Alignment.center,
+                            decoration: tokens.keycapDecoration(
+                              radius: 8,
+                              active:
+                                  i == text.length ||
+                                  (text.length == slotCount &&
+                                      i == slotCount - 1),
+                            ),
+                            child: Text(
+                              i < text.length ? (obscure ? '•' : text[i]) : '',
+                              style: tokens.tabularStyle(
+                                fontSize: slotCount > 6 ? 13.5 : 15.5,
+                                fontWeight: FontWeight.w800,
+                                color: tokens.primary,
+                              ),
                             ),
                           ),
-                        ),
+                        ],
                       ],
-                    ],
-                  ),
-                );
-              },
+                    ),
+                  );
+                },
+              ),
             ),
             const SizedBox(height: 8),
             SizedBox(
               height: 46,
-              child: TextField(
-                controller: controller,
-                enabled: !_busy,
-                obscureText: obscure,
-                textAlign: TextAlign.center,
-                keyboardType: TextInputType.number,
-                style: tokens.tabularStyle(
-                  fontSize: 16.5,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 4.0,
-                  color: tokens.textPrimary,
-                ),
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  LengthLimitingTextInputFormatter(8),
-                ],
-                decoration: InputDecoration(
-                  hintText: hint,
-                  hintStyle: tokens.tabularStyle(
-                    fontSize: 13.5,
-                    letterSpacing: 2.5,
-                    color: tokens.textTertiary,
+              child: Semantics(
+                textField: true,
+                label: label,
+                child: TextField(
+                  controller: controller,
+                  enabled: !_busy,
+                  obscureText: obscure,
+                  textAlign: TextAlign.center,
+                  keyboardType: TextInputType.number,
+                  style: tokens.tabularStyle(
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 4.0,
+                    color: tokens.textPrimary,
                   ),
-                  prefixIcon: showVisibilityToggle
-                      ? const SizedBox(width: 40)
-                      : null,
-                  suffixIcon: showVisibilityToggle
-                      ? IconButton(
-                          tooltip: _obscurePin ? '显示 PIN' : '隐藏 PIN',
-                          onPressed: () =>
-                              setState(() => _obscurePin = !_obscurePin),
-                          icon: Icon(
-                            _obscurePin
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                            size: 18,
-                            color: tokens.textSecondary,
-                          ),
-                        )
-                      : null,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(8),
+                  ],
+                  decoration: InputDecoration(
+                    hintText: hint,
+                    hintStyle: tokens.tabularStyle(
+                      fontSize: 13.5,
+                      letterSpacing: 2.5,
+                      color: tokens.textTertiary,
+                    ),
+                    prefixIcon: showVisibilityToggle
+                        ? const SizedBox(width: 40)
+                        : null,
+                    suffixIcon: showVisibilityToggle
+                        ? IconButton(
+                            tooltip: _obscurePin ? '显示 PIN' : '隐藏 PIN',
+                            onPressed: () =>
+                                setState(() => _obscurePin = !_obscurePin),
+                            icon: Icon(
+                              _obscurePin
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                              size: 18,
+                              color: tokens.textSecondary,
+                            ),
+                          )
+                        : null,
+                  ),
                 ),
               ),
             ),

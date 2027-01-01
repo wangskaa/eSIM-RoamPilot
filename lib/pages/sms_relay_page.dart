@@ -488,7 +488,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
         barrierDismissible: true,
         barrierLabel: l10n.cancel,
         barrierColor: PilotThemeTokens.of(context).scrim,
-        transitionDuration: const Duration(milliseconds: 180),
+        transitionDuration: PilotThemeTokens.motionDuration(context),
         pageBuilder: (dialogCtx, anim1, anim2) {
           final tokens = PilotThemeTokens.of(dialogCtx);
           return SimpleDialogContainer(
@@ -865,7 +865,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
         barrierDismissible: true,
         barrierLabel: l10n.cancel,
         barrierColor: PilotThemeTokens.of(context).scrim,
-        transitionDuration: const Duration(milliseconds: 180),
+        transitionDuration: PilotThemeTokens.motionDuration(context),
         pageBuilder: (dialogCtx, anim1, anim2) {
           final tokens = PilotThemeTokens.of(dialogCtx);
           return SimpleDialogContainer(
@@ -1505,7 +1505,7 @@ class _SmsRelayPageState extends State<SmsRelayPage>
         barrierDismissible: true,
         barrierLabel: '取消',
         barrierColor: PilotThemeTokens.of(context).scrim,
-        transitionDuration: const Duration(milliseconds: 180),
+        transitionDuration: PilotThemeTokens.motionDuration(context),
         pageBuilder: (dialogCtx, anim1, anim2) {
           final tokens = PilotThemeTokens.of(dialogCtx);
           return SimpleDialogContainer(

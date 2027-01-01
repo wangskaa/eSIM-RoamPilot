@@ -57,4 +57,10 @@ func TestProxyTransportLocksFirstRealEPDGIPAndRejectsSpoofedOrFakeIP(t *testing.
 	if tr.RemotePort() != 34500 {
 		t.Fatalf("expected NAT port drift update to 34500, got %d", tr.RemotePort())
 	}
+
+	// Late port-500 retransmission must never downgrade NAT-T port back to 500.
+	_ = tr.observeInboundEndpoint(epdgNode1, 500, true)
+	if tr.RemotePort() != 34500 {
+		t.Fatalf("expected NAT-T port 34500 to resist port-500 downgrade, got %d", tr.RemotePort())
+	}
 }

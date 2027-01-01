@@ -1,6 +1,7 @@
 package carrier
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"os"
@@ -38,7 +39,8 @@ func TestThreeHKAppOwnedTemplateUnchangedFor629(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := fmt.Sprintf("%x", sha256.Sum256(raw)); got != "bfb6ba70009899a70e64edcadfbded3948595c4a209244ae3efec43f015fec42" {
+	normalized := bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
+	if got := fmt.Sprintf("%x", sha256.Sum256(normalized)); got != "bfb6ba70009899a70e64edcadfbded3948595c4a209244ae3efec43f015fec42" {
 		t.Fatal("3HK adaptation changed: review known-working behavior before updating this guard")
 	}
 }

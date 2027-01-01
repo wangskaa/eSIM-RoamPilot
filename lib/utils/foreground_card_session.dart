@@ -14,6 +14,8 @@ class ForegroundCardSession {
   /// A count, not a flag: overlapping holders must not clear it early.
   static int _holders = 0;
 
+  static int get holdersCount => _holders;
+
   static bool get isOpen => _holders > 0;
 
   static void begin() => _holders++;

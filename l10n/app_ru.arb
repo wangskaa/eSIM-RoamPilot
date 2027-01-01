@@ -1188,5 +1188,213 @@
   "deleteNotificationHistoryEntry": "Delete local history entry",
   "@deleteNotificationHistoryEntry": {
     "description": "Deletes the local notification history payload, without removing the notification from the eUICC or sending it again."
-  }
+  },
+  "networkStatusTab": "Сеть",
+  "networkStatusTitle": "Статус сети",
+  "networkStatusSubtitle": "Локальный статус подписок Android (только чтение)",
+  "networkStatusPrivacy": "Этот локальный экран читает только статус подписок и радиомодуля Android. Он не читает SMS, не изменяет профили eSIM и никуда не отправляет эти данные.",
+  "networkStatusPermissionRequired": "Требуется разрешение на доступ к состоянию телефона",
+  "networkStatusPermissionMessage": "Предоставьте разрешение на чтение состояния телефона, чтобы видеть активные подписки Android, их регистрацию в сети и уровень сигнала. SMS и содержимое профилей не считываются.",
+  "networkStatusGrantPermission": "Выдать разрешение",
+  "networkStatusNoSubscriptions": "Android не сообщает об активных подписках. Съёмная eUICC, доступная только через OMAPI, может здесь не отображаться.",
+  "networkStatusUnavailable": "Android не смог предоставить статус подписок на этом устройстве.",
+  "networkStatusUnsupported": "Отображение статуса в реальном времени требует Android 12 или новее и поддержки телефонных подписок.",
+  "networkStatusSubscription": "Подписка",
+  "networkStatusCarrier": "Оператор",
+  "networkStatusSlot": "Слот SIM {slot}",
+  "@networkStatusSlot": {
+    "placeholders": {
+      "slot": {
+        "type": "int"
+      }
+    }
+  },
+  "networkStatusVoiceRegistration": "Голосовая регистрация",
+  "networkStatusInService": "В сети",
+  "networkStatusOutOfService": "Нет сети",
+  "networkStatusEmergencyOnly": "Только экстренные",
+  "networkStatusRadioOff": "Радиомодуль выкл.",
+  "networkStatusRoaming": "Роуминг",
+  "networkStatusSignal": "Сигнал",
+  "networkStatusYes": "Да",
+  "networkStatusNo": "Нет",
+  "networkStatusWaiting": "Ожидание статуса телефонии Android…",
+  "networkStatusLimits": "Значение dBm — самый сильный достоверный замер соты от Android. Регистрация голоса не гарантирует доставку SMS.",
+  "wfcTitle": "Вызовы по Wi-Fi",
+  "wfcSubtitle": "Управляет системным переключателем IMS для каждой подписки",
+  "wfcRootRequired": "Для Wi-Fi Calling нужны права root: системные методы защищены подписью платформы, поэтому запись выполняется напрямую в таблицу подписок.",
+  "wfcModeWifiOnly": "Только Wi-Fi",
+  "wfcModeCellularPreferred": "Предпочтительно мобильная сеть",
+  "wfcModeWifiPreferred": "Предпочтительно Wi-Fi",
+  "wfcModeUnknown": "Неизвестно",
+  "wfcEnabled": "Включено",
+  "wfcRoamingEnabled": "В роуминге",
+  "wfcReloadHint": "Запущенный стек IMS хранит прежнее значение до повторного чтения. Перезагрузка один раз перезапустит радиомодуль.",
+  "wfcReload": "Перезагрузить IMS",
+  "wfcReloaded": "IMS перезагружен",
+  "wfcWriteFailed": "Таблица подписок отклонила изменение.",
+  "wfcNoSubscription": "Для этого считывателя нет доступной подписки.",
+  "smsRelayTab": "Пересылка SMS",
+  "locationConsoleTab": "Геопозиция",
+  "proxyConsoleTab": "Прокси",
+  "smsRelayTitle": "Пересылка SMS",
+  "smsRelaySubtitle": "Пересылайте входящие SMS на ваш HTTPS-вебхук или в Telegram.",
+  "smsRelayPrivacy": "Когда функция включена, отправитель, полный текст каждого входящего SMS (включая возможные коды подтверждения), а также метаданные слота SIM, подписки и оператора отправляются на выбранный HTTPS-вебхук или в чат Telegram. Участники групп и каналов смогут видеть эти сообщения. Приложение не хранит и не записывает в журнал текст SMS. Используйте только подконтрольные вам адреса.",
+  "smsRelayUnavailable": "Пересылка SMS доступна только в Android APK eSIM-RoamPilot. Эта сборка не может принимать SMS.",
+  "smsRelayPermissionRequired": "Требуется разрешение на приём SMS",
+  "smsRelayPermissionHelp": "Предоставьте RECEIVE_SMS, чтобы Android передавал входящие сообщения приложению. Приложение не запрашивает доступ к истории или отправке SMS.",
+  "smsRelayGrantPermission": "Выдать разрешение SMS",
+  "smsRelayForwardingEnabled": "Пересылать входящие SMS",
+  "smsRelayDestination": "Получатель доставки",
+  "smsRelayWebhook": "HTTPS-вебхук",
+  "smsRelayTelegram": "Telegram-бот",
+  "smsRelayTelegramSetupHelp": "Создайте отдельного бота через @BotFather. Для личного чата отправьте /start и нажмите «Найти личный чат». Для группы или канала добавьте бота с правом публикации и вручную введите отрицательный числовой Chat ID. Проверьте и протестируйте перед включением. Этот ID также используется удалённым управлением: при доставке в группу/канал личное удалённое управление приостанавливается до возврата личного чата. Команды в группах заблокированы. Поиск использует getUpdates и несовместим с вебхуком бота.",
+  "smsRelayBotToken": "Токен Telegram-бота",
+  "smsRelayTelegramTokenStored": "Токен Telegram-бота зашифрован с помощью Android Keystore.",
+  "smsRelayPrivateChat": "Целевой Chat ID в Telegram (отрицательный для групп/каналов)",
+  "smsRelayFindPrivateChat": "Найти личный чат",
+  "smsRelayConfirmPrivateChat": "Подтвердить получателя Telegram",
+  "smsRelayDiscoveredPrivateChat": "Найден аккаунт {displayName} (Chat ID {chatId}). Подтвердите, что он принадлежит вам; туда будут пересылаться тексты SMS.",
+  "@smsRelayDiscoveredPrivateChat": {
+    "placeholders": {
+      "displayName": {
+        "type": "String"
+      },
+      "chatId": {
+        "type": "String"
+      }
+    }
+  },
+  "smsRelayUsePrivateChat": "Использовать этот чат",
+  "smsRelayPrivateChatNotFound": "Ожидающее личное сообщение /start не найдено. Откройте бота, отправьте /start и повторите попытку.",
+  "smsRelayInvalidPrivateChat": "Введите ненулевой числовой Chat ID или найдите личный чат. Для групп и каналов используются отрицательные ID.",
+  "smsRelayBotTokenRequired": "Введите токен Telegram-бота перед сохранением.",
+  "smsRelayTelegramRequestFailed": "Запрос к Telegram не выполнен. Проверьте токен, сеть, целевой Chat ID и права бота на публикацию.",
+  "smsRelayTestTelegram": "Отправить тестовое сообщение",
+  "smsRelayTelegramTestSent": "Тестовое сообщение Telegram отправлено.",
+  "smsRelayEndpoint": "URL HTTPS-вебхука",
+  "smsRelayEndpointHint": "https://your-server.example/api/sms",
+  "smsRelayToken": "Bearer-токен",
+  "smsRelayTokenHint": "Оставьте пустым, чтобы сохранить текущий токен",
+  "smsRelayTokenStored": "Bearer-токен зашифрован с помощью Android Keystore.",
+  "smsRelayInvalidEndpoint": "Используйте абсолютный HTTPS URL с именем хоста. Учётные данные и фрагменты в URL отклоняются.",
+  "smsRelayTokenRequired": "Введите Bearer-токен перед сохранением.",
+  "smsRelaySettingsFailed": "Не удалось загрузить или сохранить настройки пересылки SMS.",
+  "smsRelaySaved": "Настройки пересылки SMS сохранены.",
+  "smsRelayClearToken": "Забыть сохранённые учётные данные?",
+  "smsRelayClearTokenConfirm": "Это удалит сохранённые токены вебхука и Telegram-бота и отключит пересылку SMS.",
+  "smsRelayForgetToken": "Забыть учётные данные",
+  "smsRelaySave": "Сохранить",
+  "smsRelayPermissionDenied": "В разрешении на SMS отказано. Выдайте его в настройках приложения перед включением пересылки.",
+  "smsRelayNoDelivery": "Ни одно SMS ещё не пересылалось.",
+  "smsRelayDeliveryFailed": "Последняя доставка не удалась ({error}). Повторная отправка не выполняется.",
+  "@smsRelayDeliveryFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "smsRelayLastDelivery": "Последняя успешная доставка: {time}",
+  "@smsRelayLastDelivery": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "strictSmdpTlsTitle": "Строгая проверка TLS для SM-DP+",
+  "strictSmdpTlsSubtitle": "Доверять системным УЦ и встроенным корневым сертификатам GSMA для защиты кодов активации; отключите для нестандартных сертификатов операторов",
+  "strictSmdpTlsBadge": "СТРОГИЙ TLS",
+  "strictSmdpTlsHandshakeHint": "Строгая проверка TLS SM-DP+ отклонила цепочку сертификатов этого сервера. Если вы доверяете оператору и текущей сети, отключите строгую проверку и повторите попытку.",
+  "strictSmdpTlsDisableAndRetry": "Отключить строгий TLS и вернуться",
+  "gatewayAllowLanHttpTitle": "Разрешить открытый доступ в LAN (LAN HTTP)",
+  "gatewayAllowLanHttpOnSubtitle": "Прослушивание частного IP в LAN; отключайте при выходе из доверенного домашнего Wi-Fi",
+  "gatewayAllowLanHttpOffSubtitle": "По умолчанию слушает только loopback и зашифрованный Tailscale для защиты в публичных Wi-Fi",
+  "gatewayLanBindUpdatedToast": "Область прослушивания шлюза обновлена: {address}",
+  "@gatewayLanBindUpdatedToast": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "profileActiveBadge": "Активен",
+  "profileTempActiveBadge": "Врем. активен",
+  "advancedSettings": "Расширенные настройки",
+  "advancedSettingsSubtitle": "Резервная копия БД, ISD-R AID, IMEI/TAC и диагностика разработчика",
+  "displaySettingsSubtitle": "Режим темы, плотность карточек и параметры отображения",
+  "displayHeroDescription": "Системная, светлая или тёмная тема с высокой читаемостью в помещении и на ярком солнце.",
+  "clear": "Очистить",
+  "copy": "Копировать",
+  "reset": "Сбросить",
+  "themeFollowSystem": "Системная",
+  "themeCeramicLight": "Светлая керамика",
+  "themeObsidianDark": "Тёмный обсидиан",
+  "navTabCards": "Карты",
+  "navTabLinkage": "3D-связь",
+  "navTabLinkageHint": "Модем, привязка прокси и виртуальная геопозиция",
+  "navTabComms": "Связь",
+  "navTabCommsHint": "Wi-Fi Calling, пересылка SMS-кодов и удалённый шлюз",
+  "navTabVault": "Сейф",
+  "navTabVaultHint": "Учёт сроков номеров, сейф LPA и офлайн-диагностика",
+  "linkageHubTitle": "3D-оркестрация окружения",
+  "linkageTabBaseband": "Модем",
+  "linkageTabProxy": "Прокси",
+  "linkageTabLocation": "Геопозиция",
+  "commsHubTitle": "Центр связи и OTP-кодов",
+  "commsTabVoWifi": "Вызовы Wi-Fi",
+  "commsTabSmsGateway": "SMS и удалённый шлюз",
+  "vaultHubTitle": "Сейф и диагностика",
+  "vaultHubSubtitle": "Учёт номеров · Сейф LPA · Офлайн-утилиты · Диагностика",
+  "vaultStatPendingCards": "В резерве",
+  "vaultStatDueSoon": "Скоро срок",
+  "vaultStatBoundServices": "Привязки",
+  "vaultChipFreeNvram": "Свободно NVRAM eUICC",
+  "vaultReaderQuickActions": "БЫСТРЫЕ ДЕЙСТВИЯ ТЕКУЩЕГО СЧИТЫВАТЕЛЯ",
+  "vaultQuickPlainSim": "Физическая SIM и SMS на карте",
+  "vaultQuickSimPin": "Управление PIN / PUK SIM",
+  "vaultCardLedgerTitle": "Журнал сохранения номеров и календарь",
+  "vaultCardLedgerSubtitle": "Контроль баланса, стоимости продления и сроков действия",
+  "vaultBadgeBidirectionalSync": "Двустор. синхр.",
+  "vaultBadgeDueCount": "Срок: {count}",
+  "@vaultBadgeDueCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultCardDormantTitle": "Сейф отложенных карт LPA",
+  "vaultCardDormantSubtitle": "Шифрование неактивированных кодов с проверкой свободной NVRAM",
+  "vaultBadgePendingCount": "В сейфе: {count}",
+  "@vaultBadgePendingCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultCardBindingTitle": "Реестр привязанных сервисов и защиты от удаления",
+  "vaultCardBindingSubtitle": "Учёт привязанных аккаунтов и предупреждение перед удалением профиля",
+  "vaultBadgeBoundCount": "Связано: {count}",
+  "@vaultBadgeBoundCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultCardOfflineTitle": "Офлайн-справочник операторов и ёмкости",
+  "vaultCardOfflineSubtitle": "Поиск PLMN, APN и параметров 3GPP ePDG без интернета",
+  "vaultCardVoWifiTitle": "Автономная консоль Wi-Fi Calling",
+  "vaultCardVoWifiSubtitle": "Запуск SMS, звонков и USSD по VoWiFi через считыватель",
+  "vaultCardDisplayTitle": "Оформление и типографика",
+  "vaultCardDisplaySubtitle": "Переключение светлой/тёмной темы, плотности карточек и вида",
+  "vaultCardDiagTitle": "Диагностика оборудования и кэш",
+  "vaultCardDiagSubtitle": "Просмотр отчётов считывателя и очистка локальных журналов",
+  "stashToPendingVault": "Сохранить в сейф LPA",
+  "sortKeepAlive": "По сроку",
+  "tempOtpSwitch5Min": "Врем. перекл. 5 мин (OTP)",
+  "roamingDataGuardActivePill": "Защита трафика"
 }

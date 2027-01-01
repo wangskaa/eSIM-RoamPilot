@@ -67,12 +67,13 @@ class _QrScannerPageState extends State<QrScannerPage>
   @override
   Widget build(BuildContext context) {
     final darkTokens = PilotThemeTokens.resolve(isDark: true);
-    final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     const frameSize = 252.0;
     final cobaltAccent = darkTokens.primary;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF05070B),
+      backgroundColor: darkTokens.background,
       body: Stack(
         fit: StackFit.expand,
         children: [
@@ -95,6 +96,8 @@ class _QrScannerPageState extends State<QrScannerPage>
               painter: _TitaniumViewfinderPainter(
                 frameSize: frameSize,
                 accentColor: cobaltAccent,
+                maskColor: darkTokens.background.withValues(alpha: 0.72),
+                hairlineColor: darkTokens.onPrimary.withValues(alpha: 0.18),
               ),
             ),
           ),
@@ -144,20 +147,21 @@ class _QrScannerPageState extends State<QrScannerPage>
                 child: Row(
                   children: [
                     _buildFloatingIconCapsule(
+                      tokens: darkTokens,
                       tooltip: '返回',
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.arrow_back_ios_new_rounded,
                         size: 18,
-                        color: Colors.white,
+                        color: darkTokens.onPrimary,
                       ),
                       onTap: () => Navigator.of(context).maybePop(),
                     ),
-                    const Expanded(
+                    Expanded(
                       child: Text(
                         '扫描 eSIM 二维码',
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          color: Colors.white,
+                          color: darkTokens.textPrimary,
                           fontSize: 16.5,
                           fontWeight: FontWeight.w700,
                           letterSpacing: -0.2,
@@ -174,18 +178,19 @@ class _QrScannerPageState extends State<QrScannerPage>
                           ),
                           TorchState.auto => (
                             Icons.flash_auto_rounded,
-                            Colors.white,
+                            darkTokens.onPrimary,
                           ),
                           TorchState.unavailable => (
                             Icons.flash_off_rounded,
-                            Colors.white.withValues(alpha: 0.38),
+                            darkTokens.onPrimary.withValues(alpha: 0.38),
                           ),
                           TorchState.off => (
                             Icons.flash_off_rounded,
-                            Colors.white.withValues(alpha: 0.72),
+                            darkTokens.onPrimary.withValues(alpha: 0.72),
                           ),
                         };
                         return _buildFloatingIconCapsule(
+                          tokens: darkTokens,
                           tooltip: '闪光灯补光',
                           icon: Icon(icon, size: 19, color: color),
                           onTap: state.torchState == TorchState.unavailable
@@ -214,17 +219,15 @@ class _QrScannerPageState extends State<QrScannerPage>
                         vertical: 8,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xCC0D111A),
+                        color: darkTokens.cockpitSurface.withValues(alpha: 0.82),
                         borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.14),
-                        ),
+                        border: Border.all(color: darkTokens.border),
                       ),
-                      child: const Text(
+                      child: Text(
                         '将运营商二维码置于取景框中央即可自动识别',
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          color: Color(0xFFE2E8F0),
+                          color: darkTokens.textPrimary,
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
                         ),
@@ -236,13 +239,17 @@ class _QrScannerPageState extends State<QrScannerPage>
                       child: FilledButton.icon(
                         onPressed: _pickFromGallery,
                         style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xE6161F38),
-                          foregroundColor: Colors.white,
+                          backgroundColor: darkTokens.surfaceActive.withValues(
+                            alpha: 0.92,
+                          ),
+                          foregroundColor: darkTokens.onPrimary,
                           padding: const EdgeInsets.symmetric(horizontal: 22),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
                             side: BorderSide(
-                              color: cobaltAccent.withValues(alpha: 0.55),
+                              color: darkTokens.borderActive.withValues(
+                                alpha: 0.65,
+                              ),
                             ),
                           ),
                         ),
@@ -273,6 +280,7 @@ class _QrScannerPageState extends State<QrScannerPage>
   }
 
   Widget _buildFloatingIconCapsule({
+    required PilotThemeTokens tokens,
     required String tooltip,
     required Widget icon,
     required VoidCallback? onTap,
@@ -280,10 +288,10 @@ class _QrScannerPageState extends State<QrScannerPage>
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: const Color(0xCC0D111A),
+        color: tokens.cockpitSurface.withValues(alpha: 0.82),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(13),
-          side: BorderSide(color: Colors.white.withValues(alpha: 0.16)),
+          side: BorderSide(color: tokens.border),
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(13),
@@ -299,10 +307,14 @@ class _TitaniumViewfinderPainter extends CustomPainter {
   const _TitaniumViewfinderPainter({
     required this.frameSize,
     required this.accentColor,
+    required this.maskColor,
+    required this.hairlineColor,
   });
 
   final double frameSize;
   final Color accentColor;
+  final Color maskColor;
+  final Color hairlineColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -320,10 +332,7 @@ class _TitaniumViewfinderPainter extends CustomPainter {
       ..addRect(Offset.zero & size)
       ..addRRect(cutout)
       ..fillType = PathFillType.evenOdd;
-    canvas.drawPath(
-      maskPath,
-      Paint()..color = const Color(0xFF05070B).withValues(alpha: 0.66),
-    );
+    canvas.drawPath(maskPath, Paint()..color = maskColor);
 
     // Subtle full perimeter hairline
     canvas.drawRRect(
@@ -331,7 +340,7 @@ class _TitaniumViewfinderPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.0
-        ..color = Colors.white.withValues(alpha: 0.18),
+        ..color = hairlineColor,
     );
 
     // 4 Precision Cobalt-Indigo Corner Brackets
@@ -389,5 +398,7 @@ class _TitaniumViewfinderPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _TitaniumViewfinderPainter oldDelegate) =>
       oldDelegate.frameSize != frameSize ||
-      oldDelegate.accentColor != accentColor;
+      oldDelegate.accentColor != accentColor ||
+      oldDelegate.maskColor != maskColor ||
+      oldDelegate.hairlineColor != hairlineColor;
 }

@@ -14,6 +14,7 @@ import 'package:nlpa2/vowifi/vowifi_service.dart';
 import 'package:nlpa2/vowifi/notifications.dart';
 import 'package:nlpa2/theme/app_theme.dart';
 import 'package:nlpa2/settings/app_settings.dart';
+import 'package:nlpa2/widgets/common/pilot_visuals.dart';
 
 class _PageService extends VoWifiService {
   _PageService(Adapter adapter, Reader reader, {super.notifications})
@@ -256,9 +257,17 @@ void main() {
     'communication destination hides connection setup and accepts a number',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
+      AppSettings().setRevealSensitiveProfileData(true);
       final adapter = RedBleAdapter();
       final reader = Reader(id: 'direct-dial', name: 'Reader', source: adapter);
-      final service = _PageService(adapter, reader);
+      final service = _PageService(adapter, reader)
+        ..status = {
+          'phase': 'ready',
+          'registered': true,
+          'msisdn': '+441212345678',
+          'mcc': '234',
+          'mnc': '33',
+        };
       await tester.pumpWidget(
         MaterialApp(
           home: VoWifiPage(
@@ -274,10 +283,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byTooltip('Connection settings'), findsNothing);
       expect(find.byKey(const ValueKey('vowifi-section')), findsNothing);
-      expect(
-        tester.widget<AppleDialer>(find.byType(AppleDialer)).number,
-        '1033',
-      );
+      final dialer = tester.widget<AppleDialer>(find.byType(AppleDialer));
+      expect(dialer.number, '1033');
+      expect(dialer.line, isNot(contains('🇬🇧')));
+      expect(find.textContaining('🇬🇧'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
       expect(service.stopCalls, 0);
     },
@@ -513,7 +522,11 @@ void main() {
       'mnc': '33',
     });
     await tester.pumpAndSettle();
-    expect(find.text('🇬🇧 +441212345678'), findsOneWidget);
+    expect(find.byType(BackdropFilter), findsNothing);
+    expect(find.byType(IsoCountryBadge), findsOneWidget);
+    expect(find.text('GB'), findsOneWidget);
+    expect(find.text('+441212345678'), findsOneWidget);
+    expect(find.textContaining('🇬🇧'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('vowifi-copy-own-number')));
     await tester.pump();
     expect(copied, '+441212345678');
@@ -525,16 +538,25 @@ void main() {
           )
           .style
           ?.color,
-      const Color(0xFF059669),
+      PilotThemeTokens.resolve(isDark: false).success,
     );
 
     await tester.tap(find.byKey(const ValueKey('vowifi-privacy-toggle')));
     await tester.pumpAndSettle();
-    expect(find.text('🇬🇧 +••••••••••••'), findsOneWidget);
+    expect(find.text('+••••••••••••'), findsOneWidget);
+    expect(find.textContaining('🇬🇧'), findsNothing);
     expect(find.byKey(const ValueKey('vowifi-copy-own-number')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('vowifi-privacy-toggle')));
     await tester.pumpAndSettle();
-    expect(find.text('🇬🇧 +441212345678'), findsOneWidget);
+    expect(find.text('+441212345678'), findsOneWidget);
+
+    // Navigate to New Message section (where CommunicationGlass renders) and verify zero BackdropFilter
+    await tester.tap(find.byKey(const ValueKey('vowifi-action-2')));
+    await tester.pumpAndSettle();
+    expect(find.byType(BackdropFilter), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('vowifi-action-0')));
+    await tester.pumpAndSettle();
+
     service.updateStatus({
       'phase': 'stopped',
       'registered': false,
@@ -542,7 +564,7 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('vowifi-own-number')), findsNothing);
-    expect(find.text('🇬🇧 +441212345678'), findsNothing);
+    expect(find.text('+441212345678'), findsNothing);
 
     service.updateStatus({
       'phase': 'ready',
@@ -591,7 +613,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('🇬🇧 +441212345678'), findsOneWidget);
+    expect(find.byType(IsoCountryBadge), findsOneWidget);
+    expect(find.text('+441212345678'), findsOneWidget);
+    expect(find.byType(BackdropFilter), findsNothing);
     expect(tester.takeException(), isNull);
     for (final section in [1, 2, 0]) {
       await tester.scrollUntilVisible(

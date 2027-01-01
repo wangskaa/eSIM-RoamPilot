@@ -15,6 +15,7 @@ import (
 
 	"github.com/1239t/swu-go/pkg/ipsec"
 	"github.com/1239t/swu-go/pkg/swu"
+	"proletarius.local/core/internal/vowifi/netguard"
 )
 
 var defaultDoHEndpoints = []string{
@@ -118,20 +119,10 @@ func ecsIPv4PrefixForHost(host string) []byte {
 }
 
 // isProxyFakeIP returns true when ip belongs to a synthetic Fake-IP range
-// commonly injected by Clash / Mihomo / Surge / Shadowrocket / Sing-box TUN
-// DNS interceptors (RFC 2544 198.18.0.0/15 or 28.0.0.0/8).
+// commonly injected by Clash / Mihomo / Surge / Shadowrocket / sing-box TUN
+// DNS interceptors (198.18.0.0/15, 28.0.0.0/8, 100.64.0.0/10, or fc00::/7).
 func isProxyFakeIP(ip net.IP) bool {
-	ip4 := ip.To4()
-	if ip4 == nil {
-		return false
-	}
-	if ip4[0] == 198 && (ip4[1] == 18 || ip4[1] == 19) {
-		return true
-	}
-	if ip4[0] == 28 {
-		return true
-	}
-	return false
+	return netguard.IsProxyFakeIP(ip)
 }
 
 func isUsablePublicEPDGIP(ip net.IP) bool {

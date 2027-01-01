@@ -763,46 +763,64 @@ class _NotificationHistoryPageState extends State<NotificationHistoryPage> {
                                         color: tokens.borderSubtle,
                                       ),
                                       const SizedBox(height: 8),
-                                      Row(
-                                        children: [
-                                          Text(
-                                            '${l10n.seq} #${r.seqNumber}',
-                                            style: tokens.tabularStyle(
-                                              color: tokens.textSecondary,
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w700,
+                                      SizedBox(
+                                        width: double.infinity,
+                                        child: Wrap(
+                                          spacing: 10,
+                                          runSpacing: 4,
+                                          alignment: WrapAlignment.spaceBetween,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.center,
+                                          children: [
+                                            Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Text(
+                                                  '${l10n.seq} #${r.seqNumber}',
+                                                  style: tokens.tabularStyle(
+                                                    color: tokens.textSecondary,
+                                                    fontSize: 11.5,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 10),
+                                                Text(
+                                                  '•',
+                                                  style: TextStyle(
+                                                    color: tokens.textTertiary,
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 10),
+                                                Flexible(
+                                                  child: Text(
+                                                    '$payloadLength ${l10n.bytes}',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: tokens.tabularStyle(
+                                                      color:
+                                                          tokens.textSecondary,
+                                                      fontSize: 11.5,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
                                             ),
-                                          ),
-                                          const SizedBox(width: 10),
-                                          Text(
-                                            '•',
-                                            style: TextStyle(
-                                              color: tokens.textTertiary,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 10),
-                                          Text(
-                                            '$payloadLength ${l10n.bytes}',
-                                            style: tokens.tabularStyle(
-                                              color: tokens.textSecondary,
-                                              fontSize: 11.5,
-                                            ),
-                                          ),
-                                          const Spacer(),
-                                          Text(
-                                            DateFormat(
-                                              'yyyy-MM-dd HH:mm:ss',
-                                            ).format(
-                                              DateTime.fromMillisecondsSinceEpoch(
-                                                r.timestamp,
+                                            Text(
+                                              DateFormat(
+                                                'yyyy-MM-dd HH:mm:ss',
+                                              ).format(
+                                                DateTime.fromMillisecondsSinceEpoch(
+                                                  r.timestamp,
+                                                ),
+                                              ),
+                                              style: tokens.tabularStyle(
+                                                color: tokens.textTertiary,
+                                                fontSize: 11,
                                               ),
                                             ),
-                                            style: tokens.tabularStyle(
-                                              color: tokens.textTertiary,
-                                              fontSize: 11,
-                                            ),
-                                          ),
-                                        ],
+                                          ],
+                                        ),
                                       ),
                                     ],
                                   ),

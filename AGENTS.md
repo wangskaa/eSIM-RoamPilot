@@ -7,12 +7,12 @@ description: eSIM-RoamPilot 全局常驻红线总纲：真机敏感操作禁令�
 任何 AI Agent 在本仓库执行代码阅读、设计、修改、测试或真机调试前，**必须无条件遵守以下全局红线，并在触及对应子系统前先完整阅读 `.agents/rules/` 下的领域细则文件**。
 
 ## 1. 真机敏感 SIM / 通信操作绝对禁令（最高优先级）
-详见 `.agents/rules/sensitive-device-operations.md`。连接真实手机（`adb`、UI 自动化、真机调试、实网 Telegram Bot、`:8787` 远控接口）或操作真实 eUICC / SIM 卡时：
-1. **严禁删卡**：绝不允许点击 UI「删除」、调用 `deleteProfile` 或下发 `/delete`、`/delete_confirm`。
-2. **严禁拨打电话 / USSD**：绝不允许通过系统电话或 VoWiFi 发起真实呼叫、接听/挂断通话或下发真实网络 USSD。
+详见 `.agents/rules/sensitive-device-operations.md`。连接真实手机（`adb`、UI 自动化、真机调试、实网 Telegram Bot、`:8787` 远控接口）或操作真实 eUICC / SIM 卡时，**严格锁死以下 4 条绝对禁令**：
+1. **严禁删卡 / 抹除芯片**：绝不允许点击 UI「删除」或「抹除重置 eUICC」、调用 `deleteProfile` / `resetEuiccMemory` 或下发 `/delete`、`/delete_confirm`。
+2. **严禁拨打电话 / USSD**：绝不允许通过系统电话或 VoWiFi 发起真实语音呼叫、接听/挂断通话或下发真实网络 USSD。
 3. **严禁发送短信**：绝不允许通过系统短信或 VoWiFi 发送任何真实短信（含 UI 发送、`/vowifisms`、保号发信测试）。
-4. **未经用户当轮明确要求，严禁改卡/切卡/写卡**：禁止擅自启用/禁用 Profile、切换 `SE0/SE1`、重命名卡片、下载测试卡或修改 PIN/PUK；严禁触碰或绕过设备锁屏。
-- **唯一合法验证方式**：所有删卡、切卡、改名、写卡、电话、发短信及 Telegram 回调逻辑**只能跑本地纯内存 Mock / Fake 单元测试**；真机 `adb` 仅限 `adb install -r` 覆盖安装、只读页面巡检截图与 `logcat` 只读检查。
+4. **严禁打开移动数据 / 数据漫游**：绝不允许通过系统开关、`svc data enable`、`cmd phone data enable`、`settings put global mobile_data 1` / `data_roaming 1` 或关闭流量卫士开启蜂窝移动数据（防止产生漫游流量资费）；严禁修改或清除设备锁屏密码。
+- **真机全流程可测范围与还原义务**：除上述 **删卡、发短信、打电话、打开移动数据** 四项禁令（该四项仅限本地纯内存 Mock / Fake 单元测试）外，其余真机业务全流程（读卡器/物理卡槽探测、`SE0 ⇄ SE1` 双芯片切换、切卡与 5 分钟临时切卡接码回切、VoWiFi 链路体检与注册连通性、3D 代理/虚拟定位联动、`:8787` 远控网关与 Telegram 查询面板、保号账本/囤卡库/绑定台账/离线工具箱/硬件诊断/主题与多语言切换）**均允许在真机实测**，但测试全程必须确保 `mobile_data=0`，且**测试结束后必须完整还原初始主卡、芯片位与界面配置**。
 
 ## 2. 全端 UI 设计一致性强制规范（TITANIUM COCKPIT 钛金座舱）
 凡修改 **Flutter 页面/弹窗/表单/组件、Telegram Bot 22 个面板/按钮/推送、`:8787` Web 远控台、`tools/esim-hub`、Cloudflare 门户或 Android 桌面小组件 UI**，**动工前必读 `.agents/rules/titanium-cockpit-ui.md`**：

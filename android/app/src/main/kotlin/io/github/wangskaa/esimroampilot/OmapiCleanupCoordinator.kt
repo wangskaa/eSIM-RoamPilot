@@ -329,6 +329,32 @@ internal class OmapiCleanupCoordinator<C>(
             }
 
     /**
+     * Closes only the faulting logical channel involved in an interrupted profile switch (never
+     * invoking bulk session/reader close APIs), then latches durable poison and clears remaining
+     * local references.
+     */
+    fun poisonBrokenSwitchChannel(
+            readerName: String,
+            channelKey: String,
+            reason: String,
+    ): OmapiPoisonInfo =
+            cleanupLock.withLock {
+                poison.get()?.let { return@withLock it }
+                val channel = detachChannel(readerName, channelKey)
+                if (channel != null) {
+                    runCatching { backend.closeChannel(channel) }
+                }
+                val info =
+                        markPoisonedLocked(
+                                readerName = readerName,
+                                reason = reason,
+                                operationMayHaveSucceeded = true,
+                        )
+                clearAllLocalState()
+                info
+            }
+
+    /**
      * Explicitly clears a persisted or in-memory OMAPI safety lock when the user confirms recovery
      * without rebooting (e.g. after an APK upgrade or OS background kill while idle). Automatic
      * retries must never invoke this method.

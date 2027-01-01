@@ -79,4 +79,123 @@ void main() {
     expect(reqEvent.request!.headers['Authorization'], contains('[TOKEN_REDACTED]'));
     expect((reqEvent.request!.data as Map)['activationCode'], '[LPA_REDACTED]');
   });
+
+  test(
+    'scrubEvent scrubs bare queryString, sensitive header/map keys, throwable, response/feedback contexts, IMSI, phone, and webhooks',
+    () {
+      final rawErr = StateError(
+        'Webhook https://discord.com/api/webhooks/999/SecretDiscordTok '
+        'failed for IMSI 460009876543210 (+8613800138000) enc:v1:abc:XYZ123==',
+      );
+      final contexts = Contexts(
+        response: SentryResponse(
+          statusCode: 401,
+          headers: {
+            'Set-Cookie': 'session_id=super_secret_cookie',
+            'X-Channel-Token': 'opaque_hex_channel_secret_abcdef123456',
+          },
+          cookies: 'session_id=super_secret_cookie',
+          data: {'webhookToken': 'opaque_webhook_tok_987654'},
+        ),
+        feedback: SentryFeedback(
+          message: 'My card +85298765432 failed with $lpa',
+          contactEmail: 'user@example.com',
+          url: 'https://tunnel.example.com/?token=query_tok_555',
+        ),
+      );
+      final event = SentryEvent(
+        throwable: rawErr,
+        tags: {
+          'x_api_key': 'raw_tag_api_key_value',
+          'imsi': '460009876543210',
+        },
+        // ignore: deprecated_member_use
+        extra: {
+          'remoCardPassword': 'plain_remocard_password',
+          'proxySecret': 'plain_clash_secret',
+        },
+        contexts: contexts,
+        request: SentryRequest(
+          url: 'https://worker.example.com/api/stream',
+          queryString: 'token=leading_query_secret&channel=ch1',
+          cookies: 'cf_auth=secret_cookie_val',
+          headers: {
+            'X-Channel-Token': 'raw_channel_header_secret_999',
+            'Cookie': 'cf_auth=secret_cookie_val',
+            'Accept': 'text/event-stream',
+          },
+        ),
+      );
+
+      final scrubbed = SentryScrubber.scrubEvent(event);
+
+      // Throwable must not retain raw secrets/PII.
+      final throwableStr = scrubbed.throwable.toString();
+      expect(throwableStr, isNot(contains('SecretDiscordTok')));
+      expect(throwableStr, isNot(contains('460009876543210')));
+      expect(throwableStr, isNot(contains('+8613800138000')));
+      expect(throwableStr, isNot(contains('XYZ123==')));
+
+      // Sensitive keys in tags, extra, and headers must scrub opaque values.
+      expect(scrubbed.tags!['x_api_key'], '[REDACTED]');
+      expect(scrubbed.tags!['imsi'], isNot(contains('460009876543210')));
+      // ignore: deprecated_member_use
+      expect(scrubbed.extra!['remoCardPassword'], '[REDACTED]');
+      // ignore: deprecated_member_use
+      expect(scrubbed.extra!['proxySecret'], '[REDACTED]');
+      expect(
+        scrubbed.request!.queryString,
+        isNot(contains('leading_query_secret')),
+      );
+      expect(scrubbed.request!.cookies, '[REDACTED]');
+      expect(scrubbed.request!.headers['X-Channel-Token'], '[REDACTED]');
+      expect(scrubbed.request!.headers['Cookie'], '[REDACTED]');
+      expect(scrubbed.request!.headers['Accept'], 'text/event-stream');
+
+      // Built-in response & feedback contexts must also be scrubbed while preserving types.
+      final resp = scrubbed.contexts.response!;
+      expect(resp.cookies, '[REDACTED]');
+      expect(resp.headers['Set-Cookie'], '[REDACTED]');
+      expect(resp.headers['X-Channel-Token'], '[REDACTED]');
+      expect((resp.data! as Map)['webhookToken'], '[REDACTED]');
+
+      final fb = scrubbed.contexts.feedback!;
+      expect(fb.message, isNot(contains('+85298765432')));
+      expect(fb.message, isNot(contains('MATCHING-ID-SECRET')));
+      expect(fb.url, isNot(contains('query_tok_555')));
+    },
+  );
+
+  test(
+    'scrubEvent fully redacts sensitive keys even when value has partial PII match or leading bracket',
+    () {
+      final scrubbed = SentryScrubber.scrubEvent(
+        SentryEvent(
+          // ignore: deprecated_member_use
+          extra: {
+            'remoCardPassword': '[BracketedSecretPass!]',
+            'apiToken': 'tok_with_imsi_460001234567890_suffix',
+          },
+          request: SentryRequest(
+            headers: {
+              'Cookie': 'sid=super_secret_cookie_val; phone=+85291234567',
+              'X-Api-Key': '[LeadingBracketApiKey]',
+              'Authorization': 'Bearer valid_bearer_tok_12345678',
+            },
+          ),
+        ),
+      );
+
+      // ignore: deprecated_member_use
+      expect(scrubbed.extra!['remoCardPassword'], '[REDACTED]');
+      // ignore: deprecated_member_use
+      expect(scrubbed.extra!['apiToken'], '[REDACTED]');
+      expect(scrubbed.request!.headers['Cookie'], '[REDACTED]');
+      expect(scrubbed.request!.headers['X-Api-Key'], '[REDACTED]');
+      expect(
+        scrubbed.request!.headers['Authorization'],
+        'Bearer [TOKEN_REDACTED]',
+      );
+    },
+  );
 }

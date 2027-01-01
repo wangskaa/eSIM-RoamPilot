@@ -7,10 +7,12 @@
     <color name="pilot_widget_text_primary">#FFF1F5F9</color>
     <color name="pilot_widget_text_secondary">#FFCBD5E1</color>
     <color name="pilot_widget_text_tertiary">#FF7E8CA3</color>
-    <color name="pilot_widget_badge_bg">#FF19223B</color>
-    <color name="pilot_widget_badge_border">#FF313F68</color>
-    <color name="pilot_widget_badge_ok">#FF818CF8</color>
+    <color name="pilot_widget_badge_bg">#FF1B2233</color>
+    <color name="pilot_widget_badge_border">#FF232C3F</color>
+    <color name="pilot_widget_badge_ok">#FF94A3B8</color>
     <color name="pilot_widget_badge_urgent">#FFF87171</color>
+    <color name="pilot_widget_badge_urgent_bg">#FF2A1418</color>
+    <color name="pilot_widget_badge_urgent_border">#FF5C232C</color>
     <color name="pilot_widget_row_bg">#FF0D111A</color>
     <color name="pilot_widget_row_border">#FF1B2334</color>
     <color name="pilot_widget_track">#FF1F283B</color>

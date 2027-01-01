@@ -1,3 +1,5 @@
+import '../utils/swallowed_error.dart';
+import 'package:logging/logging.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show ValueNotifier;
@@ -278,6 +280,7 @@ class CardLedgerBadgeSnapshot {
 /// Local SQLite service managing per-ICCID keep-alive schedules, balances,
 /// and service-to-number bindings with migration history.
 class CardLedgerService {
+  static final Logger _log = Logger('CardLedgerService');
   static final CardLedgerService _instance = CardLedgerService._internal();
   factory CardLedgerService() => _instance;
 
@@ -333,7 +336,7 @@ class CardLedgerService {
             lookupMsisdn: (iccid) => DatabaseService().getMsisdn(iccid),
           );
         }
-      } catch (_) {}
+      } catch (e, st) { logSwallowed(_log, 'warmCache', e, st); }
       final ledgers = await listLedgers();
       final bindings = await listAllBindings();
       _ledgerCache
@@ -345,7 +348,7 @@ class CardLedgerService {
       }
       revision.value++;
       unawaited(syncHomeWidget());
-    } catch (_) {}
+    } catch (e, st) { logSwallowed(_log, 'warmCache', e, st); }
   }
 
   /// Imports or updates SQLite ledger rows from Telegram / RemoteGateway Cron
@@ -485,7 +488,9 @@ class CardLedgerService {
           if (rawMsisdn != null && rawMsisdn.trim().isNotEmpty) {
             msisdn = rawMsisdn.trim();
           }
-        } catch (_) {}
+        } catch (e, st) {
+          logSwallowed(_log, 'syncFromLegacyMetadata.lookupMsisdn', e, st);
+        }
       }
 
       final cleanLabel =
@@ -611,7 +616,7 @@ class CardLedgerService {
         'updatedAtMs': now.millisecondsSinceEpoch,
         'items': items,
       });
-    } catch (_) {}
+    } catch (e, st) { logSwallowed(_log, 'syncHomeWidget', e, st); }
   }
 
   /// Normalizes an ICCID by stripping whitespace/hyphens and trailing 'F' pad.
@@ -869,9 +874,10 @@ class CardLedgerService {
         },
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
-    } catch (_) {
+    } catch (e, st) {
       // Never block ledger saves if the optional scheduled_notifications table
       // is absent or uses an older schema.
+      logSwallowed(_log, '_syncScheduledReminder', e, st);
     }
   }
 
@@ -893,7 +899,7 @@ class CardLedgerService {
           '$keepAliveReminderPrefix%',
         ],
       );
-    } catch (_) {}
+    } catch (e, st) { logSwallowed(_log, '_clearScheduledReminder', e, st); }
   }
 
   /// Marks a keep-alive action completed for [iccid], advancing `next_expiry_ms`

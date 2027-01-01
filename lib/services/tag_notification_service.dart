@@ -311,12 +311,13 @@ class TagNotificationService {
                 isZh
                     ? "未授予系统通知权限，无法发送定时提醒。"
                     : "Refused permissions to schedule notification.",
+                style: TextStyle(color: tokens.onPrimary),
               ),
-              backgroundColor: tokens.danger,
+              backgroundColor: tokens.dangerSolid,
               action: SnackBarAction(
                 label: isZh ? "前往设置" : "Settings",
                 onPressed: () => openAppSettings(),
-                textColor: Colors.white,
+                textColor: tokens.onPrimary,
               ),
             ),
           );

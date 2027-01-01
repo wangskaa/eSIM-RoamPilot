@@ -25,11 +25,49 @@ class NBridgeBackend(private val context: Context) {
 
     private val simStateReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            val action = intent?.action
+            val action = intent?.action ?: return
+            when (action) {
+                "android.intent.action.SIM_STATE_CHANGED" -> {
+                    val ss = intent.getStringExtra("ss")?.trim()?.uppercase().orEmpty()
+                    if (ss !in setOf("ABSENT", "NOT_READY", "CARD_IO_ERROR", "CARD_RESTRICTED", "PERM_DISABLED")) {
+                        return
+                    }
+                }
+                "android.telephony.action.SIM_CARD_STATE_CHANGED",
+                "android.telephony.action.SIM_APPLICATION_STATE_CHANGED",
+                -> {
+                    val simState = intent.getIntExtra(
+                        android.telephony.TelephonyManager.EXTRA_SIM_STATE,
+                        android.telephony.TelephonyManager.SIM_STATE_UNKNOWN,
+                    )
+                    val lossStates = setOf(
+                        android.telephony.TelephonyManager.SIM_STATE_ABSENT,
+                        android.telephony.TelephonyManager.SIM_STATE_NOT_READY,
+                        android.telephony.TelephonyManager.SIM_STATE_PERM_DISABLED,
+                        android.telephony.TelephonyManager.SIM_STATE_CARD_IO_ERROR,
+                        android.telephony.TelephonyManager.SIM_STATE_CARD_RESTRICTED,
+                    )
+                    if (simState !in lossStates) {
+                        return
+                    }
+                }
+            }
+            val slotIndex = listOf(
+                android.telephony.SubscriptionManager.EXTRA_SLOT_INDEX,
+                "android.telephony.extra.SLOT_INDEX",
+                "slot",
+                "phone",
+            ).firstNotNullOfOrNull { key ->
+                if (intent.hasExtra(key)) intent.getIntExtra(key, -1).takeIf { it >= 0 } else null
+            }
             lastSimAction = action
             val generation = simEventGeneration.incrementAndGet()
             simResetExecutor.execute {
-                closeAllConnections()
+                if (slotIndex != null) {
+                    omapi.closeSlot("omapi:SIM${slotIndex + 1}")
+                } else {
+                    closeAllConnections()
+                }
                 listeners.forEach { listener ->
                     runCatching { listener.onSimStateChanged(action, generation) }
                 }

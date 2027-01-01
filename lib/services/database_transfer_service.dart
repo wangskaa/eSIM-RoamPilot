@@ -1,3 +1,5 @@
+import '../utils/swallowed_error.dart';
+import 'package:logging/logging.dart';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -11,6 +13,7 @@ import 'secure_vault_service.dart';
 /// than ordinary writable paths. Keeping the SQLite work here lets the UI
 /// pass complete database bytes to and from those providers.
 class DatabaseTransferService {
+  static final Logger _log = Logger('DatabaseTransferService');
   static const supportedTables = <String>[
     'notifications',
     'notification_delivery_receipts',
@@ -30,7 +33,11 @@ class DatabaseTransferService {
   ];
 
   /// Returns a consistent copy of the live SQLite database.
-  static Future<Uint8List> createSnapshot(Database database) async {
+  static Future<Uint8List> createSnapshot(
+    Database database, {
+    SecureVaultService? vault,
+    @visibleForTesting bool forceWalFallback = false,
+  }) async {
     if (kIsWeb) {
       throw UnsupportedError('Database file export is not supported on web.');
     }
@@ -39,28 +46,33 @@ class DatabaseTransferService {
     // race between WAL checkpoint and file read. Fall back to checkpoint +
     // exclusive read on older Android 9 (SQLite 3.22) devices or if temp
     // snapshot creation fails on restricted filesystems.
-    Directory? tempDir;
-    try {
-      final dbParent = File(database.path).parent;
-      final baseTempDir =
-          await dbParent.exists() ? dbParent : Directory.systemTemp;
-      tempDir = await baseTempDir.createTemp('esim_roampilot_snap_');
-      final snapshotFile = File('${tempDir.path}/snapshot.db');
-      final escapedPath = snapshotFile.path.replaceAll("'", "''");
-      await database.execute("VACUUM INTO '$escapedPath'");
-      await _decryptSnapshotVaultForPortability(snapshotFile.path);
-      return await snapshotFile.readAsBytes();
-    } on DatabaseException {
-      // Fall through to legacy WAL checkpoint path for SQLite < 3.27.
-    } on FileSystemException {
-      // Fall through to legacy WAL checkpoint path if temp snapshot fails.
-    } finally {
-      if (tempDir != null) {
-        try {
-          if (await tempDir.exists()) {
-            await tempDir.delete(recursive: true);
-          }
-        } catch (_) {}
+    if (!forceWalFallback) {
+      Directory? tempDir;
+      try {
+        final dbParent = File(database.path).parent;
+        final baseTempDir =
+            await dbParent.exists() ? dbParent : Directory.systemTemp;
+        tempDir = await baseTempDir.createTemp('esim_roampilot_snap_');
+        final snapshotFile = File('${tempDir.path}/snapshot.db');
+        final escapedPath = snapshotFile.path.replaceAll("'", "''");
+        await database.execute("VACUUM INTO '$escapedPath'");
+        await _decryptSnapshotVaultForPortability(
+          snapshotFile.path,
+          vault: vault,
+        );
+        return await snapshotFile.readAsBytes();
+      } on DatabaseException {
+        // Fall through to legacy WAL checkpoint path for SQLite < 3.27.
+      } on FileSystemException {
+        // Fall through to legacy WAL checkpoint path if temp snapshot fails.
+      } finally {
+        if (tempDir != null) {
+          try {
+            if (await tempDir.exists()) {
+              await tempDir.delete(recursive: true);
+            }
+          } catch (e, st) { logSwallowed(_log, 'createSnapshot', e, st); }
+        }
       }
     }
 
@@ -73,11 +85,33 @@ class DatabaseTransferService {
     }
 
     // Hold an exclusive transaction while reading so no app write can race
-    // the file snapshot after the WAL checkpoint.
-    return database.transaction(
+    // the file snapshot after the WAL checkpoint, then decrypt device-bound
+    // vault fields inside a temporary copy for cross-device portability.
+    final rawBytes = await database.transaction(
       (_) => File(database.path).readAsBytes(),
       exclusive: true,
     );
+    Directory? fallbackTempDir;
+    try {
+      fallbackTempDir = await Directory.systemTemp.createTemp(
+        'esim_roampilot_wal_snap_',
+      );
+      final snapFile = File('${fallbackTempDir.path}/snapshot.db');
+      await snapFile.writeAsBytes(rawBytes, flush: true);
+      await _decryptSnapshotVaultForPortability(snapFile.path, vault: vault);
+      return await snapFile.readAsBytes();
+    } catch (e, st) {
+      logSwallowed(_log, 'createSnapshot.walFallback', e, st);
+      return rawBytes;
+    } finally {
+      if (fallbackTempDir != null) {
+        try {
+          if (await fallbackTempDir.exists()) {
+            await fallbackTempDir.delete(recursive: true);
+          }
+        } catch (e, st) { logSwallowed(_log, 'createSnapshot', e, st); }
+      }
+    }
   }
 
   /// Validates [source] and atomically merges its supported rows into [target].
@@ -88,6 +122,7 @@ class DatabaseTransferService {
   static Future<int> merge({
     required Database source,
     required Database target,
+    SecureVaultService? vault,
   }) async {
     final quickCheck = await source.rawQuery('PRAGMA quick_check');
     if (quickCheck.isEmpty || quickCheck.first.values.first != 'ok') {
@@ -162,7 +197,7 @@ class DatabaseTransferService {
           );
           if (compatibleRow.isEmpty) continue;
           if (table == 'dormant_esim_vault') {
-            await _reprotectImportedVaultRow(compatibleRow);
+            await _reprotectImportedVaultRow(compatibleRow, vault: vault);
           }
           await transaction.insert(
             table,
@@ -181,9 +216,10 @@ class DatabaseTransferService {
   /// temporary export snapshot (never mutating the live database) so backups
   /// can be restored onto another device or after a clean reinstall.
   static Future<void> _decryptSnapshotVaultForPortability(
-    String snapshotPath,
-  ) async {
-    const vault = SecureVaultService();
+    String snapshotPath, {
+    SecureVaultService? vault,
+  }) async {
+    final crypto = vault ?? const SecureVaultService();
     Database? snapDb;
     try {
       snapDb = await openDatabase(snapshotPath, readOnly: false);
@@ -193,21 +229,28 @@ class DatabaseTransferService {
       if (tables.isEmpty) return;
       final rows = await snapDb.query(
         'dormant_esim_vault',
-        columns: ['id', 'lpa_code', 'confirmation_code'],
+        columns: ['id', 'lpa_code', 'matching_id', 'confirmation_code'],
       );
       for (final row in rows) {
         final id = row['id'];
         final rawLpa = row['lpa_code'] as String?;
+        final rawMid = row['matching_id'] as String?;
         final rawCc = row['confirmation_code'] as String?;
         final updates = <String, Object?>{};
         if (rawLpa != null && SecureVaultService.isEncrypted(rawLpa)) {
-          final plain = await vault.unprotect(rawLpa);
+          final plain = await crypto.unprotect(rawLpa);
           if (!SecureVaultService.isEncrypted(plain)) {
             updates['lpa_code'] = plain;
           }
         }
+        if (rawMid != null && SecureVaultService.isEncrypted(rawMid)) {
+          final plain = await crypto.unprotect(rawMid);
+          if (!SecureVaultService.isEncrypted(plain)) {
+            updates['matching_id'] = plain;
+          }
+        }
         if (rawCc != null && SecureVaultService.isEncrypted(rawCc)) {
-          final plain = await vault.unprotect(rawCc);
+          final plain = await crypto.unprotect(rawCc);
           if (!SecureVaultService.isEncrypted(plain)) {
             updates['confirmation_code'] = plain;
           }
@@ -221,28 +264,34 @@ class DatabaseTransferService {
           );
         }
       }
-    } catch (_) {
+    } catch (e, st) {
       // Best-effort portability pass; never block snapshot export.
+      logSwallowed(_log, '_decryptSnapshotVaultForPortability', e, st);
     } finally {
       try {
         await snapDb?.close();
-      } catch (_) {}
+      } catch (e, st) { logSwallowed(_log, '_decryptSnapshotVaultForPortability', e, st); }
     }
   }
 
   /// Re-encrypts imported plaintext `dormant_esim_vault` secrets with the
   /// destination device's own Android KeyStore key on restore.
   static Future<void> _reprotectImportedVaultRow(
-    Map<String, Object?> row,
-  ) async {
-    const vault = SecureVaultService();
+    Map<String, Object?> row, {
+    SecureVaultService? vault,
+  }) async {
+    final crypto = vault ?? const SecureVaultService();
     final lpa = row['lpa_code'];
     if (lpa is String && lpa.isNotEmpty && !SecureVaultService.isEncrypted(lpa)) {
-      row['lpa_code'] = await vault.protect(lpa);
+      row['lpa_code'] = await crypto.protect(lpa);
+    }
+    final mid = row['matching_id'];
+    if (mid is String && mid.isNotEmpty && !SecureVaultService.isEncrypted(mid)) {
+      row['matching_id'] = await crypto.protect(mid);
     }
     final cc = row['confirmation_code'];
     if (cc is String && cc.isNotEmpty && !SecureVaultService.isEncrypted(cc)) {
-      row['confirmation_code'] = await vault.protect(cc);
+      row['confirmation_code'] = await crypto.protect(cc);
     }
   }
 }

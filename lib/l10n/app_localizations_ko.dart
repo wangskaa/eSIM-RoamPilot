@@ -16,289 +16,279 @@ class AppLocalizationsKo extends AppLocalizations {
       'Unable to set up the Bluetooth reader. Check that Bluetooth is on and the reader is nearby, then try again.';
 
   @override
-  String get networkStatusTab => 'Network';
+  String get networkStatusTab => '네트워크';
 
   @override
-  String get networkStatusTitle => 'Network status';
+  String get networkStatusTitle => '네트워크 등록 상태';
 
   @override
-  String get networkStatusSubtitle =>
-      'Local, read-only Android subscription status';
+  String get networkStatusSubtitle => '기기 내 읽기 전용 Android 회선 및 무선 상태';
 
   @override
   String get networkStatusPrivacy =>
-      'This local view reads Android subscription and radio status only. It does not read SMS, change eSIM profiles, or send this status elsewhere.';
+      '이 화면은 기기 내에서 Android 회선 및 무선 상태만 읽습니다. SMS를 읽거나 eSIM 프로필을 변경하지 않으며 상태를 외부로 전송하지 않습니다.';
 
   @override
-  String get networkStatusPermissionRequired =>
-      'Phone-state permission required';
+  String get networkStatusPermissionRequired => '전화 상태 권한 필요';
 
   @override
   String get networkStatusPermissionMessage =>
-      'Grant phone-state permission to read active Android subscriptions and their registration and signal status. This view does not read SMS or profile contents.';
+      '활성 Android 회선과 망 등록 및 신호 상태를 확인하려면 전화 상태 권한을 허용해 주세요. 이 화면은 SMS나 프로필 내용을 읽지 않습니다.';
 
   @override
-  String get networkStatusGrantPermission => 'Grant phone-state permission';
+  String get networkStatusGrantPermission => '전화 상태 권한 허용';
 
   @override
   String get networkStatusNoSubscriptions =>
-      'Android reports no active subscriptions. A removable eUICC exposed only through OMAPI may not appear here.';
+      'Android에서 활성 회선이 감지되지 않았습니다. OMAPI로만 연결된 탈착식 eUICC는 여기에 표시되지 않을 수 있습니다.';
 
   @override
-  String get networkStatusUnavailable =>
-      'Android could not provide subscription status on this device.';
+  String get networkStatusUnavailable => '이 기기에서 Android 회선 상태를 가져올 수 없습니다.';
 
   @override
   String get networkStatusUnsupported =>
-      'Live status requires Android 12 or later and telephony subscription support.';
+      '실시간 상태 표시는 Android 12 이상 및 전화 회선 지원이 필요합니다.';
 
   @override
-  String get networkStatusSubscription => 'Subscription';
+  String get networkStatusSubscription => '회선';
 
   @override
-  String get networkStatusCarrier => 'Carrier';
+  String get networkStatusCarrier => '통신사';
 
   @override
   String networkStatusSlot(int slot) {
-    return 'SIM slot $slot';
+    return 'SIM 슬롯 $slot';
   }
 
   @override
-  String get networkStatusVoiceRegistration => 'Voice registration';
+  String get networkStatusVoiceRegistration => '음성 망 등록';
 
   @override
-  String get networkStatusInService => 'In service';
+  String get networkStatusInService => '등록됨';
 
   @override
-  String get networkStatusOutOfService => 'Out of service';
+  String get networkStatusOutOfService => '서비스 없음';
 
   @override
-  String get networkStatusEmergencyOnly => 'Emergency only';
+  String get networkStatusEmergencyOnly => '긴급 통화만';
 
   @override
-  String get networkStatusRadioOff => 'Radio off';
+  String get networkStatusRadioOff => '무선 꺼짐';
 
   @override
-  String get networkStatusRoaming => 'Roaming';
+  String get networkStatusRoaming => '로밍';
 
   @override
-  String get networkStatusSignal => 'Signal';
+  String get networkStatusSignal => '신호';
 
   @override
-  String get networkStatusYes => 'Yes';
+  String get networkStatusYes => '예';
 
   @override
-  String get networkStatusNo => 'No';
+  String get networkStatusNo => '아니요';
 
   @override
-  String get networkStatusWaiting => 'Waiting for Android telephony status…';
+  String get networkStatusWaiting => 'Android 전화 상태 대기 중…';
 
   @override
   String get networkStatusLimits =>
-      'dBm is the strongest valid cell reading Android reports. Voice registration does not guarantee SMS delivery.';
+      'dBm은 Android가 보고하는 가장 강한 유효 기지국 측정값입니다. 음성 망 등록이 SMS 수신을 보장하지는 않습니다.';
 
   @override
-  String get wfcTitle => 'Wi-Fi Calling';
+  String get wfcTitle => 'Wi-Fi 통화';
 
   @override
-  String get wfcSubtitle =>
-      'Controls the phone\'s own IMS switch, per subscription';
+  String get wfcSubtitle => '회선별 단말기 자체 IMS 스위치를 제어합니다';
 
   @override
   String get wfcRootRequired =>
-      'Wi-Fi Calling needs root: the platform setters are signature-gated, so the subscription table is written directly.';
+      'Wi-Fi 통화 제어에는 root 권한이 필요합니다. 플랫폼 API가 시스템 서명으로 제한되어 있어 회선 테이블에 직접 기록합니다.';
 
   @override
-  String get wfcModeWifiOnly => 'Wi-Fi only';
+  String get wfcModeWifiOnly => 'Wi-Fi 전용';
 
   @override
-  String get wfcModeCellularPreferred => 'Cellular preferred';
+  String get wfcModeCellularPreferred => '모바일 네트워크 우선';
 
   @override
-  String get wfcModeWifiPreferred => 'Wi-Fi preferred';
+  String get wfcModeWifiPreferred => 'Wi-Fi 우선';
 
   @override
-  String get wfcModeUnknown => 'Unknown';
+  String get wfcModeUnknown => '알 수 없음';
 
   @override
-  String get wfcEnabled => 'Enabled';
+  String get wfcEnabled => '사용 중';
 
   @override
-  String get wfcRoamingEnabled => 'Roaming';
+  String get wfcRoamingEnabled => '로밍';
 
   @override
   String get wfcReloadHint =>
-      'A running IMS stack keeps the old value until it re-reads it. Reloading cycles the radio once.';
+      '실행 중인 IMS 스택은 다시 읽을 때까지 이전 값을 유지합니다. 다시 불러오면 무선을 한 번 재시작합니다.';
 
   @override
-  String get wfcReload => 'Reload IMS';
+  String get wfcReload => 'IMS 다시 불러오기';
 
   @override
-  String get wfcReloaded => 'IMS reloaded';
+  String get wfcReloaded => 'IMS 다시 불러옴';
 
   @override
-  String get wfcWriteFailed => 'The subscription table rejected the change.';
+  String get wfcWriteFailed => '회선 테이블에서 변경을 거부했습니다.';
 
   @override
-  String get wfcNoSubscription =>
-      'No subscription is available for this reader.';
+  String get wfcNoSubscription => '이 리더에 사용할 수 있는 회선이 없습니다.';
 
   @override
-  String get smsRelayTab => 'SMS relay';
+  String get smsRelayTab => 'SMS 전달';
 
   @override
-  String get locationConsoleTab => 'Location';
+  String get locationConsoleTab => '가상 위치';
 
   @override
-  String get proxyConsoleTab => 'Proxy';
+  String get proxyConsoleTab => '프록시';
 
   @override
-  String get smsRelayTitle => 'SMS relay';
+  String get smsRelayTitle => 'SMS 전달';
 
   @override
   String get smsRelaySubtitle =>
-      'Forward incoming SMS to your HTTPS webhook or Telegram destination.';
+      '수신된 SMS를 설정한 HTTPS Webhook 또는 Telegram 대상으로 자동 전달합니다.';
 
   @override
   String get smsRelayPrivacy =>
-      'When enabled, every incoming SMS sender, full text (possibly verification codes), and available SIM slot/subscription/carrier metadata is sent to the selected HTTPS webhook or Telegram chat. Group and channel members may see these messages. The app does not retain SMS content or log it. Use only destinations you control.';
+      '활성화하면 수신 SMS 발신자, 전체 본문(인증번호 포함 가능) 및 사용 가능한 SIM 슬롯/회선/통신사 메타데이터가 선택한 HTTPS Webhook 또는 Telegram 채팅으로 전송됩니다. 그룹 및 채널 멤버가 메시지를 볼 수 있습니다. 앱은 SMS 본문을 저장하거나 로그에 남기지 않습니다. 본인이 직접 관리하는 대상만 사용하세요.';
 
   @override
   String get smsRelayUnavailable =>
-      'SMS forwarding is included only in the eSIM-RoamPilot Android APK. This build cannot receive SMS.';
+      'SMS 전달 기능은 eSIM-RoamPilot Android APK에만 포함되어 있습니다. 이 빌드는 SMS를 수신할 수 없습니다.';
 
   @override
-  String get smsRelayPermissionRequired =>
-      'SMS reception permission is required';
+  String get smsRelayPermissionRequired => 'SMS 수신 권한 필요';
 
   @override
   String get smsRelayPermissionHelp =>
-      'Grant RECEIVE_SMS so Android can deliver incoming messages to this app. The app does not request SMS history or SMS sending permission.';
+      'Android가 수신 메시지를 이 앱에 전달할 수 있도록 RECEIVE_SMS 권한을 허용하세요. 앱은 SMS 기록 조회나 발신 권한을 요청하지 않습니다.';
 
   @override
-  String get smsRelayGrantPermission => 'Grant SMS permission';
+  String get smsRelayGrantPermission => 'SMS 권한 허용';
 
   @override
-  String get smsRelayForwardingEnabled => 'Forward incoming SMS';
+  String get smsRelayForwardingEnabled => '수신 SMS 전달';
 
   @override
-  String get smsRelayDestination => 'Delivery destination';
+  String get smsRelayDestination => '전달 대상';
 
   @override
-  String get smsRelayWebhook => 'HTTPS webhook';
+  String get smsRelayWebhook => 'HTTPS Webhook';
 
   @override
-  String get smsRelayTelegram => 'Telegram bot';
+  String get smsRelayTelegram => 'Telegram 봇';
 
   @override
   String get smsRelayTelegramSetupHelp =>
-      'Create a dedicated bot with @BotFather. For a private chat, send /start and tap Find private chat. For a group or channel, add the bot with permission to post and manually enter its negative numeric Chat ID. Confirm and test before enabling. This destination ID is also used by remote control: group/channel delivery disables private remote control until a private destination is restored. Group commands remain blocked. Discovery uses getUpdates and cannot run with a bot webhook.';
+      '@BotFather로 전용 봇을 생성하세요. 개인 채팅은 /start 전송 후 ‘개인 채팅 찾기’를 누르세요. 그룹이나 채널은 게시 권한이 있는 봇을 추가하고 음수 숫자 Chat ID를 직접 입력하세요. 활성화 전 확인 및 테스트를 진행하세요. 이 ID는 원격 제어와도 공유되므로 그룹/채널 설정 시 개인 채팅으로 복원할 때까지 개인 원격 제어가 일시 중지되며 그룹 내 명령은 차단됩니다. 검색은 getUpdates를 사용하므로 봇 Webhook과 함께 사용할 수 없습니다.';
 
   @override
-  String get smsRelayBotToken => 'Telegram bot token';
+  String get smsRelayBotToken => 'Telegram 봇 토큰';
 
   @override
   String get smsRelayTelegramTokenStored =>
-      'The Telegram bot token is encrypted with Android Keystore.';
+      'Telegram 봇 토큰은 Android Keystore로 암호화되어 저장됩니다.';
 
   @override
-  String get smsRelayPrivateChat =>
-      'Telegram destination Chat ID (negative for groups/channels)';
+  String get smsRelayPrivateChat => 'Telegram 대상 Chat ID (그룹/채널은 음수)';
 
   @override
-  String get smsRelayFindPrivateChat => 'Find private chat';
+  String get smsRelayFindPrivateChat => '개인 채팅 찾기';
 
   @override
-  String get smsRelayConfirmPrivateChat => 'Confirm Telegram destination';
+  String get smsRelayConfirmPrivateChat => 'Telegram 대상 확인';
 
   @override
   String smsRelayDiscoveredPrivateChat(String displayName, String chatId) {
-    return 'Found $displayName (chat ID $chatId). Confirm this is your account; SMS content will be forwarded there.';
+    return '$displayName (Chat ID $chatId) 계정을 찾았습니다. 본인 계정인지 확인하세요. SMS 내용이 해당 대상으로 전달됩니다.';
   }
 
   @override
-  String get smsRelayUsePrivateChat => 'Use this chat';
+  String get smsRelayUsePrivateChat => '이 채팅 사용';
 
   @override
   String get smsRelayPrivateChatNotFound =>
-      'No pending private /start message was found. Open the bot, send /start, and try again.';
+      '대기 중인 개인 /start 메시지를 찾지 못했습니다. 봇을 열고 /start를 보낸 뒤 다시 시도하세요.';
 
   @override
   String get smsRelayInvalidPrivateChat =>
-      'Enter a non-zero numeric Chat ID, or find a private chat. Groups and channels use negative IDs.';
+      '0이 아닌 숫자 Chat ID를 입력하거나 개인 채팅을 찾으세요. 그룹과 채널은 음수 ID를 사용합니다.';
 
   @override
-  String get smsRelayBotTokenRequired =>
-      'Enter a Telegram bot token before saving.';
+  String get smsRelayBotTokenRequired => '저장하기 전에 Telegram 봇 토큰을 입력하세요.';
 
   @override
   String get smsRelayTelegramRequestFailed =>
-      'Telegram request failed. Check the token, network, destination Chat ID, and bot posting permissions.';
+      'Telegram 요청에 실패했습니다. 토큰, 네트워크, 대상 Chat ID 및 봇 게시 권한을 확인하세요.';
 
   @override
-  String get smsRelayTestTelegram => 'Send test message';
+  String get smsRelayTestTelegram => '테스트 메시지 보내기';
 
   @override
-  String get smsRelayTelegramTestSent => 'Telegram test message sent.';
+  String get smsRelayTelegramTestSent => 'Telegram 테스트 메시지를 보냈습니다.';
 
   @override
-  String get smsRelayEndpoint => 'HTTPS webhook URL';
+  String get smsRelayEndpoint => 'HTTPS Webhook URL';
 
   @override
   String get smsRelayEndpointHint => 'https://your-server.example/api/sms';
 
   @override
-  String get smsRelayToken => 'Bearer token';
+  String get smsRelayToken => 'Bearer 토큰';
 
   @override
-  String get smsRelayTokenHint => 'Leave blank to keep the saved token';
+  String get smsRelayTokenHint => '비워 두면 저장된 토큰을 유지합니다';
 
   @override
-  String get smsRelayTokenStored =>
-      'The bearer token is encrypted with Android Keystore.';
+  String get smsRelayTokenStored => 'Bearer 토큰은 Android Keystore로 암호화되어 저장됩니다.';
 
   @override
   String get smsRelayInvalidEndpoint =>
-      'Use an absolute HTTPS URL with a host. Credentials and fragments in the URL are rejected.';
+      '호스트가 포함된 절대 HTTPS URL을 사용하세요. URL 내 자격 증명과 프래그먼트는 허용되지 않습니다.';
 
   @override
-  String get smsRelayTokenRequired => 'Enter a bearer token before saving.';
+  String get smsRelayTokenRequired => '저장하기 전에 Bearer 토큰을 입력하세요.';
 
   @override
-  String get smsRelaySettingsFailed =>
-      'SMS relay settings could not be saved or loaded.';
+  String get smsRelaySettingsFailed => 'SMS 전달 설정을 불러오거나 저장할 수 없습니다.';
 
   @override
-  String get smsRelaySaved => 'SMS relay settings saved.';
+  String get smsRelaySaved => 'SMS 전달 설정이 저장되었습니다.';
 
   @override
-  String get smsRelayClearToken => 'Forget saved credentials?';
+  String get smsRelayClearToken => '저장된 자격 증명을 삭제하시겠습니까?';
 
   @override
   String get smsRelayClearTokenConfirm =>
-      'This removes saved webhook and Telegram bot tokens and disables SMS forwarding.';
+      '저장된 Webhook 및 Telegram 봇 토큰이 삭제되고 SMS 전달이 비활성화됩니다.';
 
   @override
-  String get smsRelayForgetToken => 'Forget credentials';
+  String get smsRelayForgetToken => '자격 증명 삭제';
 
   @override
-  String get smsRelaySave => 'Save';
+  String get smsRelaySave => '저장';
 
   @override
   String get smsRelayPermissionDenied =>
-      'SMS permission was denied. Grant it in app settings before enabling forwarding.';
+      'SMS 권한이 거부되었습니다. 전달을 활성화하기 전에 앱 설정에서 권한을 허용하세요.';
 
   @override
-  String get smsRelayNoDelivery => 'No SMS has been forwarded yet.';
+  String get smsRelayNoDelivery => '아직 전달된 SMS가 없습니다.';
 
   @override
   String smsRelayDeliveryFailed(String error) {
-    return 'Last delivery failed ($error). The message is not retried.';
+    return '마지막 전달 실패 ($error). 자동으로 재시도하지 않습니다.';
   }
 
   @override
   String smsRelayLastDelivery(String time) {
-    return 'Last successful delivery: $time';
+    return '마지막 전달 성공: $time';
   }
 
   @override
@@ -3309,227 +3299,214 @@ class AppLocalizationsKo extends AppLocalizations {
   String get deleteNotificationHistoryEntry => 'Delete local history entry';
 
   @override
-  String get strictSmdpTlsTitle => 'Strict SM-DP+ TLS verification';
+  String get strictSmdpTlsTitle => '엄격한 SM-DP+ TLS 인증서 검증';
 
   @override
   String get strictSmdpTlsSubtitle =>
-      'Trust system CAs and built-in GSMA live Root CIs to prevent activation code sniffing; turn off for non-standard carrier certificates';
+      '활성화 코드 스니핑 방지를 위해 시스템 CA 및 내장 GSMA 공식 루트 CI를 신뢰합니다. 비표준 인증서 통신사는 해제하세요';
 
   @override
-  String get strictSmdpTlsBadge => 'STRICT TLS';
+  String get strictSmdpTlsBadge => '엄격한 TLS';
 
   @override
   String get strictSmdpTlsHandshakeHint =>
-      'Strict SM-DP+ TLS verification rejected this server\'s certificate chain. If you trust this carrier and your network environment, turn off strict verification and try again.';
+      '엄격한 SM-DP+ TLS 검증에서 이 서버의 인증서 체인을 거부했습니다. 통신사와 현재 네트워크 환경을 신뢰할 수 있다면 엄격한 검증을 끄고 다시 시도하세요.';
 
   @override
-  String get strictSmdpTlsDisableAndRetry => 'Turn off strict TLS & return';
+  String get strictSmdpTlsDisableAndRetry => '엄격한 TLS 끄고 돌아가기';
 
   @override
-  String get gatewayAllowLanHttpTitle =>
-      'Allow plaintext LAN access (LAN HTTP)';
+  String get gatewayAllowLanHttpTitle => '평문 LAN 접속 허용 (LAN HTTP)';
 
   @override
   String get gatewayAllowLanHttpOnSubtitle =>
-      'Listening on private LAN IP; turn off when leaving trusted home Wi-Fi';
+      '사설 LAN IP에서 수신 대기 중; 신뢰할 수 있는 홈 Wi-Fi를 벗어날 때 끄세요';
 
   @override
   String get gatewayAllowLanHttpOffSubtitle =>
-      'Listening on loopback & encrypted Tailscale only to prevent public Wi-Fi sniffing';
+      '공용 Wi-Fi 스니핑 방지를 위해 기본적으로 루프백 및 암호화된 Tailscale만 수신 대기합니다';
 
   @override
   String gatewayLanBindUpdatedToast(String address) {
-    return 'Gateway listening scope updated: $address';
+    return '게이트웨이 수신 범위가 변경되었습니다: $address';
   }
 
   @override
-  String get profileActiveBadge => 'Active';
+  String get profileActiveBadge => '활성';
 
   @override
-  String get profileTempActiveBadge => 'Temp Active';
+  String get profileTempActiveBadge => '임시 활성';
 
   @override
-  String get advancedSettings => 'Advanced Settings';
+  String get advancedSettings => '고급 설정';
 
   @override
   String get advancedSettingsSubtitle =>
-      'Database backup, ISD-R AID, IMEI/TAC, and developer diagnostics';
+      '데이터베이스 백업, ISD-R AID, IMEI/TAC 및 개발자 진단';
 
   @override
-  String get displaySettingsSubtitle =>
-      'Theme mode, card density, and display preferences';
+  String get displaySettingsSubtitle => '테마 모드, 카드 밀도 및 표시 환경설정';
 
   @override
   String get displayHeroDescription =>
-      'Follow system, light, or dark appearance with clear readability indoors and in sunlight.';
+      '시스템 연동, 라이트 및 다크 모드를 지원하며 실내와 야외 햇빛 아래에서도 선명한 가독성을 제공합니다.';
 
   @override
-  String get clear => 'Clear';
+  String get clear => '지우기';
 
   @override
-  String get copy => 'Copy';
+  String get copy => '복사';
 
   @override
-  String get reset => 'Reset';
+  String get reset => '초기화';
 
   @override
-  String get themeFollowSystem => 'Follow System';
+  String get themeFollowSystem => '시스템 설정 따르기';
 
   @override
-  String get themeCeramicLight => 'Ceramic Light';
+  String get themeCeramicLight => '세라믹 라이트';
 
   @override
-  String get themeObsidianDark => 'Obsidian Dark';
+  String get themeObsidianDark => '옵시디언 다크';
 
   @override
-  String get navTabCards => 'Cards';
+  String get navTabCards => '카드';
 
   @override
-  String get navTabLinkage => '3D Link';
+  String get navTabLinkage => '3D 연동';
 
   @override
-  String get navTabLinkageHint =>
-      'Baseband telemetry, proxy linkage, and mock location';
+  String get navTabLinkageHint => '베이스밴드 상태, 프록시 연동 및 가상 위치';
 
   @override
-  String get navTabComms => 'Comms';
+  String get navTabComms => '통신·인증';
 
   @override
-  String get navTabCommsHint =>
-      'Wi-Fi Calling, SMS OTP relay, and remote gateway';
+  String get navTabCommsHint => 'Wi-Fi 통화, SMS OTP 전달 및 원격 게이트웨이';
 
   @override
-  String get navTabVault => 'Vault';
+  String get navTabVault => '금고·진단';
 
   @override
-  String get navTabVaultHint =>
-      'Keep-Alive Ledger, LPA vault, and offline diagnostics';
+  String get navTabVaultHint => '회선 유지 장부, LPA 보관함 및 오프라인 진단';
 
   @override
-  String get linkageHubTitle => '3D Environment Orchestration';
+  String get linkageHubTitle => '3D 환경 오케스트레이션';
 
   @override
-  String get linkageTabBaseband => 'Baseband';
+  String get linkageTabBaseband => '베이스밴드';
 
   @override
-  String get linkageTabProxy => 'Proxy';
+  String get linkageTabProxy => '프록시';
 
   @override
-  String get linkageTabLocation => 'Location';
+  String get linkageTabLocation => '가상 위치';
 
   @override
-  String get commsHubTitle => 'Comms & OTP Hub';
+  String get commsHubTitle => '통신 및 OTP 허브';
 
   @override
-  String get commsTabVoWifi => 'Wi-Fi Calling';
+  String get commsTabVoWifi => 'Wi-Fi 통화';
 
   @override
-  String get commsTabSmsGateway => 'SMS & Remote Gateway';
+  String get commsTabSmsGateway => 'SMS 및 원격 게이트웨이';
 
   @override
-  String get vaultHubTitle => 'Vault & Diagnostics';
+  String get vaultHubTitle => '보관함 및 시스템 진단';
 
   @override
-  String get vaultHubSubtitle =>
-      'Keep-Alive Ledger · LPA Vault · Offline Tools · Diagnostics';
+  String get vaultHubSubtitle => '유지 장부 · LPA 보관함 · 오프라인 도구 · 진단';
 
   @override
-  String get vaultStatPendingCards => 'Pending Cards';
+  String get vaultStatPendingCards => '대기 중 카드';
 
   @override
-  String get vaultStatDueSoon => 'Due Soon';
+  String get vaultStatDueSoon => '만료 임박';
 
   @override
-  String get vaultStatBoundServices => 'Bound Accounts';
+  String get vaultStatBoundServices => '연동된 계정';
 
   @override
-  String get vaultChipFreeNvram => 'Available eUICC NVRAM';
+  String get vaultChipFreeNvram => '가용 eUICC NVRAM';
 
   @override
-  String get vaultReaderQuickActions => 'CURRENT READER QUICK ACTIONS';
+  String get vaultReaderQuickActions => '현재 리더 빠른 작업';
 
   @override
-  String get vaultQuickPlainSim => 'Physical SIM & On-Card SMS';
+  String get vaultQuickPlainSim => '실물 SIM 진단 & 칩 SMS';
 
   @override
-  String get vaultQuickSimPin => 'SIM PIN / PUK Vault';
+  String get vaultQuickSimPin => 'SIM PIN / PUK 관리';
 
   @override
-  String get vaultCardLedgerTitle => 'Keep-Alive Ledger & Calendar';
+  String get vaultCardLedgerTitle => '회선 유지 장부 및 캘린더';
 
   @override
-  String get vaultCardLedgerSubtitle =>
-      'Track balances, cycle costs, and expiry deadlines';
+  String get vaultCardLedgerSubtitle => '잔액, 주기별 유지 비용 및 만료 일정 추적';
 
   @override
-  String get vaultBadgeBidirectionalSync => '2-Way Sync';
+  String get vaultBadgeBidirectionalSync => '양방향 동기화';
 
   @override
   String vaultBadgeDueCount(int count) {
-    return '$count Due';
+    return '$count개 임박';
   }
 
   @override
-  String get vaultCardDormantTitle => 'Pending LPA Card Vault';
+  String get vaultCardDormantTitle => '미설치 LPA 카드 보관함';
 
   @override
-  String get vaultCardDormantSubtitle =>
-      'Encrypt uninstalled activation codes with NVRAM fit checks';
+  String get vaultCardDormantSubtitle => '미설치 활성화 코드를 암호화 보관하고 NVRAM 용량 적합성 확인';
 
   @override
   String vaultBadgePendingCount(int count) {
-    return '$count Pending';
+    return '$count개 대기';
   }
 
   @override
-  String get vaultCardBindingTitle => 'Account Binding Anti-Delete Registry';
+  String get vaultCardBindingTitle => '계정 연동 및 오삭제 방지 대장';
 
   @override
-  String get vaultCardBindingSubtitle =>
-      'Register linked accounts and warn before profile deletion';
+  String get vaultCardBindingSubtitle => '연동된 주요 계정을 등록하고 프로필 삭제 전 경고';
 
   @override
   String vaultBadgeBoundCount(int count) {
-    return '$count Linked';
+    return '$count개 연동';
   }
 
   @override
-  String get vaultCardOfflineTitle => 'Offline Carrier & Capacity Toolbox';
+  String get vaultCardOfflineTitle => '오프라인 통신사 및 용량 도구함';
 
   @override
-  String get vaultCardOfflineSubtitle =>
-      'Look up carrier PLMN, APN, and 3GPP ePDG offline';
+  String get vaultCardOfflineSubtitle => '통신사 PLMN, APN 및 3GPP ePDG 설정 오프라인 조회';
 
   @override
-  String get vaultCardVoWifiTitle => 'Standalone Wi-Fi Calling Console';
+  String get vaultCardVoWifiTitle => '독립형 Wi-Fi 통화 콘솔';
 
   @override
-  String get vaultCardVoWifiSubtitle =>
-      'Launch VoWiFi SMS, voice calls, and USSD via reader';
+  String get vaultCardVoWifiSubtitle => '리더를 통해 VoWiFi SMS, 음성 통화 및 USSD 실행';
 
   @override
-  String get vaultCardDisplayTitle => 'Appearance & Typography';
+  String get vaultCardDisplayTitle => '외관 및 타이포그래피';
 
   @override
-  String get vaultCardDisplaySubtitle =>
-      'Switch light/dark mode, card density, and display options';
+  String get vaultCardDisplaySubtitle => '라이트/다크 모드, 카드 밀도 및 표시 옵션 전환';
 
   @override
-  String get vaultCardDiagTitle => 'Hardware Diagnostics & Cache';
+  String get vaultCardDiagTitle => '하드웨어 진단 및 캐시';
 
   @override
-  String get vaultCardDiagSubtitle =>
-      'Inspect reader diagnostic reports and clear local logs';
+  String get vaultCardDiagSubtitle => '리더 진단 보고서 확인 및 로컬 로그 정리';
 
   @override
-  String get stashToPendingVault => 'Save to Pending LPA Vault';
+  String get stashToPendingVault => '미설치 LPA 보관함에 저장';
 
   @override
-  String get sortKeepAlive => 'Keep-alive';
+  String get sortKeepAlive => '만료일순';
 
   @override
-  String get tempOtpSwitch5Min => '5-Min Temp OTP Switch';
+  String get tempOtpSwitch5Min => '5분 임시 OTP 전환';
 
   @override
-  String get roamingDataGuardActivePill => 'Data Guard';
+  String get roamingDataGuardActivePill => '데이터 가드';
 }

@@ -85,13 +85,42 @@ class DiagnosticsService {
     r'LPA:1\$[^\s\x27"]+',
     caseSensitive: false,
   );
+  static final RegExp _encVaultRegex = RegExp(
+    r'enc:v1:[A-Za-z0-9+/=_:-]+',
+  );
+  static final RegExp _discordWebhookRegex = RegExp(
+    r'https?://(?:ptb\.|canary\.)?discord(?:app)?\.com/api(?:/v\d+)?/webhooks/\d+/[A-Za-z0-9_-]+',
+    caseSensitive: false,
+  );
+  static final RegExp _slackWebhookRegex = RegExp(
+    r'https?://hooks\.slack\.com/services/T[A-Za-z0-9_]+/B[A-Za-z0-9_]+/[A-Za-z0-9_]+',
+    caseSensitive: false,
+  );
+  static final RegExp _feishuWebhookRegex = RegExp(
+    r'https?://open\.(?:feishu\.cn|larksuite\.com)/open-apis/bot/v2/hook/[A-Za-z0-9-]+',
+    caseSensitive: false,
+  );
+  static final RegExp _barkWebhookRegex = RegExp(
+    r'https?://api\.day\.app/[A-Za-z0-9_-]{12,}',
+    caseSensitive: false,
+  );
   static final RegExp _bearerTokenRegex = RegExp(
     r'(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}',
     caseSensitive: false,
   );
   static final RegExp _querySecretRegex = RegExp(
-    r'([?&](?:token|key|secret|password|auth)=)[^&\s#]+',
+    r'(?:^|(?<=[?&\s,;]))((?:[A-Za-z0-9_.-]*?(?:token|secret|password|passwd|api_?key)|key|auth)=)([^\s&#\x27",;]+)',
     caseSensitive: false,
+  );
+
+  /// 15-digit IMSI or IMEI runs (applied after 89... ICCID/EID masking).
+  static final RegExp _imsiImeiRegex = RegExp(
+    r'(?<![0-9A-Fa-f.+_-])(\d{3})\d{10}(\d{2})(?![0-9A-Fa-f._-])',
+  );
+
+  /// E.164 international phone numbers (`+85291234567`, `+14155550199`).
+  static final RegExp _e164PhoneRegex = RegExp(
+    r'(?<![0-9A-Za-z+])\+[1-9]\d{6,14}\b',
   );
 
   /// Credentials embedded in a URL, as the remote-card settings store them
@@ -112,9 +141,35 @@ class DiagnosticsService {
     var s = input;
     s = s.replaceAllMapped(_urlCredentialRegex, (_) => '://***@');
     s = s.replaceAllMapped(_lpaCodeRegex, (_) => '[LPA_REDACTED]');
+    s = s.replaceAllMapped(_encVaultRegex, (_) => 'enc:v1:[REDACTED]');
+    s = s.replaceAllMapped(
+      _discordWebhookRegex,
+      (_) => 'https://discord.com/api/webhooks/[WEBHOOK_REDACTED]',
+    );
+    s = s.replaceAllMapped(
+      _slackWebhookRegex,
+      (_) => 'https://hooks.slack.com/services/[WEBHOOK_REDACTED]',
+    );
+    s = s.replaceAllMapped(
+      _feishuWebhookRegex,
+      (_) => 'https://open.feishu.cn/open-apis/bot/v2/hook/[WEBHOOK_REDACTED]',
+    );
+    s = s.replaceAllMapped(
+      _barkWebhookRegex,
+      (_) => 'https://api.day.app/[WEBHOOK_REDACTED]',
+    );
     s = s.replaceAllMapped(_bearerTokenRegex, (m) => '${m[1]}[TOKEN_REDACTED]');
-    s = s.replaceAllMapped(_querySecretRegex, (m) => '${m[1]}[REDACTED]');
+    s = s.replaceAllMapped(_querySecretRegex, (m) {
+      final val = m[2] ?? '';
+      if (val.startsWith('[')) return m[0]!;
+      return '${m[1]}[REDACTED]';
+    });
     s = s.replaceAllMapped(_idRunRegex, (m) => '${m[1]}...${m[2]} [ID masked]');
+    s = s.replaceAllMapped(
+      _imsiImeiRegex,
+      (m) => '${m[1]}...${m[2]} [IMSI masked]',
+    );
+    s = s.replaceAllMapped(_e164PhoneRegex, (_) => '[PHONE_REDACTED]');
     s = s.replaceAllMapped(_botTokenRegex, (_) => '[BOT_TOKEN_REDACTED]');
     s = s.replaceAllMapped(_macRegex, (m) => '${m[1]}:**:**:**:**:**');
     return s;

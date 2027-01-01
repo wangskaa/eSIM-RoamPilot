@@ -29,7 +29,7 @@ internal object TelegramBotClient {
         RegexOption.IGNORE_CASE,
     )
     private val prefixOtpPattern = Regex("\\b([A-Z]-[0-9]{4,8})\\b")
-    private val standaloneDigitsPattern = Regex("(?<![0-9+¥￥$€£₩#.-])([0-9]{4,8})(?![0-9.%元圆块角分])")
+    private val standaloneDigitsPattern = Regex("(?<![0-9+¥￥$€£₩#.-])([0-9]{4,8})(?![0-9%元圆块角分]|\\.[0-9])")
     private val currencyPrefixGuard = Regex("(?:[¥￥$€£₩#]|尾号|尾號|ending\\s+in|(?:\\b(?:RMB|USD|CNY|HKD|GBP|EUR|TWD|JPY|SGD|NT\\$)))\\s*$", RegexOption.IGNORE_CASE)
     private val currencySuffixGuard = Regex("^\\s*(?:元|圆|块|角|分|\\b(?:RMB|USD|CNY|HKD|GBP|EUR|TWD|JPY|SGD)\\b)", RegexOption.IGNORE_CASE)
     fun discoverPrivateChat(rawToken: String): TelegramPrivateChat {

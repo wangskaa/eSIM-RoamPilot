@@ -106,7 +106,7 @@
     --fg-soft: #cbd5e1;
     --muted: #94a3b8;
     --accent: #818cf8;
-    --accent-solid: #6366f1;
+    --accent-solid: #5b55f0;
     --accent-soft: #161f38;
     --accent-border: #4338ca;
     --success: #34d399;
@@ -137,7 +137,7 @@
     height: 40px; padding: 0 10px; border-radius: 9px;
     background: var(--accent-soft); border: 1.5px solid var(--accent);
     font-family: "IBM Plex Mono", Consolas, monospace; font-size: 16px;
-    font-weight: 800; color: var(--accent); letter-spacing: 0;
+    font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; letter-spacing: 0;
   }
   .keycap-cell {
     display: inline-flex; align-items: center; justify-content: center;
@@ -149,33 +149,6 @@
     font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums; letter-spacing: 0;
   }
   .keycap-dot { font-weight: 900; color: var(--muted); padding: 0 2px; font-size: 16px; letter-spacing: 0; }
-  body[data-preset="tactical"] {
-    --radius: 10px; --radius-sm: 7px;
-    --accent: #047857; --accent-soft: #ecfdf5; --accent-border: #a7f3d0;
-  }
-  body.dark[data-preset="tactical"] {
-    --bg: #030712; --surface: #0b1220; --surface-2: #111c2e; --border: #1e293b;
-    --accent: #10b981; --accent-solid: #047857; --accent-soft: #091e1a; --accent-border: #047857;
-  }
-  body[data-preset="aurora"] {
-    --radius: 20px; --radius-sm: 13px;
-    --accent: #0369a1; --accent-soft: #e0f2fe; --accent-border: #7dd3fc;
-  }
-  body.dark[data-preset="aurora"] {
-    --bg: #060814; --surface: rgba(15, 23, 42, 0.78); --surface-2: rgba(30, 41, 59, 0.78);
-    --border: rgba(255, 255, 255, 0.16); --accent: #38bdf8; --accent-solid: #0284c7; --accent-soft: rgba(56, 189, 248, 0.15);
-    --accent-border: rgba(56, 189, 248, 0.38);
-  }
-  body[data-preset="nomad"] {
-    --bg: #f6f3ec; --surface: #ffffff; --surface-2: #faf7f0; --border: #e7e0d3;
-    --radius: 16px; --radius-sm: 10px;
-    --accent: #b45309; --accent-soft: #fef3c7; --accent-border: #fcd34d;
-  }
-  body.dark[data-preset="nomad"] {
-    --bg: #0b101b; --surface: #151e30; --surface-2: #1c263b; --border: #28354e;
-    --radius: 16px; --radius-sm: 10px;
-    --accent: #f59e0b; --accent-solid: #b45309; --accent-soft: #23304a; --accent-border: #b45309;
-  }
   .ico-svg {
     width: 15px; height: 15px; stroke: currentColor; stroke-width: 1.75;
     fill: none; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto;
@@ -220,7 +193,7 @@
   .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 18px; }
   .brand-logo {
     width: 34px; height: 34px; border-radius: 9px;
-    background: var(--accent); color: #fff;
+    background: var(--accent-solid, var(--accent)); color: #fff;
     display: flex; align-items: center; justify-content: center;
     font-weight: 700; font-size: 15px;
   }
@@ -419,7 +392,7 @@
     content: ""; position: absolute; width: 15px; height: 15px; border-radius: 50%;
     background: #fff; top: 3px; left: 3px; transition: transform .15s ease;
   }
-  .toggle input:checked + span { background: var(--accent); }
+  .toggle input:checked + span { background: var(--accent-solid, var(--accent)); }
   .toggle input:checked + span::after { transform: translateX(17px); }
 
   .badge { display: inline-block; padding: 1px 7px; border-radius: 99px; font-size: 11px; font-weight: 650; }
@@ -550,15 +523,6 @@
   </nav>
 
   <div class="sidebar-foot">
-    <div style="padding:0 4px 8px">
-      <select id="themePreset" aria-label="座舱视觉主题预设" style="width:100%;height:32px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--fg);font-size:12px;padding:0 8px;font-weight:600">
-        <option value="titanium">00 · 钛金座舱 (默认)</option>
-        <option value="bento">02 · 瑞士便当盒</option>
-        <option value="tactical">01 · 战术矩阵</option>
-        <option value="aurora">03 · 空间极光</option>
-        <option value="nomad">04 · 黑金护照</option>
-      </select>
-    </div>
     <div class="theme-row">
       <button class="theme-btn active" id="themeLight" title="浅色" aria-label="浅色模式"><svg class="ico-svg" style="margin:0 auto" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></button>
       <button class="theme-btn" id="themeDark" title="深色" aria-label="深色模式"><svg class="ico-svg" style="margin:0 auto" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></button>
@@ -1069,23 +1033,19 @@ function applyTheme(dark) {
   document.getElementById('themeDark').classList.toggle('active', dark);
   try { localStorage.setItem('esim-hub-theme', dark ? 'dark' : 'light'); } catch (_) {}
 }
-function applyPreset(preset) {
-  const p = ['titanium', 'tactical', 'bento', 'aurora', 'nomad'].includes(preset) ? preset : 'titanium';
-  document.body.dataset.preset = p;
-  const sel = document.getElementById('themePreset');
-  if (sel) sel.value = p;
-  try { localStorage.setItem('roampilot_v3_preset', p); } catch (_) {}
+function applyPreset() {
+  document.body.dataset.preset = 'titanium';
+  try { localStorage.setItem('roampilot_v3_preset', 'titanium'); } catch (_) {}
 }
 document.getElementById('themeLight').onclick = () => applyTheme(false);
 document.getElementById('themeDark').onclick = () => applyTheme(true);
-document.getElementById('themePreset').onchange = e => applyPreset(e.target.value);
 try {
   const savedTheme = localStorage.getItem('esim-hub-theme');
   applyTheme(savedTheme ? savedTheme === 'dark' : true);
-  applyPreset(localStorage.getItem('roampilot_v3_preset') || 'titanium');
+  applyPreset();
 } catch (_) {
   applyTheme(true);
-  applyPreset('titanium');
+  applyPreset();
 }
 
 /* ---------- 状态拉取 ---------- */

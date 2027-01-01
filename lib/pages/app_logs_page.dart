@@ -369,10 +369,15 @@ class _AppLogsPageState extends State<AppLogsPage> {
                                             : tokens.textPrimary,
                                       ),
                                       children: [
-                                        TextSpan(text: log.message),
+                                        TextSpan(
+                                          text: DiagnosticsService.redact(
+                                            log.message,
+                                          ),
+                                        ),
                                         if (log.error != null)
                                           TextSpan(
-                                            text: '\nERR: ${log.error}',
+                                            text:
+                                                '\nERR: ${DiagnosticsService.redact('${log.error}')}',
                                             style: TextStyle(
                                               color: tokens.danger,
                                               fontWeight: FontWeight.w700,
@@ -380,7 +385,8 @@ class _AppLogsPageState extends State<AppLogsPage> {
                                           ),
                                         if (log.stackTrace != null)
                                           TextSpan(
-                                            text: '\n${log.stackTrace}',
+                                            text:
+                                                '\n${DiagnosticsService.redact('${log.stackTrace}')}',
                                             style: TextStyle(
                                               color: tokens.danger,
                                               fontSize: 10.5,
@@ -538,12 +544,13 @@ class _AppLogsPageState extends State<AppLogsPage> {
                     size: 19,
                     color: tokens.textPrimary,
                   ),
-                  tooltip: '复制原始日志',
+                  tooltip: '复制脱敏日志',
                   onPressed: () {
                     final text = _logs
                         .map(
-                          (l) =>
-                              '${l.time} [${l.loggerName}] ${l.level}: ${l.message}',
+                          (l) => DiagnosticsService.redact(
+                            '${l.time} [${l.loggerName}] ${l.level}: ${l.message}',
+                          ),
                         )
                         .join('\n');
                     Clipboard.setData(ClipboardData(text: text));

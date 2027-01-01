@@ -888,7 +888,7 @@ class AppSettings extends ChangeNotifier {
       () async {
         try {
           _packageName = (await PackageInfo.fromPlatform()).packageName;
-        } catch (_) {}
+        } catch (e, st) { logSwallowed(_log, 'initEssential', e, st); }
       }(),
       if (!PlatformX.isWindows && !PlatformX.isLinux)
         () async {
@@ -1096,7 +1096,7 @@ class AppSettings extends ChangeNotifier {
             (k, v) => MapEntry(k.toString(), v.toString()),
           );
         }
-      } catch (_) {}
+      } catch (e, st) { logSwallowed(_log, 'initEssential', e, st); }
     }
     _mockLocationLinkageEnabled =
         _prefs?.getBool('mockLocationLinkageEnabled') ?? false;
@@ -1113,7 +1113,7 @@ class AppSettings extends ChangeNotifier {
             (k, v) => MapEntry(k.toString(), v.toString()),
           );
         }
-      } catch (_) {}
+      } catch (e, st) { logSwallowed(_log, 'initEssential', e, st); }
     }
     final userTemplatesJson = _prefs?.getString('userLocationTemplates');
     if (userTemplatesJson != null) {
@@ -1127,7 +1127,7 @@ class AppSettings extends ChangeNotifier {
               )
               .toList();
         }
-      } catch (_) {}
+      } catch (e, st) { logSwallowed(_log, 'initEssential', e, st); }
     }
 
     if (!vowifiEnabled) {
@@ -1362,25 +1362,45 @@ class AppSettings extends ChangeNotifier {
     try {
       final Map<String, dynamic> persisted = jsonDecode(jsonStr);
       return persisted[key]?.toString();
-    } catch (_) {
+    } catch (e, st) {
+      logSwallowed(_log, 'getPersistedEid', e, st);
       return null;
     }
   }
 
   Future<void> savePersistedEid(String readerId, String eid) async {
     final key = readerId.toLowerCase();
-    if (!key.startsWith('glocalme:')) return;
+    if (!key.startsWith('glocalme:') && !key.startsWith('omapi:')) return;
 
     final jsonStr = _prefs?.getString('persisted_reader_eids_v2');
     Map<String, dynamic> persisted = {};
     if (jsonStr != null) {
       try {
         persisted = jsonDecode(jsonStr);
-      } catch (_) {}
+      } catch (e, st) { logSwallowed(_log, 'savePersistedEid', e, st); }
     }
     if (persisted[key] == eid) return;
     persisted[key] = eid;
     await _prefs?.setString('persisted_reader_eids_v2', jsonEncode(persisted));
+  }
+
+  Future<void> clearPersistedEid(String readerId) async {
+    final key = readerId.toLowerCase();
+    final jsonStr = _prefs?.getString('persisted_reader_eids_v2');
+    if (jsonStr == null) return;
+    Map<String, dynamic> persisted = {};
+    try {
+      persisted = jsonDecode(jsonStr);
+    } catch (e, st) {
+      logSwallowed(_log, 'clearPersistedEid', e, st);
+      return;
+    }
+    final removedMain = persisted.remove(key) != null;
+    final removedSe0 = persisted.remove('$key|se0') != null;
+    final removedSe1 = persisted.remove('$key|se1') != null;
+    if (removedMain || removedSe0 || removedSe1) {
+      await _prefs?.setString('persisted_reader_eids_v2', jsonEncode(persisted));
+    }
   }
 
   Future<void> setMss(int value) async {
@@ -2175,7 +2195,7 @@ class AppSettings extends ChangeNotifier {
         await _prefs?.setString('deviceId', newDeviceId);
         seed = newDeviceId.hashCode;
       }
-    } catch (_) {}
+    } catch (e, st) { logSwallowed(_log, '_generateImei', e, st); }
 
     final random = Random(seed);
 

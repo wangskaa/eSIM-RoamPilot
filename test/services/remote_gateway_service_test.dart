@@ -1,8 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:nlpa2/adapter/euicc_adapter.dart' show ReaderBusyException;
 import 'package:nlpa2/services/card_ledger_service.dart';
 import 'package:nlpa2/services/network_status_service.dart';
+import 'package:nlpa2/services/physical_sim_slot_service.dart';
 import 'package:nlpa2/services/remote_gateway_service.dart';
 import 'package:nlpa2/services/remote_profile_controller.dart';
 import 'package:nlpa2/services/sms_relay_service.dart';
@@ -48,6 +53,7 @@ void main() {
       service = RemoteGatewayService(
         smsRelay: const FakeSmsRelay(),
         profiles: mockProfiles,
+        listenPort: 0,
       );
       await service.start();
       await service.setDefaultProfile();
@@ -55,6 +61,7 @@ void main() {
 
     tearDown(() async {
       await service.stop();
+      await mockProfiles.dispose();
     });
 
     test('downloadProfile downloads and adds profile', () async {
@@ -134,7 +141,11 @@ void main() {
       await service.stop();
       await mockProfiles.enableProfile('8901000000000000002');
       await prefs.setString('remote_gateway.session.v1', session);
-      service = RemoteGatewayService(smsRelay: const FakeSmsRelay(), profiles: mockProfiles);
+      service = RemoteGatewayService(
+        smsRelay: const FakeSmsRelay(),
+        profiles: mockProfiles,
+        listenPort: 0,
+      );
       await service.start();
       await Future<void>.delayed(Duration.zero);
 
@@ -473,6 +484,7 @@ void main() {
       service = RemoteGatewayService(
         smsRelay: const FakeSmsRelay(),
         profiles: mockProfiles,
+        listenPort: 0,
         autoRevertRetryBackoffs: const [Duration(milliseconds: 25)],
       );
       await service.start();
@@ -505,6 +517,7 @@ void main() {
       service = RemoteGatewayService(
         smsRelay: const FakeSmsRelay(),
         profiles: mockProfiles,
+        listenPort: 0,
       );
       await service.start();
 
@@ -762,9 +775,20 @@ void main() {
       ];
 
       int mobileButtonUnits(String label) {
+        final runes = label.trim().runes.toList(growable: false);
         var units = 0;
-        for (final cp in label.trim().runes) {
+        for (var i = 0; i < runes.length; i++) {
+          final cp = runes[i];
           if (cp == 0xFE0F || cp == 0x200D) continue;
+          if (cp >= 0x1F1E6 && cp <= 0x1F1FF) {
+            if (i + 1 < runes.length &&
+                runes[i + 1] >= 0x1F1E6 &&
+                runes[i + 1] <= 0x1F1FF) {
+              i++;
+            }
+            units += 2;
+            continue;
+          }
           units += (cp > 0x2E7F || (cp >= 0x1100 && cp <= 0x11FF) || cp >= 0x2300) ? 2 : 1;
         }
         return units;
@@ -993,9 +1017,20 @@ void main() {
 
   group('Headless daily keep-alive expiry alert & multi-turn interactive USSD', () {
     int mobileButtonUnits(String label) {
+      final runes = label.trim().runes.toList(growable: false);
       var units = 0;
-      for (final cp in label.trim().runes) {
+      for (var i = 0; i < runes.length; i++) {
+        final cp = runes[i];
         if (cp == 0xFE0F || cp == 0x200D) continue;
+        if (cp >= 0x1F1E6 && cp <= 0x1F1FF) {
+          if (i + 1 < runes.length &&
+              runes[i + 1] >= 0x1F1E6 &&
+              runes[i + 1] <= 0x1F1FF) {
+            i++;
+          }
+          units += 2;
+          continue;
+        }
         units +=
             (cp > 0x2E7F || (cp >= 0x1100 && cp <= 0x11FF) || cp >= 0x2300)
                 ? 2
@@ -1239,7 +1274,521 @@ void main() {
         expect('${nextSingle['text']}', contains('+447700900123'));
       },
     );
+
+    test(
+      'local temporary switch isolates manual switch by readerId and gateway test suites enforce explicit listenPort: 0',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final relay = _TrackingCancelRelay();
+        final mockProfiles = MockProfileControl(
+          profiles: [
+            const RemoteProfileEntry(
+              iccid: '8901000000000000001',
+              rawIccid: '8901000000000000001',
+              alias: 'Home Primary',
+              enabled: true,
+            ),
+            const RemoteProfileEntry(
+              iccid: '8901000000000000002',
+              rawIccid: '8901000000000000002',
+              alias: 'Temp OTP UK',
+              enabled: false,
+            ),
+          ],
+        );
+        final service = RemoteGatewayService(
+          smsRelay: relay,
+          profiles: mockProfiles,
+          listenPort: 0,
+        );
+        addTearDown(() async {
+          await service.stop();
+          await mockProfiles.dispose();
+        });
+
+        await service.startLocalTemporarySwitch('8901000000000000002');
+        expect(service.hasActiveTemporarySession.value, isTrue);
+        expect(relay.scheduleRevertCalls, 1);
+
+        // Manual switch on an unrelated reader ('ble:ESTK') must NOT cancel reader_0's active temporary session!
+        await service.cancelTemporarySessionForManualSwitch(
+          enabledIccid: '8999900000000000099',
+          enabledAlias: 'External BLE SIM',
+          readerId: 'ble:ESTK',
+          chipSelector: null,
+        );
+        expect(service.hasActiveTemporarySession.value, isTrue);
+        expect(relay.cancelRevertCalls, 0);
+
+        // Manual switch on the same reader ('reader_0') cancels the temporary session and triggers native revert alarm cancellation.
+        await service.cancelTemporarySessionForManualSwitch(
+          enabledIccid: '8901000000000000002',
+          enabledAlias: 'Temp OTP UK',
+          readerId: 'reader_0',
+          chipSelector: null,
+        );
+        expect(service.hasActiveTemporarySession.value, isFalse);
+        expect(relay.cancelRevertCalls, 1);
+
+        // Architectural port-isolation guard: all RemoteGatewayService instantiations in gateway test suites must pass listenPort: 0
+        for (final path in [
+          'test/services/remote_gateway_service_test.dart',
+          'test/services/estk_max_telegram_switch_test.dart',
+        ]) {
+          final src = File(path).readAsStringSync();
+          for (final m in RegExp(r'\bRemoteGatewayService\s*\(').allMatches(src)) {
+            final openIdx = m.end - 1;
+            var depth = 0;
+            var closeIdx = openIdx;
+            for (var i = openIdx; i < src.length; i++) {
+              final ch = src[i];
+              if (ch == '(') {
+                depth++;
+              } else if (ch == ')') {
+                depth--;
+                if (depth == 0) {
+                  closeIdx = i;
+                  break;
+                }
+              }
+            }
+            final argsSlice = src.substring(openIdx + 1, closeIdx);
+            expect(
+              argsSlice,
+              contains('listenPort:'),
+              reason: '$path contains a RemoteGatewayService constructor call without explicit listenPort: 0',
+            );
+          }
+        }
+      },
+    );
+
+    test(
+      'calibrates regional-indicator flag button widths (🇬🇧 #2 VOXI UK untruncated) and enforces <=52 visible units per line on /list and /keepalive',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        const allowedChat = '10000001';
+        final mockProfiles = MockProfileControl(
+          profiles: [
+            const RemoteProfileEntry(
+              iccid: '8944100000000000001',
+              rawIccid: '8944100000000000001',
+              alias: 'VOXI UK 漫游主力接码保号超长名称卡',
+              enabled: true,
+            ),
+            const RemoteProfileEntry(
+              iccid: '8944100000000000002',
+              rawIccid: '8944100000000000002',
+              alias: 'VOXI UK',
+              enabled: false,
+            ),
+          ],
+        );
+        final service = RemoteGatewayService(
+          smsRelay: const FakeSmsRelay(),
+          profiles: mockProfiles,
+          listenPort: 0,
+        );
+        await service.start();
+        await service.setDefaultProfile();
+        addTearDown(() async {
+          await service.stop();
+          await mockProfiles.dispose();
+        });
+
+        Future<Map<String, Object?>> sendText(int id, String text) async {
+          final res = await service.handleTelegramUpdateForTesting({
+            'update_id': id,
+            'message': {
+              'message_id': id,
+              'chat': {'id': int.parse(allowedChat), 'type': 'private'},
+              'from': {'id': int.parse(allowedChat), 'is_bot': false},
+              'text': text,
+            },
+          }, allowedChat);
+          return res!;
+        }
+
+        int visibleDisplayUnits(String raw) {
+          final runes = raw.runes.toList(growable: false);
+          var units = 0;
+          for (var i = 0; i < runes.length; i++) {
+            final cp = runes[i];
+            if (cp == 0xFE0F || cp == 0x200D) continue;
+            if (cp >= 0x1F1E6 && cp <= 0x1F1FF) {
+              if (i + 1 < runes.length &&
+                  runes[i + 1] >= 0x1F1E6 &&
+                  runes[i + 1] <= 0x1F1FF) {
+                i++;
+              }
+              units += 2;
+              continue;
+            }
+            units +=
+                (cp > 0x2E7F || (cp >= 0x1100 && cp <= 0x11FF) || cp >= 0x2300)
+                ? 2
+                : 1;
+          }
+          return units;
+        }
+
+        // Enable keep-alive 180d on Card 1 so both /list and /keepalive carry full badges
+        await sendText(1, '/keepalive 1 180');
+
+        final listReply = await sendText(2, '/list');
+        final listRows =
+            ((listReply['reply_markup'] as Map)['inline_keyboard'] as List)
+                .cast<List>();
+        final standbyBtn = listRows
+            .expand((r) => r.cast<Map>())
+            .firstWhere((b) => b['callback_data'] == 'use_temp:2');
+        expect(
+          standbyBtn['text'],
+          equals('🇬🇧 #2 VOXI UK'),
+          reason:
+              'Regional-indicator pair 🇬🇧 is 2 visual units (not 4), so "🇬🇧 #2 VOXI UK" (13 units <= 14) must not truncate to "VOXI …"',
+        );
+
+        for (final entry in [
+          ('/list', '${listReply['text']}'),
+          ('/keepalive', '${(await sendText(3, '/keepalive'))['text']}'),
+        ]) {
+          final plain = entry.$2
+              .replaceAll(RegExp(r'<[^>]+>'), '')
+              .replaceAll('&lt;', '<')
+              .replaceAll('&gt;', '>')
+              .replaceAll('&amp;', '&');
+          for (final line in plain.split('\n')) {
+            final trimmedRight = line.trimRight();
+            if (trimmedRight.trim().isEmpty) continue;
+            // Skip pure 32-digit EID line inside expandable blockquote
+            if (RegExp(r'^\d{20,36}$').hasMatch(trimmedRight.trim())) continue;
+            expect(
+              visibleDisplayUnits(trimmedRight),
+              lessThanOrEqualTo(52),
+              reason:
+                  '${entry.$1} line "$trimmedRight" (${visibleDisplayUnits(trimmedRight)} units) exceeds 52-unit mobile Telegram bubble width',
+            );
+          }
+        }
+      },
+    );
+
+    test(
+      'cold-boot expired temporary session keeps FGS alive until OMAPI revert finishes, stops FGS on terminal retry exhaustion, and stops FGS on PhysicalSimSlotService revert',
+      () async {
+        // 1. Seed a real persisted temporary switch via startLocalTemporarySwitch, then backdate its deadline
+        //    to simulate an expired Doze wakeup while both :8787 and SMS relay are disabled.
+        SharedPreferences.setMockInitialValues({});
+        final seedProfiles = MockProfileControl(
+          profiles: [
+            const RemoteProfileEntry(
+              iccid: '8901000000000000001',
+              rawIccid: '8901000000000000001',
+              alias: 'Home Primary',
+              enabled: true,
+            ),
+            const RemoteProfileEntry(
+              iccid: '8901000000000000002',
+              rawIccid: '8901000000000000002',
+              alias: 'Temp OTP UK',
+              enabled: false,
+            ),
+          ],
+        );
+        final seedService = RemoteGatewayService(
+          smsRelay: _TrackingCancelRelay(),
+          profiles: seedProfiles,
+          listenPort: 0,
+        );
+        await seedService.startLocalTemporarySwitch('8901000000000000002');
+        final prefs = await SharedPreferences.getInstance();
+        final rawPersisted = jsonDecode(
+          prefs.getString('remote_gateway.session.v1')!,
+        ) as Map<String, dynamic>;
+        rawPersisted['deadlineEpochMillis'] =
+            DateTime.now().millisecondsSinceEpoch - 5000;
+        final expiredSessionJson = jsonEncode(rawPersisted);
+        await seedService.stop();
+        await seedProfiles.dispose();
+
+        SharedPreferences.setMockInitialValues({
+          'remote_gateway.session.v1': expiredSessionJson,
+        });
+
+        final relay1 = _TrackingCancelRelay();
+        int? cancelCallsAtEnableMoment;
+        final profiles1 = MockProfileControl(
+          profiles: [
+            const RemoteProfileEntry(
+              iccid: '8901000000000000001',
+              rawIccid: '8901000000000000001',
+              alias: 'Home Primary',
+              enabled: false,
+            ),
+            const RemoteProfileEntry(
+              iccid: '8901000000000000002',
+              rawIccid: '8901000000000000002',
+              alias: 'Temp OTP UK',
+              enabled: true,
+            ),
+          ],
+        )..onEnableProfile = (_) {
+          cancelCallsAtEnableMoment = relay1.cancelRevertCalls;
+        };
+
+        final svc1 = RemoteGatewayService(
+          smsRelay: relay1,
+          profiles: profiles1,
+          listenPort: 0,
+          autoRevertRetryBackoffs: const [],
+        );
+        addTearDown(() async {
+          await svc1.stop();
+          await profiles1.dispose();
+        });
+
+        await svc1.resumeIfEnabled();
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+
+        expect(
+          cancelCallsAtEnableMoment,
+          equals(0),
+          reason:
+              'cancelGatewayRevert (which tears down FGS & wake lock) MUST NOT fire before OMAPI enableProfile runs',
+        );
+        expect(
+          relay1.cancelRevertCalls,
+          equals(1),
+          reason: 'cancelGatewayRevert must fire once after OMAPI revert completes',
+        );
+
+        // 2. Terminal retry exhaustion must still cancel the alarm/idle FGS instead of leaking it.
+        SharedPreferences.setMockInitialValues({
+          'remote_gateway.session.v1': expiredSessionJson,
+        });
+        final relay2 = _TrackingCancelRelay();
+        final profiles2 = MockProfileControl(
+          profiles: [
+            const RemoteProfileEntry(
+              iccid: '8901000000000000001',
+              rawIccid: '8901000000000000001',
+              alias: 'Home Primary',
+              enabled: false,
+            ),
+            const RemoteProfileEntry(
+              iccid: '8901000000000000002',
+              rawIccid: '8901000000000000002',
+              alias: 'Temp OTP UK',
+              enabled: true,
+            ),
+          ],
+        )..alwaysFailEnable = true;
+
+        final svc2 = RemoteGatewayService(
+          smsRelay: relay2,
+          profiles: profiles2,
+          listenPort: 0,
+          autoRevertRetryBackoffs: const [],
+        );
+        addTearDown(() async {
+          profiles2.alwaysFailEnable = false;
+          await svc2.stop();
+          await profiles2.dispose();
+        });
+
+        await svc2.resumeIfEnabled();
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        expect(
+          relay2.cancelRevertCalls,
+          equals(1),
+          reason:
+              'Terminal auto-revert give-up must call cancelGatewayRevert so idle RemoteGatewayForegroundService does not leak',
+        );
+
+        // 3. PhysicalSimSlotService temporary session completion must also trigger idle FGS cleanup AFTER setSlotEnabled.
+        var nativeCancelRevertCalls = 0;
+        int? cancelCallsAtPhysicalDisableMoment;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+              const MethodChannel('ee.nekoko.sms_relay'),
+              (call) async {
+                if (call.method == 'cancelGatewayRevert') {
+                  nativeCancelRevertCalls++;
+                }
+                return null;
+              },
+            );
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(
+                const MethodChannel('ee.nekoko.sms_relay'),
+                null,
+              );
+        });
+
+        SharedPreferences.setMockInitialValues({
+          'physical_sim_temp_session_v1': jsonEncode({
+            'slotIndex': 1,
+            'startedAtMs': DateTime.now().millisecondsSinceEpoch - 310000,
+            'expiresAtMs': DateTime.now().millisecondsSinceEpoch - 10000,
+            'wasEnabledBefore': false,
+          }),
+        });
+        final phys = PhysicalSimSlotService(
+          isAndroidOverride: true,
+          invoker: (method, [args]) async {
+            if (method == 'setSlotEnabled') {
+              cancelCallsAtPhysicalDisableMoment = nativeCancelRevertCalls;
+              return <String, dynamic>{'ok': true};
+            }
+            return <String, dynamic>{'supported': true, 'slots': const []};
+          },
+        );
+        addTearDown(phys.dispose);
+        await phys.ensureInitialized();
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        expect(cancelCallsAtPhysicalDisableMoment, equals(0));
+        expect(
+          nativeCancelRevertCalls,
+          equals(1),
+          reason:
+              'PhysicalSimSlotService temp revert must stop idle RemoteGatewayForegroundService via cancelGatewayRevert after slot power-off',
+        );
+      },
+    );
+
+    test(
+      'Telegram command hitting ReaderBusyException surfaces actionable busy prompt instead of control_error',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final busyProfiles = MockProfileControl(
+          profiles: const [
+            RemoteProfileEntry(
+              iccid: '8901000000000000001',
+              rawIccid: '8901000000000000001',
+              alias: 'Default eSIM (+86)',
+              enabled: true,
+            ),
+            RemoteProfileEntry(
+              iccid: '8901000000000000002',
+              rawIccid: '8901000000000000002',
+              alias: 'Roaming Card (+44)',
+              enabled: false,
+            ),
+          ],
+        )..failRenameWithReaderBusy = true;
+        final svc = RemoteGatewayService(
+          smsRelay: const FakeSmsRelay(),
+          profiles: busyProfiles,
+          listenPort: 0,
+        );
+        await svc.start();
+        addTearDown(() async {
+          await svc.stop();
+          await busyProfiles.dispose();
+        });
+
+        int unitsOf(String label) {
+          final runes = label.trim().runes.toList(growable: false);
+          var units = 0;
+          for (var i = 0; i < runes.length; i++) {
+            final cp = runes[i];
+            if (cp == 0xFE0F || cp == 0x200D) continue;
+            if (cp >= 0x1F1E6 && cp <= 0x1F1FF) {
+              if (i + 1 < runes.length &&
+                  runes[i + 1] >= 0x1F1E6 &&
+                  runes[i + 1] <= 0x1F1FF) {
+                i++;
+              }
+              units += 2;
+              continue;
+            }
+            units += cp <= 0x7F ? 1 : 2;
+          }
+          return units;
+        }
+
+        final payload = await svc.handleTelegramUpdateForTesting({
+          'update_id': 9901,
+          'message': {
+            'message_id': 881,
+            'chat': {'id': 10000001, 'type': 'private'},
+            'from': {'id': 10000001, 'is_bot': false},
+            'text': '/rename 2 新英国卡',
+          },
+        }, '10000001');
+
+        expect(payload, isNotNull);
+        final text = '${payload!['text'] ?? ''}';
+        expect(text, isNot(contains('control_error')));
+        expect(text, contains('BUSY'));
+        final markup = payload['reply_markup'] as Map<String, Object?>?;
+        expect(markup, isNotNull);
+        final rows = markup!['inline_keyboard'] as List;
+        expect(rows, isNotEmpty);
+        final allCallbacks = <String>[];
+        for (final row in rows) {
+          final rowList = row as List;
+          for (final rawBtn in rowList) {
+            final btn = rawBtn as Map;
+            final btnText = '${btn['text'] ?? ''}';
+            allCallbacks.add('${btn['callback_data'] ?? ''}');
+            if (rowList.length == 4) {
+              expect(unitsOf(btnText), lessThanOrEqualTo(7));
+            } else if (rowList.length == 3) {
+              expect(unitsOf(btnText), lessThanOrEqualTo(12));
+            } else if (rowList.length == 2) {
+              expect(unitsOf(btnText), lessThanOrEqualTo(14));
+            }
+          }
+        }
+        expect(allCallbacks, contains('cmd:vowifi_off'));
+      },
+    );
   });
+}
+
+class _TrackingCancelRelay extends FakeSmsRelay {
+  int scheduleRevertCalls = 0;
+  int cancelRevertCalls = 0;
+
+  @override
+  Future<SmsRelayConfiguration> loadConfiguration() async =>
+      const SmsRelayConfiguration(
+        mode: SmsRelayMode.cfWorker,
+        endpoint: null,
+        telegramChatId: null,
+        cfEndpoint: null,
+        cfChannelId: null,
+        enabled: false,
+        tokenConfigured: false,
+        telegramTokenConfigured: false,
+        webhookTokenConfigured: false,
+        cfTokenConfigured: false,
+        lastDeliveryAtMillis: null,
+        lastDeliveryError: null,
+      );
+
+  @override
+  Future<RemoteGatewayConfiguration> loadGatewayConfiguration() async =>
+      const RemoteGatewayConfiguration(
+        enabled: false,
+        apiToken: 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG',
+        telegramToken: null,
+        telegramChatId: null,
+        canScheduleExactAlarms: true,
+      );
+
+  @override
+  Future<void> scheduleGatewayRevert(DateTime deadline) async {
+    scheduleRevertCalls++;
+  }
+
+  @override
+  Future<void> cancelGatewayRevert() async {
+    cancelRevertCalls++;
+  }
 }
 
 class FakeSmsRelay extends SmsRelayService {
@@ -1312,10 +1861,15 @@ class MockProfileControl implements RemoteProfileControl {
       StreamController<NetworkStatusUpdate>.broadcast();
   bool get hasNetworkListeners => _networkController.hasListener;
   bool failNextEnable = false;
+  bool alwaysFailEnable = false;
+  bool failRenameWithReaderBusy = false;
+  void Function(String iccid)? onEnableProfile;
   int? slotIndexOverride = 1;
   String currentReaderId = 'reader_0';
 
   void emitNetwork(NetworkStatusUpdate update) => _networkController.add(update);
+
+  Future<void> dispose() => _networkController.close();
 
   @override
   String? get selectedReaderId => currentReaderId;
@@ -1333,6 +1887,10 @@ class MockProfileControl implements RemoteProfileControl {
 
   @override
   Future<void> enableProfile(String iccid) async {
+    onEnableProfile?.call(iccid);
+    if (alwaysFailEnable) {
+      throw StateError('enable_failed');
+    }
     if (failNextEnable) {
       failNextEnable = false;
       throw StateError('enable_failed');
@@ -1381,6 +1939,7 @@ class MockProfileControl implements RemoteProfileControl {
 
   @override
   Future<void> renameProfile(String iccid, String nickname) async {
+    if (failRenameWithReaderBusy) throw const ReaderBusyException();
     final idx = profiles.indexWhere((p) => p.iccid == iccid);
     if (idx < 0) throw StateError('profile_not_found');
     final old = profiles[idx];

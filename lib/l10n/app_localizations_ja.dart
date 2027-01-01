@@ -16,289 +16,280 @@ class AppLocalizationsJa extends AppLocalizations {
       'Unable to set up the Bluetooth reader. Check that Bluetooth is on and the reader is nearby, then try again.';
 
   @override
-  String get networkStatusTab => 'Network';
+  String get networkStatusTab => '通信状態';
 
   @override
-  String get networkStatusTitle => 'Network status';
+  String get networkStatusTitle => 'ネットワーク登録状態';
 
   @override
-  String get networkStatusSubtitle =>
-      'Local, read-only Android subscription status';
+  String get networkStatusSubtitle => '端末内で読み取る Android 回線・無線状態（読み取り専用）';
 
   @override
   String get networkStatusPrivacy =>
-      'This local view reads Android subscription and radio status only. It does not read SMS, change eSIM profiles, or send this status elsewhere.';
+      'この画面は端末内で Android の回線と無線の状態のみを読み取ります。SMS の読み取り、eSIM プロファイルの変更、外部への状態送信は一切行いません。';
 
   @override
-  String get networkStatusPermissionRequired =>
-      'Phone-state permission required';
+  String get networkStatusPermissionRequired => '電話の状態の権限が必要です';
 
   @override
   String get networkStatusPermissionMessage =>
-      'Grant phone-state permission to read active Android subscriptions and their registration and signal status. This view does not read SMS or profile contents.';
+      '有効な Android 回線、網登録状態、電波強度を読み取るには電話の状態の権限を許可してください。SMS やプロファイル内容は読み取りません。';
 
   @override
-  String get networkStatusGrantPermission => 'Grant phone-state permission';
+  String get networkStatusGrantPermission => '電話の状態の権限を許可';
 
   @override
   String get networkStatusNoSubscriptions =>
-      'Android reports no active subscriptions. A removable eUICC exposed only through OMAPI may not appear here.';
+      'Android から有効な回線が報告されていません。OMAPI のみで認識される着脱式 eUICC はここに表示されない場合があります。';
 
   @override
-  String get networkStatusUnavailable =>
-      'Android could not provide subscription status on this device.';
+  String get networkStatusUnavailable => 'この端末では Android から回線状態を取得できませんでした。';
 
   @override
   String get networkStatusUnsupported =>
-      'Live status requires Android 12 or later and telephony subscription support.';
+      'リアルタイム表示には Android 12 以降およびテレフォニー回線機能の対応が必要です。';
 
   @override
-  String get networkStatusSubscription => 'Subscription';
+  String get networkStatusSubscription => '回線';
 
   @override
-  String get networkStatusCarrier => 'Carrier';
+  String get networkStatusCarrier => '通信事業者';
 
   @override
   String networkStatusSlot(int slot) {
-    return 'SIM slot $slot';
+    return 'SIM スロット $slot';
   }
 
   @override
-  String get networkStatusVoiceRegistration => 'Voice registration';
+  String get networkStatusVoiceRegistration => '音声網登録';
 
   @override
-  String get networkStatusInService => 'In service';
+  String get networkStatusInService => '登録済み';
 
   @override
-  String get networkStatusOutOfService => 'Out of service';
+  String get networkStatusOutOfService => '圏外';
 
   @override
-  String get networkStatusEmergencyOnly => 'Emergency only';
+  String get networkStatusEmergencyOnly => '緊急通報のみ';
 
   @override
-  String get networkStatusRadioOff => 'Radio off';
+  String get networkStatusRadioOff => '無線オフ';
 
   @override
-  String get networkStatusRoaming => 'Roaming';
+  String get networkStatusRoaming => 'ローミング';
 
   @override
-  String get networkStatusSignal => 'Signal';
+  String get networkStatusSignal => '電波強度';
 
   @override
-  String get networkStatusYes => 'Yes';
+  String get networkStatusYes => 'はい';
 
   @override
-  String get networkStatusNo => 'No';
+  String get networkStatusNo => 'いいえ';
 
   @override
-  String get networkStatusWaiting => 'Waiting for Android telephony status…';
+  String get networkStatusWaiting => 'Android テレフォニー状態を待機中…';
 
   @override
   String get networkStatusLimits =>
-      'dBm is the strongest valid cell reading Android reports. Voice registration does not guarantee SMS delivery.';
+      'dBm は Android が報告する最も強い有効セル測定値です。音声網への登録は SMS の着信を保証するものではありません。';
 
   @override
-  String get wfcTitle => 'Wi-Fi Calling';
+  String get wfcTitle => 'Wi-Fi 通話';
 
   @override
-  String get wfcSubtitle =>
-      'Controls the phone\'s own IMS switch, per subscription';
+  String get wfcSubtitle => '回線ごとに端末本体の IMS スイッチを制御します';
 
   @override
   String get wfcRootRequired =>
-      'Wi-Fi Calling needs root: the platform setters are signature-gated, so the subscription table is written directly.';
+      'Wi-Fi 通話の切り替えには root 権限が必要です（標準 API はシステム署名限定のため、回線テーブルへ直接書き込みます）。';
 
   @override
-  String get wfcModeWifiOnly => 'Wi-Fi only';
+  String get wfcModeWifiOnly => 'Wi-Fi のみ';
 
   @override
-  String get wfcModeCellularPreferred => 'Cellular preferred';
+  String get wfcModeCellularPreferred => 'モバイル通信優先';
 
   @override
-  String get wfcModeWifiPreferred => 'Wi-Fi preferred';
+  String get wfcModeWifiPreferred => 'Wi-Fi 優先';
 
   @override
-  String get wfcModeUnknown => 'Unknown';
+  String get wfcModeUnknown => '不明';
 
   @override
-  String get wfcEnabled => 'Enabled';
+  String get wfcEnabled => '有効';
 
   @override
-  String get wfcRoamingEnabled => 'Roaming';
+  String get wfcRoamingEnabled => 'ローミング時';
 
   @override
   String get wfcReloadHint =>
-      'A running IMS stack keeps the old value until it re-reads it. Reloading cycles the radio once.';
+      '稼働中の IMS スタックは再読込されるまで旧設定を保持します。再読込すると無線を 1 回再起動します。';
 
   @override
-  String get wfcReload => 'Reload IMS';
+  String get wfcReload => 'IMS を再読込';
 
   @override
-  String get wfcReloaded => 'IMS reloaded';
+  String get wfcReloaded => 'IMS を再読込しました';
 
   @override
-  String get wfcWriteFailed => 'The subscription table rejected the change.';
+  String get wfcWriteFailed => '回線テーブルにより変更が拒否されました。';
 
   @override
-  String get wfcNoSubscription =>
-      'No subscription is available for this reader.';
+  String get wfcNoSubscription => 'このリーダーに対応する回線がありません。';
 
   @override
-  String get smsRelayTab => 'SMS relay';
+  String get smsRelayTab => 'SMS 転送';
 
   @override
-  String get locationConsoleTab => 'Location';
+  String get locationConsoleTab => '仮想位置';
 
   @override
-  String get proxyConsoleTab => 'Proxy';
+  String get proxyConsoleTab => 'プロキシ';
 
   @override
-  String get smsRelayTitle => 'SMS relay';
+  String get smsRelayTitle => 'SMS 転送';
 
   @override
   String get smsRelaySubtitle =>
-      'Forward incoming SMS to your HTTPS webhook or Telegram destination.';
+      '受信した SMS を指定の HTTPS Webhook または Telegram 送信先へ自動転送します。';
 
   @override
   String get smsRelayPrivacy =>
-      'When enabled, every incoming SMS sender, full text (possibly verification codes), and available SIM slot/subscription/carrier metadata is sent to the selected HTTPS webhook or Telegram chat. Group and channel members may see these messages. The app does not retain SMS content or log it. Use only destinations you control.';
+      '有効にすると、受信 SMS の送信元、本文全文（認証コードを含む場合があります）、取得可能な SIM スロット・回線・事業者情報が選択した HTTPS Webhook または Telegram チャットへ送信されます。グループやチャンネルではメンバー全員が閲覧できる可能性があります。本アプリは SMS 本文を保存・ログ記録しません。必ずご自身が管理する送信先のみを設定してください。';
 
   @override
   String get smsRelayUnavailable =>
-      'SMS forwarding is included only in the eSIM-RoamPilot Android APK. This build cannot receive SMS.';
+      'SMS 転送機能は eSIM-RoamPilot Android APK 版にのみ含まれています。このビルドでは SMS を受信できません。';
 
   @override
-  String get smsRelayPermissionRequired =>
-      'SMS reception permission is required';
+  String get smsRelayPermissionRequired => 'SMS 受信権限が必要です';
 
   @override
   String get smsRelayPermissionHelp =>
-      'Grant RECEIVE_SMS so Android can deliver incoming messages to this app. The app does not request SMS history or SMS sending permission.';
+      'Android から着信メッセージを本アプリへ渡すため RECEIVE_SMS を許可してください。SMS 履歴の読み取り権限や送信権限は要求しません。';
 
   @override
-  String get smsRelayGrantPermission => 'Grant SMS permission';
+  String get smsRelayGrantPermission => 'SMS 権限を許可';
 
   @override
-  String get smsRelayForwardingEnabled => 'Forward incoming SMS';
+  String get smsRelayForwardingEnabled => '受信 SMS を転送する';
 
   @override
-  String get smsRelayDestination => 'Delivery destination';
+  String get smsRelayDestination => '転送先';
 
   @override
-  String get smsRelayWebhook => 'HTTPS webhook';
+  String get smsRelayWebhook => 'HTTPS Webhook';
 
   @override
-  String get smsRelayTelegram => 'Telegram bot';
+  String get smsRelayTelegram => 'Telegram Bot';
 
   @override
   String get smsRelayTelegramSetupHelp =>
-      'Create a dedicated bot with @BotFather. For a private chat, send /start and tap Find private chat. For a group or channel, add the bot with permission to post and manually enter its negative numeric Chat ID. Confirm and test before enabling. This destination ID is also used by remote control: group/channel delivery disables private remote control until a private destination is restored. Group commands remain blocked. Discovery uses getUpdates and cannot run with a bot webhook.';
+      '@BotFather で専用 Bot を作成してください。個人チャットの場合は /start を送信して「個人チャットを検索」をタップします。グループやチャンネルの場合は投稿権限付きで Bot を追加し、負の数値の Chat ID を手動入力してください。有効化する前に必ず確認とテストを行ってください。この Chat ID は遠隔操作とも共有されます（グループ／チャンネル指定中は個人チャットに戻すまで遠隔操作が一時停止され、グループ内コマンドは常にブロックされます）。検索は getUpdates を使用するため Bot Webhook とは併用できません。';
 
   @override
-  String get smsRelayBotToken => 'Telegram bot token';
+  String get smsRelayBotToken => 'Telegram Bot トークン';
 
   @override
   String get smsRelayTelegramTokenStored =>
-      'The Telegram bot token is encrypted with Android Keystore.';
+      'Telegram Bot トークンは Android Keystore で暗号化されて保存されています。';
 
   @override
-  String get smsRelayPrivateChat =>
-      'Telegram destination Chat ID (negative for groups/channels)';
+  String get smsRelayPrivateChat => 'Telegram 送信先 Chat ID（グループ／チャンネルは負の数）';
 
   @override
-  String get smsRelayFindPrivateChat => 'Find private chat';
+  String get smsRelayFindPrivateChat => '個人チャットを検索';
 
   @override
-  String get smsRelayConfirmPrivateChat => 'Confirm Telegram destination';
+  String get smsRelayConfirmPrivateChat => 'Telegram 送信先の確認';
 
   @override
   String smsRelayDiscoveredPrivateChat(String displayName, String chatId) {
-    return 'Found $displayName (chat ID $chatId). Confirm this is your account; SMS content will be forwarded there.';
+    return '$displayName（Chat ID $chatId）が見つかりました。ご自身のアカウントであることを確認してください。SMS 本文がこの宛先へ転送されます。';
   }
 
   @override
-  String get smsRelayUsePrivateChat => 'Use this chat';
+  String get smsRelayUsePrivateChat => 'このチャットを使用';
 
   @override
   String get smsRelayPrivateChatNotFound =>
-      'No pending private /start message was found. Open the bot, send /start, and try again.';
+      '保留中の個人チャット /start メッセージが見つかりませんでした。Bot を開いて /start を送信してから再試行してください。';
 
   @override
   String get smsRelayInvalidPrivateChat =>
-      'Enter a non-zero numeric Chat ID, or find a private chat. Groups and channels use negative IDs.';
+      '0 以外の数値の Chat ID を入力するか、個人チャットを検索してください。グループやチャンネルは負の ID を使用します。';
 
   @override
-  String get smsRelayBotTokenRequired =>
-      'Enter a Telegram bot token before saving.';
+  String get smsRelayBotTokenRequired => '保存する前に Telegram Bot トークンを入力してください。';
 
   @override
   String get smsRelayTelegramRequestFailed =>
-      'Telegram request failed. Check the token, network, destination Chat ID, and bot posting permissions.';
+      'Telegram リクエストに失敗しました。トークン、通信環境、送信先 Chat ID、および Bot の投稿権限を確認してください。';
 
   @override
-  String get smsRelayTestTelegram => 'Send test message';
+  String get smsRelayTestTelegram => 'テストメッセージを送信';
 
   @override
-  String get smsRelayTelegramTestSent => 'Telegram test message sent.';
+  String get smsRelayTelegramTestSent => 'Telegram テストメッセージを送信しました。';
 
   @override
-  String get smsRelayEndpoint => 'HTTPS webhook URL';
+  String get smsRelayEndpoint => 'HTTPS Webhook URL';
 
   @override
   String get smsRelayEndpointHint => 'https://your-server.example/api/sms';
 
   @override
-  String get smsRelayToken => 'Bearer token';
+  String get smsRelayToken => 'Bearer トークン';
 
   @override
-  String get smsRelayTokenHint => 'Leave blank to keep the saved token';
+  String get smsRelayTokenHint => '空欄のままにすると保存済みトークンを維持します';
 
   @override
   String get smsRelayTokenStored =>
-      'The bearer token is encrypted with Android Keystore.';
+      'Bearer トークンは Android Keystore で暗号化されて保存されています。';
 
   @override
   String get smsRelayInvalidEndpoint =>
-      'Use an absolute HTTPS URL with a host. Credentials and fragments in the URL are rejected.';
+      'ホスト名を含む絶対 HTTPS URL を入力してください。認証情報やフラグメントを含む URL は使用できません。';
 
   @override
-  String get smsRelayTokenRequired => 'Enter a bearer token before saving.';
+  String get smsRelayTokenRequired => '保存する前に Bearer トークンを入力してください。';
 
   @override
-  String get smsRelaySettingsFailed =>
-      'SMS relay settings could not be saved or loaded.';
+  String get smsRelaySettingsFailed => 'SMS 転送設定の読み込みまたは保存に失敗しました。';
 
   @override
-  String get smsRelaySaved => 'SMS relay settings saved.';
+  String get smsRelaySaved => 'SMS 転送設定を保存しました。';
 
   @override
-  String get smsRelayClearToken => 'Forget saved credentials?';
+  String get smsRelayClearToken => '保存済みの認証情報を削除しますか？';
 
   @override
   String get smsRelayClearTokenConfirm =>
-      'This removes saved webhook and Telegram bot tokens and disables SMS forwarding.';
+      '保存済みの Webhook および Telegram Bot トークンを削除し、SMS 転送を無効にします。';
 
   @override
-  String get smsRelayForgetToken => 'Forget credentials';
+  String get smsRelayForgetToken => '認証情報を削除';
 
   @override
-  String get smsRelaySave => 'Save';
+  String get smsRelaySave => '保存';
 
   @override
   String get smsRelayPermissionDenied =>
-      'SMS permission was denied. Grant it in app settings before enabling forwarding.';
+      'SMS 権限が拒否されています。転送を有効にする前にアプリ設定から権限を許可してください。';
 
   @override
-  String get smsRelayNoDelivery => 'No SMS has been forwarded yet.';
+  String get smsRelayNoDelivery => 'まだ転送された SMS はありません。';
 
   @override
   String smsRelayDeliveryFailed(String error) {
-    return 'Last delivery failed ($error). The message is not retried.';
+    return '前回の転送に失敗しました（$error）。自動再試行は行われません。';
   }
 
   @override
   String smsRelayLastDelivery(String time) {
-    return 'Last successful delivery: $time';
+    return '最終転送成功：$time';
   }
 
   @override
@@ -3312,227 +3303,216 @@ class AppLocalizationsJa extends AppLocalizations {
   String get deleteNotificationHistoryEntry => 'Delete local history entry';
 
   @override
-  String get strictSmdpTlsTitle => 'Strict SM-DP+ TLS verification';
+  String get strictSmdpTlsTitle => 'SM-DP+ TLS 証明書の厳格検証';
 
   @override
   String get strictSmdpTlsSubtitle =>
-      'Trust system CAs and built-in GSMA live Root CIs to prevent activation code sniffing; turn off for non-standard carrier certificates';
+      'システム CA と内蔵 GSMA 公式ルート CI を信頼してアクティベーションコード盗聴を防止します。独自証明書キャリア利用時はオフにしてください';
 
   @override
-  String get strictSmdpTlsBadge => 'STRICT TLS';
+  String get strictSmdpTlsBadge => '厳格 TLS';
 
   @override
   String get strictSmdpTlsHandshakeHint =>
-      'Strict SM-DP+ TLS verification rejected this server\'s certificate chain. If you trust this carrier and your network environment, turn off strict verification and try again.';
+      'SM-DP+ の厳格 TLS 検証によりこのサーバーの証明書チェーンが拒否されました。事業者と通信環境が信頼できる場合は、厳格検証をオフにして再試行してください。';
 
   @override
-  String get strictSmdpTlsDisableAndRetry => 'Turn off strict TLS & return';
+  String get strictSmdpTlsDisableAndRetry => '厳格 TLS をオフにして戻る';
 
   @override
-  String get gatewayAllowLanHttpTitle =>
-      'Allow plaintext LAN access (LAN HTTP)';
+  String get gatewayAllowLanHttpTitle => 'LAN 平文アクセスを許可 (LAN HTTP)';
 
   @override
   String get gatewayAllowLanHttpOnSubtitle =>
-      'Listening on private LAN IP; turn off when leaving trusted home Wi-Fi';
+      'プライベート LAN IP で待受中。信頼できる自宅 Wi-Fi から離れる際はオフにしてください';
 
   @override
   String get gatewayAllowLanHttpOffSubtitle =>
-      'Listening on loopback & encrypted Tailscale only to prevent public Wi-Fi sniffing';
+      '公衆 Wi-Fi 盗聴防止のため、既定ではループバックと暗号化 Tailscale のみで待受します';
 
   @override
   String gatewayLanBindUpdatedToast(String address) {
-    return 'Gateway listening scope updated: $address';
+    return 'ゲートウェイ待受範囲を更新しました：$address';
   }
 
   @override
-  String get profileActiveBadge => 'Active';
+  String get profileActiveBadge => '通信中';
 
   @override
-  String get profileTempActiveBadge => 'Temp Active';
+  String get profileTempActiveBadge => '一時有効';
 
   @override
-  String get advancedSettings => 'Advanced Settings';
+  String get advancedSettings => '詳細設定';
 
   @override
   String get advancedSettingsSubtitle =>
-      'Database backup, ISD-R AID, IMEI/TAC, and developer diagnostics';
+      'データベースバックアップ、ISD-R AID、IMEI/TAC、開発者向け診断';
 
   @override
-  String get displaySettingsSubtitle =>
-      'Theme mode, card density, and display preferences';
+  String get displaySettingsSubtitle => 'テーマモード、カード表示密度、数値表示設定';
 
   @override
   String get displayHeroDescription =>
-      'Follow system, light, or dark appearance with clear readability indoors and in sunlight.';
+      'システム連動・ライト・ダーク外観に対応し、屋内でも屋外の日差しの中でも高い視認性を保ちます。';
 
   @override
-  String get clear => 'Clear';
+  String get clear => 'クリア';
 
   @override
-  String get copy => 'Copy';
+  String get copy => 'コピー';
 
   @override
-  String get reset => 'Reset';
+  String get reset => 'リセット';
 
   @override
-  String get themeFollowSystem => 'Follow System';
+  String get themeFollowSystem => 'システムに従う';
 
   @override
-  String get themeCeramicLight => 'Ceramic Light';
+  String get themeCeramicLight => 'セラミック・ライト';
 
   @override
-  String get themeObsidianDark => 'Obsidian Dark';
+  String get themeObsidianDark => 'オブシディアン・ダーク';
 
   @override
-  String get navTabCards => 'Cards';
+  String get navTabCards => 'カード';
 
   @override
-  String get navTabLinkage => '3D Link';
+  String get navTabLinkage => '3D 連動';
 
   @override
-  String get navTabLinkageHint =>
-      'Baseband telemetry, proxy linkage, and mock location';
+  String get navTabLinkageHint => 'ベースバンド監視、プロキシ連動、仮想位置';
 
   @override
-  String get navTabComms => 'Comms';
+  String get navTabComms => '通信・認証';
 
   @override
-  String get navTabCommsHint =>
-      'Wi-Fi Calling, SMS OTP relay, and remote gateway';
+  String get navTabCommsHint => 'Wi-Fi 通話、SMS 認証コード転送、遠隔ゲートウェイ';
 
   @override
-  String get navTabVault => 'Vault';
+  String get navTabVault => '金庫・診断';
 
   @override
-  String get navTabVaultHint =>
-      'Keep-Alive Ledger, LPA vault, and offline diagnostics';
+  String get navTabVaultHint => '回線維持台帳、LPA 保管庫、オフライン診断';
 
   @override
-  String get linkageHubTitle => '3D Environment Orchestration';
+  String get linkageHubTitle => '3D 環境オーケストレーション';
 
   @override
-  String get linkageTabBaseband => 'Baseband';
+  String get linkageTabBaseband => 'ベースバンド';
 
   @override
-  String get linkageTabProxy => 'Proxy';
+  String get linkageTabProxy => 'プロキシ';
 
   @override
-  String get linkageTabLocation => 'Location';
+  String get linkageTabLocation => '仮想位置';
 
   @override
-  String get commsHubTitle => 'Comms & OTP Hub';
+  String get commsHubTitle => '通信・OTP センター';
 
   @override
-  String get commsTabVoWifi => 'Wi-Fi Calling';
+  String get commsTabVoWifi => 'Wi-Fi 通話';
 
   @override
-  String get commsTabSmsGateway => 'SMS & Remote Gateway';
+  String get commsTabSmsGateway => 'SMS・遠隔ゲートウェイ';
 
   @override
-  String get vaultHubTitle => 'Vault & Diagnostics';
+  String get vaultHubTitle => '保管庫・システム診断';
 
   @override
-  String get vaultHubSubtitle =>
-      'Keep-Alive Ledger · LPA Vault · Offline Tools · Diagnostics';
+  String get vaultHubSubtitle => '維持台帳 · LPA 保管庫 · オフラインツール · 診断';
 
   @override
-  String get vaultStatPendingCards => 'Pending Cards';
+  String get vaultStatPendingCards => '未有効ストック';
 
   @override
-  String get vaultStatDueSoon => 'Due Soon';
+  String get vaultStatDueSoon => '期限間近';
 
   @override
-  String get vaultStatBoundServices => 'Bound Accounts';
+  String get vaultStatBoundServices => '連携アカウント';
 
   @override
-  String get vaultChipFreeNvram => 'Available eUICC NVRAM';
+  String get vaultChipFreeNvram => '現在の eUICC 空き NVRAM';
 
   @override
-  String get vaultReaderQuickActions => 'CURRENT READER QUICK ACTIONS';
+  String get vaultReaderQuickActions => '現在のリーダーのクイック操作';
 
   @override
-  String get vaultQuickPlainSim => 'Physical SIM & On-Card SMS';
+  String get vaultQuickPlainSim => '物理 SIM 診断 & カード内 SMS';
 
   @override
-  String get vaultQuickSimPin => 'SIM PIN / PUK Vault';
+  String get vaultQuickSimPin => 'SIM PIN / PUK 管理';
 
   @override
-  String get vaultCardLedgerTitle => 'Keep-Alive Ledger & Calendar';
+  String get vaultCardLedgerTitle => '回線維持台帳 & カレンダー';
 
   @override
-  String get vaultCardLedgerSubtitle =>
-      'Track balances, cycle costs, and expiry deadlines';
+  String get vaultCardLedgerSubtitle => '残高、維持コスト、有効期限スケジュールを管理';
 
   @override
-  String get vaultBadgeBidirectionalSync => '2-Way Sync';
+  String get vaultBadgeBidirectionalSync => '双方向同期';
 
   @override
   String vaultBadgeDueCount(int count) {
-    return '$count Due';
+    return '期限間近 $count';
   }
 
   @override
-  String get vaultCardDormantTitle => 'Pending LPA Card Vault';
+  String get vaultCardDormantTitle => '未有効 LPA カード保管庫';
 
   @override
   String get vaultCardDormantSubtitle =>
-      'Encrypt uninstalled activation codes with NVRAM fit checks';
+      '未使用のアクティベーションコードを暗号化保管し NVRAM 空き容量と照合';
 
   @override
   String vaultBadgePendingCount(int count) {
-    return '$count Pending';
+    return '保管中 $count';
   }
 
   @override
-  String get vaultCardBindingTitle => 'Account Binding Anti-Delete Registry';
+  String get vaultCardBindingTitle => 'サービス連携・誤削除防止台帳';
 
   @override
-  String get vaultCardBindingSubtitle =>
-      'Register linked accounts and warn before profile deletion';
+  String get vaultCardBindingSubtitle => '重要な連携アカウントを記録し、プロファイル削除前に警告';
 
   @override
   String vaultBadgeBoundCount(int count) {
-    return '$count Linked';
+    return '$count 件連携';
   }
 
   @override
-  String get vaultCardOfflineTitle => 'Offline Carrier & Capacity Toolbox';
+  String get vaultCardOfflineTitle => 'オフライン事業者・容量ツールボックス';
 
   @override
   String get vaultCardOfflineSubtitle =>
-      'Look up carrier PLMN, APN, and 3GPP ePDG offline';
+      '主要キャリアの PLMN、APN、3GPP ePDG 設定をオフライン検索';
 
   @override
-  String get vaultCardVoWifiTitle => 'Standalone Wi-Fi Calling Console';
+  String get vaultCardVoWifiTitle => 'スタンドアロン Wi-Fi 通話コンソール';
 
   @override
-  String get vaultCardVoWifiSubtitle =>
-      'Launch VoWiFi SMS, voice calls, and USSD via reader';
+  String get vaultCardVoWifiSubtitle => 'リーダー経由で VoWiFi SMS、音声通話、USSD を起動';
 
   @override
-  String get vaultCardDisplayTitle => 'Appearance & Typography';
+  String get vaultCardDisplayTitle => '外観モードとタイポグラフィ';
 
   @override
-  String get vaultCardDisplaySubtitle =>
-      'Switch light/dark mode, card density, and display options';
+  String get vaultCardDisplaySubtitle => 'ライト／ダーク外観、カード密度、表示設定を切り替え';
 
   @override
-  String get vaultCardDiagTitle => 'Hardware Diagnostics & Cache';
+  String get vaultCardDiagTitle => 'ハードウェア診断とキャッシュ管理';
 
   @override
-  String get vaultCardDiagSubtitle =>
-      'Inspect reader diagnostic reports and clear local logs';
+  String get vaultCardDiagSubtitle => 'リーダー診断レポートの確認とローカルログの消去';
 
   @override
-  String get stashToPendingVault => 'Save to Pending LPA Vault';
+  String get stashToPendingVault => '未有効 LPA 保管庫に保存';
 
   @override
-  String get sortKeepAlive => 'Keep-alive';
+  String get sortKeepAlive => '期限順';
 
   @override
-  String get tempOtpSwitch5Min => '5-Min Temp OTP Switch';
+  String get tempOtpSwitch5Min => '5分間一時切替 (OTP)';
 
   @override
-  String get roamingDataGuardActivePill => 'Data Guard';
+  String get roamingDataGuardActivePill => 'データ保護';
 }

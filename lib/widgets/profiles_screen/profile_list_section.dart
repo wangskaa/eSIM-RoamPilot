@@ -327,8 +327,11 @@ class _ProfileListSectionState extends State<ProfileListSection> {
     final tokens = PilotThemeTokens.of(context);
     final l10n = AppLocalizations.of(context)!;
     final compactMode = AppSettings().compactProfileCards;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final hasFloatingDock = screenWidth < 840;
+    final useDualColumn = widget.isWide || screenWidth >= 600;
     final bottomSafeClearance =
-        MediaQuery.paddingOf(context).bottom + (widget.isWide ? 36.0 : 96.0);
+        MediaQuery.paddingOf(context).bottom + (hasFloatingDock ? 96.0 : 36.0);
 
     final totalCount = widget.totalProfileCount ?? widget.profiles.length;
     final canCollapseSearch =
@@ -417,14 +420,14 @@ class _ProfileListSectionState extends State<ProfileListSection> {
 
     Widget listContent;
 
-    if (widget.isWide) {
+    if (useDualColumn) {
       listContent = LayoutBuilder(
         builder: (context, constraints) {
           final width = constraints.maxWidth - widget.padding * 2;
           if (width <= 0) return const SizedBox.shrink();
 
           const double maxCrossAxisExtent = 420;
-          const double crossAxisSpacing = 14;
+          final double crossAxisSpacing = hasFloatingDock ? 12 : 14;
           int crossAxisCount = (width / maxCrossAxisExtent).ceil();
           if (crossAxisCount < 1) crossAxisCount = 1;
 
@@ -461,7 +464,7 @@ class _ProfileListSectionState extends State<ProfileListSection> {
                               children: [
                                 for (int i = 0; i < crossAxisCount; i++) ...[
                                   if (i > 0)
-                                    const SizedBox(width: crossAxisSpacing),
+                                    SizedBox(width: crossAxisSpacing),
                                   Expanded(
                                     child:
                                         (startIndex + i < vaultProfiles.length)

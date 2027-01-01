@@ -1188,5 +1188,213 @@
   "deleteNotificationHistoryEntry": "Delete local history entry",
   "@deleteNotificationHistoryEntry": {
     "description": "Deletes the local notification history payload, without removing the notification from the eUICC or sending it again."
-  }
+  },
+  "networkStatusTab": "通信状態",
+  "networkStatusTitle": "ネットワーク登録状態",
+  "networkStatusSubtitle": "端末内で読み取る Android 回線・無線状態（読み取り専用）",
+  "networkStatusPrivacy": "この画面は端末内で Android の回線と無線の状態のみを読み取ります。SMS の読み取り、eSIM プロファイルの変更、外部への状態送信は一切行いません。",
+  "networkStatusPermissionRequired": "電話の状態の権限が必要です",
+  "networkStatusPermissionMessage": "有効な Android 回線、網登録状態、電波強度を読み取るには電話の状態の権限を許可してください。SMS やプロファイル内容は読み取りません。",
+  "networkStatusGrantPermission": "電話の状態の権限を許可",
+  "networkStatusNoSubscriptions": "Android から有効な回線が報告されていません。OMAPI のみで認識される着脱式 eUICC はここに表示されない場合があります。",
+  "networkStatusUnavailable": "この端末では Android から回線状態を取得できませんでした。",
+  "networkStatusUnsupported": "リアルタイム表示には Android 12 以降およびテレフォニー回線機能の対応が必要です。",
+  "networkStatusSubscription": "回線",
+  "networkStatusCarrier": "通信事業者",
+  "networkStatusSlot": "SIM スロット {slot}",
+  "@networkStatusSlot": {
+    "placeholders": {
+      "slot": {
+        "type": "int"
+      }
+    }
+  },
+  "networkStatusVoiceRegistration": "音声網登録",
+  "networkStatusInService": "登録済み",
+  "networkStatusOutOfService": "圏外",
+  "networkStatusEmergencyOnly": "緊急通報のみ",
+  "networkStatusRadioOff": "無線オフ",
+  "networkStatusRoaming": "ローミング",
+  "networkStatusSignal": "電波強度",
+  "networkStatusYes": "はい",
+  "networkStatusNo": "いいえ",
+  "networkStatusWaiting": "Android テレフォニー状態を待機中…",
+  "networkStatusLimits": "dBm は Android が報告する最も強い有効セル測定値です。音声網への登録は SMS の着信を保証するものではありません。",
+  "wfcTitle": "Wi-Fi 通話",
+  "wfcSubtitle": "回線ごとに端末本体の IMS スイッチを制御します",
+  "wfcRootRequired": "Wi-Fi 通話の切り替えには root 権限が必要です（標準 API はシステム署名限定のため、回線テーブルへ直接書き込みます）。",
+  "wfcModeWifiOnly": "Wi-Fi のみ",
+  "wfcModeCellularPreferred": "モバイル通信優先",
+  "wfcModeWifiPreferred": "Wi-Fi 優先",
+  "wfcModeUnknown": "不明",
+  "wfcEnabled": "有効",
+  "wfcRoamingEnabled": "ローミング時",
+  "wfcReloadHint": "稼働中の IMS スタックは再読込されるまで旧設定を保持します。再読込すると無線を 1 回再起動します。",
+  "wfcReload": "IMS を再読込",
+  "wfcReloaded": "IMS を再読込しました",
+  "wfcWriteFailed": "回線テーブルにより変更が拒否されました。",
+  "wfcNoSubscription": "このリーダーに対応する回線がありません。",
+  "smsRelayTab": "SMS 転送",
+  "locationConsoleTab": "仮想位置",
+  "proxyConsoleTab": "プロキシ",
+  "smsRelayTitle": "SMS 転送",
+  "smsRelaySubtitle": "受信した SMS を指定の HTTPS Webhook または Telegram 送信先へ自動転送します。",
+  "smsRelayPrivacy": "有効にすると、受信 SMS の送信元、本文全文（認証コードを含む場合があります）、取得可能な SIM スロット・回線・事業者情報が選択した HTTPS Webhook または Telegram チャットへ送信されます。グループやチャンネルではメンバー全員が閲覧できる可能性があります。本アプリは SMS 本文を保存・ログ記録しません。必ずご自身が管理する送信先のみを設定してください。",
+  "smsRelayUnavailable": "SMS 転送機能は eSIM-RoamPilot Android APK 版にのみ含まれています。このビルドでは SMS を受信できません。",
+  "smsRelayPermissionRequired": "SMS 受信権限が必要です",
+  "smsRelayPermissionHelp": "Android から着信メッセージを本アプリへ渡すため RECEIVE_SMS を許可してください。SMS 履歴の読み取り権限や送信権限は要求しません。",
+  "smsRelayGrantPermission": "SMS 権限を許可",
+  "smsRelayForwardingEnabled": "受信 SMS を転送する",
+  "smsRelayDestination": "転送先",
+  "smsRelayWebhook": "HTTPS Webhook",
+  "smsRelayTelegram": "Telegram Bot",
+  "smsRelayTelegramSetupHelp": "@BotFather で専用 Bot を作成してください。個人チャットの場合は /start を送信して「個人チャットを検索」をタップします。グループやチャンネルの場合は投稿権限付きで Bot を追加し、負の数値の Chat ID を手動入力してください。有効化する前に必ず確認とテストを行ってください。この Chat ID は遠隔操作とも共有されます（グループ／チャンネル指定中は個人チャットに戻すまで遠隔操作が一時停止され、グループ内コマンドは常にブロックされます）。検索は getUpdates を使用するため Bot Webhook とは併用できません。",
+  "smsRelayBotToken": "Telegram Bot トークン",
+  "smsRelayTelegramTokenStored": "Telegram Bot トークンは Android Keystore で暗号化されて保存されています。",
+  "smsRelayPrivateChat": "Telegram 送信先 Chat ID（グループ／チャンネルは負の数）",
+  "smsRelayFindPrivateChat": "個人チャットを検索",
+  "smsRelayConfirmPrivateChat": "Telegram 送信先の確認",
+  "smsRelayDiscoveredPrivateChat": "{displayName}（Chat ID {chatId}）が見つかりました。ご自身のアカウントであることを確認してください。SMS 本文がこの宛先へ転送されます。",
+  "@smsRelayDiscoveredPrivateChat": {
+    "placeholders": {
+      "displayName": {
+        "type": "String"
+      },
+      "chatId": {
+        "type": "String"
+      }
+    }
+  },
+  "smsRelayUsePrivateChat": "このチャットを使用",
+  "smsRelayPrivateChatNotFound": "保留中の個人チャット /start メッセージが見つかりませんでした。Bot を開いて /start を送信してから再試行してください。",
+  "smsRelayInvalidPrivateChat": "0 以外の数値の Chat ID を入力するか、個人チャットを検索してください。グループやチャンネルは負の ID を使用します。",
+  "smsRelayBotTokenRequired": "保存する前に Telegram Bot トークンを入力してください。",
+  "smsRelayTelegramRequestFailed": "Telegram リクエストに失敗しました。トークン、通信環境、送信先 Chat ID、および Bot の投稿権限を確認してください。",
+  "smsRelayTestTelegram": "テストメッセージを送信",
+  "smsRelayTelegramTestSent": "Telegram テストメッセージを送信しました。",
+  "smsRelayEndpoint": "HTTPS Webhook URL",
+  "smsRelayEndpointHint": "https://your-server.example/api/sms",
+  "smsRelayToken": "Bearer トークン",
+  "smsRelayTokenHint": "空欄のままにすると保存済みトークンを維持します",
+  "smsRelayTokenStored": "Bearer トークンは Android Keystore で暗号化されて保存されています。",
+  "smsRelayInvalidEndpoint": "ホスト名を含む絶対 HTTPS URL を入力してください。認証情報やフラグメントを含む URL は使用できません。",
+  "smsRelayTokenRequired": "保存する前に Bearer トークンを入力してください。",
+  "smsRelaySettingsFailed": "SMS 転送設定の読み込みまたは保存に失敗しました。",
+  "smsRelaySaved": "SMS 転送設定を保存しました。",
+  "smsRelayClearToken": "保存済みの認証情報を削除しますか？",
+  "smsRelayClearTokenConfirm": "保存済みの Webhook および Telegram Bot トークンを削除し、SMS 転送を無効にします。",
+  "smsRelayForgetToken": "認証情報を削除",
+  "smsRelaySave": "保存",
+  "smsRelayPermissionDenied": "SMS 権限が拒否されています。転送を有効にする前にアプリ設定から権限を許可してください。",
+  "smsRelayNoDelivery": "まだ転送された SMS はありません。",
+  "smsRelayDeliveryFailed": "前回の転送に失敗しました（{error}）。自動再試行は行われません。",
+  "@smsRelayDeliveryFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "smsRelayLastDelivery": "最終転送成功：{time}",
+  "@smsRelayLastDelivery": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "strictSmdpTlsTitle": "SM-DP+ TLS 証明書の厳格検証",
+  "strictSmdpTlsSubtitle": "システム CA と内蔵 GSMA 公式ルート CI を信頼してアクティベーションコード盗聴を防止します。独自証明書キャリア利用時はオフにしてください",
+  "strictSmdpTlsBadge": "厳格 TLS",
+  "strictSmdpTlsHandshakeHint": "SM-DP+ の厳格 TLS 検証によりこのサーバーの証明書チェーンが拒否されました。事業者と通信環境が信頼できる場合は、厳格検証をオフにして再試行してください。",
+  "strictSmdpTlsDisableAndRetry": "厳格 TLS をオフにして戻る",
+  "gatewayAllowLanHttpTitle": "LAN 平文アクセスを許可 (LAN HTTP)",
+  "gatewayAllowLanHttpOnSubtitle": "プライベート LAN IP で待受中。信頼できる自宅 Wi-Fi から離れる際はオフにしてください",
+  "gatewayAllowLanHttpOffSubtitle": "公衆 Wi-Fi 盗聴防止のため、既定ではループバックと暗号化 Tailscale のみで待受します",
+  "gatewayLanBindUpdatedToast": "ゲートウェイ待受範囲を更新しました：{address}",
+  "@gatewayLanBindUpdatedToast": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "profileActiveBadge": "通信中",
+  "profileTempActiveBadge": "一時有効",
+  "advancedSettings": "詳細設定",
+  "advancedSettingsSubtitle": "データベースバックアップ、ISD-R AID、IMEI/TAC、開発者向け診断",
+  "displaySettingsSubtitle": "テーマモード、カード表示密度、数値表示設定",
+  "displayHeroDescription": "システム連動・ライト・ダーク外観に対応し、屋内でも屋外の日差しの中でも高い視認性を保ちます。",
+  "clear": "クリア",
+  "copy": "コピー",
+  "reset": "リセット",
+  "themeFollowSystem": "システムに従う",
+  "themeCeramicLight": "セラミック・ライト",
+  "themeObsidianDark": "オブシディアン・ダーク",
+  "navTabCards": "カード",
+  "navTabLinkage": "3D 連動",
+  "navTabLinkageHint": "ベースバンド監視、プロキシ連動、仮想位置",
+  "navTabComms": "通信・認証",
+  "navTabCommsHint": "Wi-Fi 通話、SMS 認証コード転送、遠隔ゲートウェイ",
+  "navTabVault": "金庫・診断",
+  "navTabVaultHint": "回線維持台帳、LPA 保管庫、オフライン診断",
+  "linkageHubTitle": "3D 環境オーケストレーション",
+  "linkageTabBaseband": "ベースバンド",
+  "linkageTabProxy": "プロキシ",
+  "linkageTabLocation": "仮想位置",
+  "commsHubTitle": "通信・OTP センター",
+  "commsTabVoWifi": "Wi-Fi 通話",
+  "commsTabSmsGateway": "SMS・遠隔ゲートウェイ",
+  "vaultHubTitle": "保管庫・システム診断",
+  "vaultHubSubtitle": "維持台帳 · LPA 保管庫 · オフラインツール · 診断",
+  "vaultStatPendingCards": "未有効ストック",
+  "vaultStatDueSoon": "期限間近",
+  "vaultStatBoundServices": "連携アカウント",
+  "vaultChipFreeNvram": "現在の eUICC 空き NVRAM",
+  "vaultReaderQuickActions": "現在のリーダーのクイック操作",
+  "vaultQuickPlainSim": "物理 SIM 診断 & カード内 SMS",
+  "vaultQuickSimPin": "SIM PIN / PUK 管理",
+  "vaultCardLedgerTitle": "回線維持台帳 & カレンダー",
+  "vaultCardLedgerSubtitle": "残高、維持コスト、有効期限スケジュールを管理",
+  "vaultBadgeBidirectionalSync": "双方向同期",
+  "vaultBadgeDueCount": "期限間近 {count}",
+  "@vaultBadgeDueCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultCardDormantTitle": "未有効 LPA カード保管庫",
+  "vaultCardDormantSubtitle": "未使用のアクティベーションコードを暗号化保管し NVRAM 空き容量と照合",
+  "vaultBadgePendingCount": "保管中 {count}",
+  "@vaultBadgePendingCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultCardBindingTitle": "サービス連携・誤削除防止台帳",
+  "vaultCardBindingSubtitle": "重要な連携アカウントを記録し、プロファイル削除前に警告",
+  "vaultBadgeBoundCount": "{count} 件連携",
+  "@vaultBadgeBoundCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultCardOfflineTitle": "オフライン事業者・容量ツールボックス",
+  "vaultCardOfflineSubtitle": "主要キャリアの PLMN、APN、3GPP ePDG 設定をオフライン検索",
+  "vaultCardVoWifiTitle": "スタンドアロン Wi-Fi 通話コンソール",
+  "vaultCardVoWifiSubtitle": "リーダー経由で VoWiFi SMS、音声通話、USSD を起動",
+  "vaultCardDisplayTitle": "外観モードとタイポグラフィ",
+  "vaultCardDisplaySubtitle": "ライト／ダーク外観、カード密度、表示設定を切り替え",
+  "vaultCardDiagTitle": "ハードウェア診断とキャッシュ管理",
+  "vaultCardDiagSubtitle": "リーダー診断レポートの確認とローカルログの消去",
+  "stashToPendingVault": "未有効 LPA 保管庫に保存",
+  "sortKeepAlive": "期限順",
+  "tempOtpSwitch5Min": "5分間一時切替 (OTP)",
+  "roamingDataGuardActivePill": "データ保護"
 }

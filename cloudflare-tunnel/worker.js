@@ -172,6 +172,22 @@ async function handleRequest(request, env, ctx) {
       });
     }
 
+    if (apiPath === '/api' || apiPath.startsWith('/api/')) {
+      const isKnownPostOnly = apiPath === '/api/push' || apiPath === '/api/heartbeat';
+      const isKnownGetOnly =
+        apiPath === '/api/poll' || apiPath === '/api/stream' || apiPath === '/api/health';
+      const status = isKnownPostOnly || isKnownGetOnly ? 405 : 404;
+      const errCode = status === 405 ? 'method_not_allowed' : 'not_found';
+      return new Response(JSON.stringify({ error: errCode }), {
+        status,
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'no-store',
+          ...corsHeaders,
+        },
+      });
+    }
+
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return new Response(JSON.stringify({ error: 'method_not_allowed' }), {
         status: 405,
@@ -194,6 +210,7 @@ async function handleRequest(request, env, ctx) {
         'Referrer-Policy': 'no-referrer',
         'Content-Security-Policy':
           "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self' https://web.telegram.org https://*.telegram.org; base-uri 'none'",
+        ...corsHeaders,
       },
     });
   } catch (_) {
@@ -249,13 +266,18 @@ async function verifyAuth(
     if (cachedAuth.token === null) {
       if (!allowCreate) return false;
     } else {
-      return constantTimeEqual(cachedAuth.token, token);
+      const matchedCached = constantTimeEqual(cachedAuth.token, token);
+      if (!matchedCached) return false;
+      if (!allowCreate || createTtlSeconds <= (cachedAuth.ttlSeconds || 0)) {
+        return true;
+      }
     }
   }
 
   const authKey = `auth:${channelId}`;
   let stored = null;
   let refreshedAt = 0;
+  let existingTtlSeconds = 0;
   if (typeof kv.getWithMetadata === 'function') {
     const res = await kv.getWithMetadata(authKey);
     stored = res ? res.value : null;
@@ -263,6 +285,12 @@ async function verifyAuth(
       res && res.metadata && typeof res.metadata.refreshedAt === 'number'
         ? res.metadata.refreshedAt
         : 0;
+    existingTtlSeconds =
+      res && res.metadata && typeof res.metadata.ttlSeconds === 'number'
+        ? res.metadata.ttlSeconds
+        : stored
+          ? 86400 * 30
+          : 0;
   } else {
     stored = await kv.get(authKey);
   }
@@ -270,29 +298,46 @@ async function verifyAuth(
   if (!stored) {
     if (!allowCreate) {
       pruneMap(authMemCache);
-      authMemCache.set(channelId, { token: null, expiresAt: now + AUTH_NEG_MEM_TTL_MS });
+      authMemCache.set(channelId, { token: null, ttlSeconds: 0, expiresAt: now + AUTH_NEG_MEM_TTL_MS });
       return false;
     }
     const normalized = token.toLowerCase();
     await kv.put(authKey, normalized, {
       expirationTtl: createTtlSeconds,
-      metadata: { refreshedAt: now },
+      metadata: { refreshedAt: now, ttlSeconds: createTtlSeconds },
     });
     pruneMap(authMemCache);
-    authMemCache.set(channelId, { token: normalized, expiresAt: now + AUTH_MEM_TTL_MS });
+    authMemCache.set(channelId, {
+      token: normalized,
+      ttlSeconds: createTtlSeconds,
+      expiresAt: now + AUTH_MEM_TTL_MS,
+    });
     return true;
   }
   const matched = constantTimeEqual(stored, token);
   if (matched) {
     const normalized = String(stored).toLowerCase();
-    pruneMap(authMemCache);
-    authMemCache.set(channelId, { token: normalized, expiresAt: now + AUTH_MEM_TTL_MS });
-    if (allowCreate && now - refreshedAt > AUTH_REFRESH_INTERVAL_MS) {
+    const nextTtlSeconds = Math.max(
+      existingTtlSeconds,
+      allowCreate ? createTtlSeconds : 0,
+      86400,
+    );
+    if (
+      allowCreate &&
+      (createTtlSeconds > existingTtlSeconds ||
+        now - refreshedAt > AUTH_REFRESH_INTERVAL_MS)
+    ) {
       await kv.put(authKey, normalized, {
-        expirationTtl: 86400 * 30,
-        metadata: { refreshedAt: now },
+        expirationTtl: nextTtlSeconds,
+        metadata: { refreshedAt: now, ttlSeconds: nextTtlSeconds },
       });
     }
+    pruneMap(authMemCache);
+    authMemCache.set(channelId, {
+      token: normalized,
+      ttlSeconds: nextTtlSeconds,
+      expiresAt: now + AUTH_MEM_TTL_MS,
+    });
   }
   return matched;
 }
@@ -750,7 +795,6 @@ function renderDashboardHtml(portal = {}) {
       --font-mono: "IBM Plex Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       --radius-card: 18px;
       --radius-sm: 11px;
-      --blur-amount: 0px;
       --bg: #07090E;
       --bg-pattern: none;
       --surface: #131824;
@@ -761,7 +805,7 @@ function renderDashboardHtml(portal = {}) {
       --border: #232C3F;
       --border-active: #6366F1;
       --primary: #818CF8;
-      --primary-solid: #6366F1;
+      --primary-solid: #5B55F0;
       --on-primary: #FFFFFF;
       --secondary: #34D399;
       --warning: #FBBF24;
@@ -785,178 +829,13 @@ function renderDashboardHtml(portal = {}) {
       --primary: #4F46E5;
       --primary-solid: #4F46E5;
       --on-primary: #FFFFFF;
-      --secondary: #059669;
+      --secondary: #047857;
       --warning: #B45309;
       --danger: #DC2626;
       --keycap-bg: #FFFFFF;
       --keycap-border: #CBD5E1;
       --keycap-shadow: 0 2px 0 #CBD5E1, inset 0 1px 0 #FFFFFF;
       --card-shadow: 0 2px 6px rgba(15, 23, 42, 0.04), 0 10px 24px rgba(15, 23, 42, 0.05);
-    }
-
-    /* 02 · Bento Precision Swiss (Dark & Light) */
-    html[data-theme="bento"] {
-      --radius-card: 20px;
-      --radius-sm: 12px;
-      --bg: #0B1120;
-      --surface: #141D30;
-      --surface-elevated: #1A2640;
-      --surface-active: #172554;
-      --text-primary: #F8FAFC;
-      --text-secondary: #94A3B8;
-      --border: #25334D;
-      --border-active: #3B82F6;
-      --primary: #3B82F6;
-      --primary-solid: #3B82F6;
-      --on-primary: #FFFFFF;
-      --secondary: #10B981;
-    }
-
-    /* 02 · Bento Precision Swiss (Light) */
-    html[data-theme="bento"][data-mode="light"] {
-      --bg: #F4F6FA;
-      --surface: #FFFFFF;
-      --surface-elevated: #F8FAFC;
-      --surface-active: #EFF6FF;
-      --text-primary: #0F172A;
-      --text-secondary: #475569;
-      --border: #E2E8F0;
-      --border-active: #2563EB;
-      --primary: #2563EB;
-      --on-primary: #FFFFFF;
-      --secondary: #15803D;
-      --warning: #B45309;
-      --danger: #DC2626;
-      --keycap-bg: #F8FAFC;
-      --keycap-border: #CBD5E1;
-      --keycap-shadow: 0 3px 0 #CBD5E1, inset 0 1px 0 #FFFFFF;
-      --card-shadow: 0 2px 6px rgba(15, 23, 42, 0.04), 0 12px 28px rgba(15, 23, 42, 0.06);
-    }
-
-    /* 01 · Tactical Matrix OLED (Hardware Spectrum) */
-    html[data-theme="tactical"] {
-      --radius-card: 12px;
-      --radius-sm: 8px;
-      --bg: #030712;
-      --bg-pattern: radial-gradient(rgba(16, 185, 129, 0.16) 1px, transparent 1px);
-      --surface: #0B1220;
-      --surface-elevated: #111C2E;
-      --surface-active: #091E1A;
-      --text-primary: #F1F5F9;
-      --text-secondary: #94A3B8;
-      --border: #1E293B;
-      --border-active: #10B981;
-      --primary: #10B981;
-      --on-primary: #022C22;
-      --secondary: #06B6D4;
-      --warning: #F59E0B;
-      --danger: #EF4444;
-      --keycap-bg: #050B14;
-      --keycap-border: #1E3A34;
-      --keycap-shadow: 0 3px 0 #020617, 0 0 12px rgba(16, 185, 129, 0.14);
-      --card-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
-    }
-    html[data-theme="tactical"][data-mode="light"] {
-      --bg: #F1F5F4;
-      --bg-pattern: radial-gradient(rgba(5, 150, 105, 0.18) 1px, transparent 1px);
-      --surface: #FFFFFF;
-      --surface-elevated: #F0FDF4;
-      --surface-active: #ECFDF5;
-      --text-primary: #0F172A;
-      --text-secondary: #334155;
-      --border: #CBD5E1;
-      --border-active: #059669;
-      --primary: #059669;
-      --on-primary: #FFFFFF;
-      --secondary: #0E7490;
-      --keycap-bg: #F0FDF4;
-      --keycap-border: #86EFAC;
-      --keycap-shadow: 0 3px 0 #BBF7D0;
-      --card-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
-    }
-
-    /* 03 · Spatial Aurora Glass 2.0 */
-    html[data-theme="aurora"] {
-      --radius-card: 24px;
-      --radius-sm: 14px;
-      --blur-amount: 16px;
-      --bg: #060814;
-      --bg-pattern:
-        radial-gradient(circle at 12% 16%, rgba(56, 189, 248, 0.18) 0%, transparent 42%),
-        radial-gradient(circle at 86% 24%, rgba(168, 85, 247, 0.16) 0%, transparent 45%),
-        radial-gradient(circle at 50% 92%, rgba(16, 185, 129, 0.12) 0%, transparent 45%);
-      --surface: rgba(15, 23, 42, 0.78);
-      --surface-elevated: rgba(30, 41, 59, 0.84);
-      --surface-active: rgba(30, 41, 59, 0.90);
-      --text-primary: #F8FAFC;
-      --text-secondary: #CBD5E1;
-      --border: rgba(255, 255, 255, 0.16);
-      --border-active: #38BDF8;
-      --primary: #38BDF8;
-      --on-primary: #082F49;
-      --secondary: #C084FC;
-      --keycap-bg: rgba(8, 15, 32, 0.88);
-      --keycap-border: rgba(56, 189, 248, 0.38);
-      --keycap-shadow: 0 3px 0 rgba(2, 6, 23, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.16);
-      --card-shadow: 0 14px 36px rgba(2, 6, 23, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.15);
-    }
-    html[data-theme="aurora"][data-mode="light"] {
-      --bg: #EEF2FF;
-      --bg-pattern:
-        radial-gradient(circle at 14% 16%, rgba(56, 189, 248, 0.22) 0%, transparent 42%),
-        radial-gradient(circle at 86% 22%, rgba(168, 85, 247, 0.18) 0%, transparent 44%);
-      --surface: rgba(255, 255, 255, 0.88);
-      --surface-elevated: rgba(248, 250, 252, 0.94);
-      --surface-active: rgba(240, 249, 255, 0.95);
-      --text-primary: #0F172A;
-      --text-secondary: #334155;
-      --border: rgba(15, 23, 42, 0.12);
-      --border-active: #0284C7;
-      --primary: #0284C7;
-      --on-primary: #FFFFFF;
-      --secondary: #7E22CE;
-      --keycap-bg: #FFFFFF;
-      --keycap-border: #BAE6FD;
-      --keycap-shadow: 0 3px 0 #BAE6FD;
-      --card-shadow: 0 8px 28px rgba(15, 23, 42, 0.08);
-    }
-
-    /* 04 · Nomad Passport Vault */
-    html[data-theme="nomad"] {
-      --radius-card: 18px;
-      --radius-sm: 10px;
-      --bg: #0B101B;
-      --surface: #151E30;
-      --surface-elevated: #1C263B;
-      --surface-active: #222E47;
-      --text-primary: #FAF8F5;
-      --text-secondary: #A8B3C7;
-      --border: #28354E;
-      --border-active: #F59E0B;
-      --primary: #F59E0B;
-      --on-primary: #1C1917;
-      --secondary: #38BDF8;
-      --keycap-bg: #0F1624;
-      --keycap-border: #4A3B22;
-      --keycap-shadow: 0 3px 0 #060911, inset 0 1px 0 rgba(245, 158, 11, 0.16);
-      --card-shadow: 0 10px 28px rgba(3, 7, 18, 0.48), inset 0 1px 0 rgba(245, 158, 11, 0.08);
-    }
-    html[data-theme="nomad"][data-mode="light"] {
-      --bg: #F6F3EC;
-      --surface: #FFFFFF;
-      --surface-elevated: #FAF7F0;
-      --surface-active: #FEF3C7;
-      --text-primary: #1C1917;
-      --text-secondary: #57534E;
-      --border: #E7E0D3;
-      --border-active: #B45309;
-      --primary: #B45309;
-      --on-primary: #FFFFFF;
-      --secondary: #0369A1;
-      --keycap-bg: #FFFBEB;
-      --keycap-border: #FCD34D;
-      --keycap-shadow: 0 3px 0 #FDE68A;
-      --card-shadow: 0 6px 20px rgba(28, 25, 23, 0.06);
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -975,7 +854,6 @@ function renderDashboardHtml(portal = {}) {
       padding: max(16px, env(safe-area-inset-top)) 16px max(48px, env(safe-area-inset-bottom));
       transition: background-color 0.2s ease, color 0.2s ease;
     }
-    html[data-theme="aurora"] body { background-size: 100% 100%; background-attachment: fixed; }
 
     .tabular {
       font-family: var(--font-mono);
@@ -1012,31 +890,7 @@ function renderDashboardHtml(portal = {}) {
       border: 1px solid var(--border);
       border-radius: var(--radius-card);
       box-shadow: var(--card-shadow);
-      backdrop-filter: blur(var(--blur-amount));
-      -webkit-backdrop-filter: blur(var(--blur-amount));
       position: relative;
-    }
-    body.is-scrolling .surface-card {
-      backdrop-filter: none;
-      -webkit-backdrop-filter: none;
-    }
-
-    /* Tactical corner reticles on OTP cards */
-    html[data-theme="tactical"] .sms-card.has-otp::before,
-    html[data-theme="tactical"] .sms-card.has-otp::after {
-      content: "";
-      position: absolute;
-      width: 10px;
-      height: 10px;
-      border-color: var(--primary);
-      border-style: solid;
-      pointer-events: none;
-    }
-    html[data-theme="tactical"] .sms-card.has-otp::before {
-      top: 6px; left: 6px; border-width: 2px 0 0 2px;
-    }
-    html[data-theme="tactical"] .sms-card.has-otp::after {
-      bottom: 6px; right: 6px; border-width: 0 2px 2px 0;
     }
 
     /* Titanium Cockpit brushed Hero tint on OTP cards */
@@ -1051,23 +905,10 @@ function renderDashboardHtml(portal = {}) {
     }
     html[data-theme="titanium"] .btn-copy-otp,
     html[data-theme="titanium"] .btn-primary,
-    html[data-theme="titanium"] .theme-pill[aria-pressed="true"],
     html[data-theme="titanium"] .filter-chip.active {
       background: var(--primary-solid, var(--primary));
       border-color: var(--primary-solid, var(--primary));
       color: #FFFFFF;
-    }
-
-    /* Bento SIM bevel corner on OTP cards */
-    html[data-theme="bento"] .sms-card.has-otp {
-      background-image: linear-gradient(225deg, rgba(59, 130, 246, 0.12) 0%, transparent 72px);
-    }
-
-    /* Nomad boarding-pass perforation notch */
-    html[data-theme="nomad"] .otp-cabin {
-      border-bottom: 1.5px dashed var(--border-active);
-      border-bottom-left-radius: 4px;
-      border-bottom-right-radius: 4px;
     }
 
     /* Header */
@@ -1104,35 +945,6 @@ function renderDashboardHtml(portal = {}) {
       align-items: center;
       gap: 8px;
       flex-wrap: wrap;
-    }
-    .theme-pills {
-      display: inline-flex;
-      background: var(--surface-elevated);
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      padding: 3px;
-      gap: 2px;
-      max-width: 100%;
-      overflow-x: auto;
-      scrollbar-width: none;
-    }
-    .theme-pills::-webkit-scrollbar { display: none; }
-    .theme-pill {
-      background: transparent;
-      border: none;
-      color: var(--text-secondary);
-      padding: 6px 11px;
-      min-height: 36px;
-      border-radius: 999px;
-      font-size: 0.76rem;
-      font-weight: 600;
-      white-space: nowrap;
-      flex-shrink: 0;
-      transition: background-color 0.16s ease, color 0.16s ease;
-    }
-    .theme-pill[aria-pressed="true"] {
-      background: var(--primary);
-      color: var(--on-primary);
     }
     .icon-btn {
       min-width: 44px;
@@ -1864,13 +1676,6 @@ function renderDashboardHtml(portal = {}) {
 
       <div class="header-right">
         ${siblingSwitchHtml}
-        <div class="theme-pills" role="group" aria-label="视觉主题切换">
-          <button type="button" class="theme-pill" data-set-theme="titanium" aria-pressed="true">钛金</button>
-          <button type="button" class="theme-pill" data-set-theme="bento" aria-pressed="false">精工</button>
-          <button type="button" class="theme-pill" data-set-theme="tactical" aria-pressed="false">战术</button>
-          <button type="button" class="theme-pill" data-set-theme="aurora" aria-pressed="false">极光</button>
-          <button type="button" class="theme-pill" data-set-theme="nomad" aria-pressed="false">护照</button>
-        </div>
         <button type="button" id="btnModeToggle" class="icon-btn" aria-label="切换明暗外观模式" title="切换明暗模式">
           <svg class="svg-icon" id="modeIcon"><use href="#ic-sun"></use></svg>
         </button>
@@ -2114,20 +1919,13 @@ function renderDashboardHtml(portal = {}) {
       toast: document.getElementById('toast'),
     };
 
-    function applyThemeAndMode(theme, mode) {
-      const validThemes = ['titanium', 'tactical', 'bento', 'aurora', 'nomad'];
-      state.theme = validThemes.includes(theme) ? theme : 'titanium';
+    function applyThemeAndMode(_theme, mode) {
+      state.theme = 'titanium';
       state.mode = mode === 'light' ? 'light' : 'dark';
       dom.html.setAttribute('data-theme', state.theme);
       dom.html.setAttribute('data-mode', state.mode);
       dom.modeIcon.innerHTML =
         state.mode === 'dark' ? '<use href="#ic-sun"></use>' : '<use href="#ic-moon"></use>';
-      document.querySelectorAll('[data-set-theme]').forEach((btn) => {
-        btn.setAttribute(
-          'aria-pressed',
-          btn.getAttribute('data-set-theme') === state.theme ? 'true' : 'false',
-        );
-      });
       if (tgWebApp) {
         try {
           const bgHex = state.mode === 'light' ? '#F3F4F8' : '#07090E';
@@ -2332,7 +2130,8 @@ function renderDashboardHtml(portal = {}) {
     }
 
     function stripOtpPrefix(raw) {
-      return String(raw || '').trim().replace(/^[A-Za-z]-/, '');
+      const clean = String(raw || '').trim();
+      return /^[A-Za-z]-.+/.test(clean) ? clean.slice(2) : clean;
     }
 
     function extractOtp(body) {
@@ -2341,7 +2140,7 @@ function renderDashboardHtml(portal = {}) {
       if (kw && kw[1]) return normalizeMatchedOtp(kw[1]);
       const pref = /\\b([A-Z]-[0-9]{4,8})\\b/.exec(body);
       if (pref && pref[1]) return pref[1];
-      const stand = /(?<![0-9+¥￥$€£₩#.-])([0-9]{4,8})(?![0-9.%元圆块角分])/g;
+      const stand = /(?<![0-9+¥￥$€£₩#.-])([0-9]{4,8})(?![0-9%元圆块角分]|\\.[0-9])/g;
       const currBefore = /(?:[¥￥$€£₩#]|尾号|尾號|ending\\s+in|(?:\\b(?:RMB|USD|CNY|HKD|GBP|EUR|TWD|JPY|SGD|NT\\$)))\\s*$/i;
       const currAfter = /^\\s*(?:元|圆|块|角|分|\\b(?:RMB|USD|CNY|HKD|GBP|EUR|TWD|JPY|SGD)\\b)/i;
       let match;
@@ -2364,13 +2163,13 @@ function renderDashboardHtml(portal = {}) {
       if (s.startsWith('+852') || /\\bHK\\b|HONG\\s*KONG|CSL|3HK|CMHK|CLUB\\s*SIM|SMARTONE/.test(c)) return 'HK';
       if (s.startsWith('+853') || /\\bMO\\b|MACAU|CTM/.test(c)) return 'MO';
       if (s.startsWith('+886') || /\\bTW\\b|TAIWAN|CHUNGHWA|FET|TAIWAN\\s*MOBILE/.test(c)) return 'TW';
+      if (s.startsWith('+372') || /ELISA|TELIA|TELE2|\\bESTONIA\\b|爱沙尼亚|乌龟/.test(c)) return 'EE';
       if (s.startsWith('+44') || /\\bUK\\b|\\bGB\\b|VODAFONE|VOXI|GIFFGAFF|THREE|\\bEE\\b|\\bO2\\b/.test(c)) return 'GB';
       if (s.startsWith('+1') || /\\bUS\\b|\\bUSA\\b|T-MOBILE|AT&T|VERIZON|ULTRA|TELLO/.test(c)) return 'US';
       if (s.startsWith('+81') || /\\bJP\\b|DOCOMO|KDDI|SOFTBANK|RAKUTEN|POVO/.test(c)) return 'JP';
       if (s.startsWith('+82') || /\\bKR\\b|SKT|\\bKT\\b|LG\\s*U/.test(c)) return 'KR';
       if (s.startsWith('+65') || /\\bSG\\b|SINGTEL|STARHUB|ESKIMO|\\bM1\\b/.test(c)) return 'SG';
       if (s.startsWith('+86') || /\\bCN\\b|UNICOM|CMCC|CHINA\\s*MOBILE|CHINA\\s*TELECOM/.test(c)) return 'CN';
-      if (s.startsWith('+372') || /\\bEE\\b|ELISA|TELIA|TELE2/.test(c)) return 'EE';
       if (s.startsWith('+995') || /\\bGE\\b|MAGTI|SILKNET/.test(c)) return 'GE';
       if (s.startsWith('+49') || /\\bDE\\b|TELEKOM|CONGSTAR/.test(c)) return 'DE';
       if (s.startsWith('+33') || /\\bFR\\b|ORANGE|BOUYGUES|FREE/.test(c)) return 'FR';
@@ -3066,31 +2865,14 @@ function renderDashboardHtml(portal = {}) {
         } catch (_) {}
       }
 
-      applyThemeAndMode(state.theme, state.mode);
+      applyThemeAndMode('titanium', state.mode);
 
-      document.querySelectorAll('[data-set-theme]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          applyThemeAndMode(btn.getAttribute('data-set-theme'), state.mode);
-        });
-      });
       dom.btnModeToggle.addEventListener('click', () => {
-        applyThemeAndMode(state.theme, state.mode === 'dark' ? 'light' : 'dark');
+        applyThemeAndMode('titanium', state.mode === 'dark' ? 'light' : 'dark');
       });
       dom.btnDismissAlert.addEventListener('click', () => {
         dom.pageAlert.style.display = 'none';
       });
-
-      // Scroll blur auto-degradation for smooth 60fps scrolling
-      let scrollTimer = null;
-      window.addEventListener(
-        'scroll',
-        () => {
-          document.body.classList.add('is-scrolling');
-          if (scrollTimer) clearTimeout(scrollTimer);
-          scrollTimer = setTimeout(() => document.body.classList.remove('is-scrolling'), 160);
-        },
-        { passive: true },
-      );
 
       const switchPortalLink = document.getElementById('btnSwitchPortal');
       if (switchPortalLink) {

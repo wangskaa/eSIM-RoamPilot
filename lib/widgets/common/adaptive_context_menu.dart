@@ -68,7 +68,9 @@ class AdaptiveContextMenu {
           Widget buildTile(AdaptiveContextMenuItem item) {
             final tone = !item.enabled
                 ? st.textDisabled
-                : (item.isDestructive ? st.danger : (item.color ?? st.primary));
+                : (item.isDestructive
+                      ? st.danger
+                      : st.clampReadableAccent(item.color ?? st.primary));
 
             if (item.isDestructive) {
               return Padding(
@@ -394,7 +396,10 @@ class AdaptiveContextMenu {
                   ? tokens.textDisabled
                   : (item.isDestructive
                         ? tokens.danger
-                        : (item.color ?? tokens.primary)),
+                        : tokens.clampReadableAccent(
+                            item.color ?? tokens.primary,
+                            onSurface: tokens.surfaceElevated,
+                          )),
             ),
             const SizedBox(width: 11),
             Flexible(

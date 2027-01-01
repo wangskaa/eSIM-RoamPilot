@@ -36,10 +36,11 @@ var (
 var embeddedWeb embed.FS
 
 const (
-	defaultListenAddr = "0.0.0.0:9787"
-	defaultPort       = 9787
-	maxHistoryItems   = 500
-	maxChatItems      = 200
+	defaultListenAddr       = "0.0.0.0:9787"
+	defaultPort             = 9787
+	maxHistoryItems         = 500
+	maxChatItems            = 200
+	maskedSecretPlaceholder = "••••••••"
 )
 
 type FanoutTarget struct {
@@ -112,9 +113,10 @@ type PendingCommand struct {
 }
 
 type PersistedState struct {
-	Config  HubConfig      `json:"config"`
-	Events  []WebhookEvent `json:"events"`
-	ChatLog []ChatEntry    `json:"chatLog"`
+	Config                HubConfig      `json:"config"`
+	Events                []WebhookEvent `json:"events"`
+	ChatLog               []ChatEntry    `json:"chatLog"`
+	AuthDefaultV1Migrated bool           `json:"authDefaultV1Migrated,omitempty"`
 }
 
 type otpWaiter struct {
@@ -142,8 +144,9 @@ type HubServer struct {
 	phoneReachable  bool
 	lastDiscoveryAt time.Time
 	lastPhoneStatus map[string]any
-	adbBridgeActive bool
-	adbBridgeDevice string
+	adbBridgeActive    bool
+	adbBridgeDevice    string
+	allowCommandFanout bool
 
 	sseMu      sync.Mutex
 	sseClients map[chan []byte]struct{}
@@ -156,10 +159,10 @@ type HubServer struct {
 }
 
 var (
-	otpKeywordRe     = regexp.MustCompile(`(?i)(?:验证码|驗證碼|动态码|校验码|安全码|认证码|確認コード|認証コード|코드|(?:^|[^A-Za-z])(?:verification\s*code|security\s*code|auth(?:entication)?\s*code|confirmation\s*code|login\s*code|one-time\s*password|passcode|otp|pin|code)\b)[^\d\r\n]{0,20}?((?:(?-i:[A-Z])-)?[0-9]{4,8})`)
+	otpKeywordRe     = regexp.MustCompile(`(?i)(?:验证码|驗證碼|动态码|校验码|安全码|认证码|確認コード|認証コード|코드|(?:^|[^A-Za-z])(?:verification\s*code|security\s*code|auth(?:entication)?\s*code|confirmation\s*code|login\s*code|one-time\s*password|passcode|otp|pin|code)\b)[^\d\r\n]{0,20}?((?:(?-i:[A-Z])-)?[0-9]{4,})`)
 	otpPrefixedRe    = regexp.MustCompile(`\b([A-Z]-[0-9]{4,8})\b`)
-	otpDigitsRe      = regexp.MustCompile(`(?:^|[^0-9+¥￥$€£₩#.-])([0-9]{4,8})`)
-	otpCurrencyPreRe = regexp.MustCompile(`(?i)(?:[¥￥$€£₩#]|尾号|尾號|ending\s+in|\b(?:RMB|USD|CNY|HKD|GBP|EUR|TWD|JPY|SGD)|NT\$)\s*$`)
+	otpDigitsRe      = regexp.MustCompile(`(?:^|[^0-9+¥￥$€£₩#.-])([0-9]{4,})`)
+	otpCurrencyPreRe = regexp.MustCompile(`(?i)(?:[¥￥$€£₩#]|尾号|尾號|ending\s+in|\b(?:RMB|USD|CNY|HKD|GBP|EUR|TWD|JPY|SGD|NT\$))\s*$`)
 	otpCurrencySufRe = regexp.MustCompile(`(?i)^(?:\.[0-9]|[0-9%元圆块角分]|\s*(?:元|圆|块|角|分|\b(?:RMB|USD|CNY|HKD|GBP|EUR|TWD|JPY|SGD)\b))`)
 )
 
@@ -179,7 +182,10 @@ func extractOTP(body string) string {
 	if body == "" {
 		return ""
 	}
-	if loc := otpKeywordRe.FindStringSubmatchIndex(body); len(loc) >= 4 && loc[2] >= 0 {
+	for _, loc := range otpKeywordRe.FindAllStringSubmatchIndex(body, -1) {
+		if len(loc) < 4 || loc[2] < 0 {
+			continue
+		}
 		matched := body[loc[2]:loc[3]]
 		// Guard against matching uppercase `S-` inside an uppercase word like `IS-4821`.
 		if len(matched) > 2 && matched[1] == '-' && loc[2] > 0 {
@@ -187,6 +193,10 @@ func extractOTP(body string) string {
 			if (prev >= 'A' && prev <= 'Z') || (prev >= 'a' && prev <= 'z') {
 				matched = matched[2:]
 			}
+		}
+		digits := stripOTPPrefix(matched)
+		if len(digits) < 4 || len(digits) > 8 {
+			continue
 		}
 		return matched
 	}
@@ -199,6 +209,9 @@ func extractOTP(body string) string {
 			continue
 		}
 		tok := body[loc[2]:loc[3]]
+		if len(tok) < 4 || len(tok) > 8 {
+			continue
+		}
 		before := body[:loc[2]]
 		after := body[loc[3]:]
 		if otpCurrencyPreRe.MatchString(before) || otpCurrencySufRe.MatchString(after) {
@@ -267,7 +280,7 @@ func NewHubServer(statePath string) *HubServer {
 		config: HubConfig{
 			ListenAddr:      defaultListenAddr,
 			WebhookToken:    generateRandomToken(24),
-			RequireAuth:     false,
+			RequireAuth:     true,
 			PhoneGatewayURL: "",
 			PhoneApiToken:   "",
 			AutoCopyOTP:     true,
@@ -301,15 +314,23 @@ func (s *HubServer) loadState() {
 		return
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	needsMigrationSave := false
 	if st.Config.ListenAddr != "" {
 		s.config = st.Config
+		if !st.AuthDefaultV1Migrated && !s.config.RequireAuth {
+			s.config.RequireAuth = true
+			needsMigrationSave = true
+		}
 	}
 	if s.config.WebhookToken == "" {
 		s.config.WebhookToken = generateRandomToken(24)
 	}
 	s.events = st.Events
 	s.chatLog = st.ChatLog
+	s.mu.Unlock()
+	if needsMigrationSave {
+		s.saveState()
+	}
 }
 
 // markDirty schedules a save without blocking the caller. A single saver
@@ -362,9 +383,10 @@ func (s *HubServer) saveState() {
 	cfg := s.config
 	cfg.FanoutTargets = append([]FanoutTarget(nil), s.config.FanoutTargets...)
 	st := PersistedState{
-		Config:  cfg,
-		Events:  append([]WebhookEvent(nil), s.events...),
-		ChatLog: append([]ChatEntry(nil), s.chatLog...),
+		Config:                cfg,
+		Events:                append([]WebhookEvent(nil), s.events...),
+		ChatLog:               append([]ChatEntry(nil), s.chatLog...),
+		AuthDefaultV1Migrated: true,
 	}
 	s.mu.RUnlock()
 	data, err := json.MarshalIndent(st, "", "  ")
@@ -1171,10 +1193,10 @@ func (s *HubServer) executeBotCommandViaREST(ctx context.Context, text, callback
 
 	defaultKB := [][]BotButton{
 		{
-			{Text: "📡 刷新状态", CallbackData: "cmd:status"},
-			{Text: "📋 卡内列表", CallbackData: "cmd:list"},
-			{Text: "⚡ 踢网重搜", CallbackData: "cmd:kick"},
-			{Text: "🏠 切回主卡", CallbackData: "cmd:back"},
+			{Text: "📡 状态", CallbackData: "cmd:status"},
+			{Text: "📋 列表", CallbackData: "cmd:list"},
+			{Text: "⚡ 重搜", CallbackData: "cmd:kick"},
+			{Text: "🏠 主卡", CallbackData: "cmd:back"},
 		},
 	}
 
@@ -1453,11 +1475,36 @@ func (s *HubServer) handleSSE(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func isMaskedSecret(val string) bool {
+	trimmed := strings.TrimSpace(val)
+	return trimmed == maskedSecretPlaceholder
+}
+
+func redactHubConfigForClient(cfg HubConfig) HubConfig {
+	out := cfg
+	if strings.TrimSpace(out.WebhookToken) != "" {
+		out.WebhookToken = maskedSecretPlaceholder
+	}
+	if strings.TrimSpace(out.PhoneApiToken) != "" {
+		out.PhoneApiToken = maskedSecretPlaceholder
+	}
+	if len(cfg.FanoutTargets) > 0 {
+		targets := make([]FanoutTarget, len(cfg.FanoutTargets))
+		copy(targets, cfg.FanoutTargets)
+		for i := range targets {
+			if strings.TrimSpace(targets[i].Secret) != "" {
+				targets[i].Secret = maskedSecretPlaceholder
+			}
+		}
+		out.FanoutTargets = targets
+	}
+	return out
+}
+
 func (s *HubServer) handleLocalState(w http.ResponseWriter, r *http.Request) {
 	localIPs := listLocalIPv4s()
 	s.mu.RLock()
-	cfg := s.config
-	cfg.FanoutTargets = append([]FanoutTarget(nil), s.config.FanoutTargets...)
+	cfg := redactHubConfigForClient(s.config)
 	events := append([]WebhookEvent(nil), s.events...)
 	chatLog := append([]ChatEntry(nil), s.chatLog...)
 	lastSeen := s.phoneLastSeen
@@ -1501,35 +1548,87 @@ func (s *HubServer) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method_not_allowed"})
 		return
 	}
+	type hubConfigPatch struct {
+		ListenAddr      string         `json:"listenAddr"`
+		WebhookToken    string         `json:"webhookToken"`
+		RequireAuth     *bool          `json:"requireAuth"`
+		PhoneGatewayURL *string        `json:"phoneGatewayUrl"`
+		PhoneApiToken   string         `json:"phoneApiToken"`
+		AutoCopyOTP     *bool          `json:"autoCopyOtp"`
+		DesktopNotify   *bool          `json:"desktopNotify"`
+		SoundAlert      *bool          `json:"soundAlert"`
+		AutoOpenBrowser *bool          `json:"autoOpenBrowser"`
+		FanoutTargets   []FanoutTarget `json:"fanoutTargets"`
+	}
 	var req struct {
-		Config      HubConfig `json:"config"`
-		PushToPhone bool      `json:"pushToPhone"`
-		WebhookURL  string    `json:"webhookUrl"`
+		Config      hubConfigPatch `json:"config"`
+		PushToPhone bool           `json:"pushToPhone"`
+		WebhookURL  string         `json:"webhookUrl"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 128*1024)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_json"})
 		return
 	}
+	if !s.allowCommandFanout {
+		for _, ft := range req.Config.FanoutTargets {
+			if ft.Enabled && strings.EqualFold(strings.TrimSpace(ft.Type), "command") {
+				writeJSON(w, http.StatusForbidden, map[string]any{
+					"error":   "command_fanout_disabled",
+					"message": "本地 Shell 命令转发默认已禁用，请使用 --allow-command-fanout 启动参数显式开启",
+				})
+				return
+			}
+		}
+	}
 	s.mu.Lock()
 	if req.Config.ListenAddr != "" {
 		s.config.ListenAddr = req.Config.ListenAddr
 	}
-	if req.Config.WebhookToken != "" {
-		s.config.WebhookToken = strings.TrimSpace(req.Config.WebhookToken)
+	if trimmedWh := strings.TrimSpace(req.Config.WebhookToken); trimmedWh != "" && !isMaskedSecret(trimmedWh) {
+		s.config.WebhookToken = trimmedWh
 	}
-	s.config.RequireAuth = req.Config.RequireAuth
-	s.config.PhoneGatewayURL = strings.TrimRight(strings.TrimSpace(req.Config.PhoneGatewayURL), "/")
-	if trimmed := strings.TrimSpace(req.Config.PhoneApiToken); trimmed != "" {
-		// An empty field means "unchanged": the UI round-trips the state object and
-		// a blank token must not silently fall back to the webhook token.
+	if req.Config.RequireAuth != nil {
+		s.config.RequireAuth = *req.Config.RequireAuth
+	}
+	if req.Config.PhoneGatewayURL != nil {
+		s.config.PhoneGatewayURL = strings.TrimRight(strings.TrimSpace(*req.Config.PhoneGatewayURL), "/")
+	}
+	if trimmed := strings.TrimSpace(req.Config.PhoneApiToken); trimmed != "" && !isMaskedSecret(trimmed) {
+		// An empty or masked placeholder field means "unchanged": the UI round-trips
+		// the redacted state object without overwriting the stored secret.
 		s.config.PhoneApiToken = trimmed
 	}
-	s.config.AutoCopyOTP = req.Config.AutoCopyOTP
-	s.config.DesktopNotify = req.Config.DesktopNotify
-	s.config.SoundAlert = req.Config.SoundAlert
-	s.config.AutoOpenBrowser = req.Config.AutoOpenBrowser
+	if req.Config.AutoCopyOTP != nil {
+		s.config.AutoCopyOTP = *req.Config.AutoCopyOTP
+	}
+	if req.Config.DesktopNotify != nil {
+		s.config.DesktopNotify = *req.Config.DesktopNotify
+	}
+	if req.Config.SoundAlert != nil {
+		s.config.SoundAlert = *req.Config.SoundAlert
+	}
+	if req.Config.AutoOpenBrowser != nil {
+		s.config.AutoOpenBrowser = *req.Config.AutoOpenBrowser
+	}
 	if req.Config.FanoutTargets != nil {
-		s.config.FanoutTargets = req.Config.FanoutTargets
+		existingSecrets := make(map[string]string, len(s.config.FanoutTargets))
+		for _, prev := range s.config.FanoutTargets {
+			if prev.ID != "" && prev.Secret != "" {
+				existingSecrets[prev.ID] = prev.Secret
+			}
+		}
+		mergedTargets := make([]FanoutTarget, len(req.Config.FanoutTargets))
+		for i, incoming := range req.Config.FanoutTargets {
+			if trimmedSec := strings.TrimSpace(incoming.Secret); trimmedSec == "" || isMaskedSecret(trimmedSec) {
+				if prevSec, ok := existingSecrets[incoming.ID]; ok {
+					incoming.Secret = prevSec
+				} else if isMaskedSecret(trimmedSec) {
+					incoming.Secret = ""
+				}
+			}
+			mergedTargets[i] = incoming
+		}
+		s.config.FanoutTargets = mergedTargets
 	}
 	cfgCopy := s.config
 	s.mu.Unlock()
@@ -1564,7 +1663,7 @@ func (s *HubServer) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":          true,
-		"config":      cfgCopy,
+		"config":      redactHubConfigForClient(cfgCopy),
 		"phoneSynced": phoneSynced,
 		"syncDetail":  syncDetail,
 	})
@@ -1712,6 +1811,9 @@ func (s *HubServer) sendToFanoutTarget(t FanoutTarget, ev WebhookEvent) error {
 			"group": "eSIM-RoamPilot",
 		})
 	case "command":
+		if !s.allowCommandFanout {
+			return errors.New("command_fanout_disabled")
+		}
 		var cmd *exec.Cmd
 		if runtime.GOOS == "windows" {
 			cmd = exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-Command", t.Endpoint)
@@ -2008,17 +2110,15 @@ func (s *HubServer) handleADBBridge(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":              true,
-		"serial":          serial,
-		"phoneGatewayUrl": "http://127.0.0.1:18787",
-		"webhookUrl":      webhookTarget,
-		"webhookToken":    whToken,
-		"autoConfigured":  callErr == nil && code >= 200 && code < 300,
-		"configureStatus": code,
-		"configureReply":  string(respBytes),
-		"configureError":  configureErrMsg,
-	})
+	writeJSON(w, http.StatusOK, buildADBBridgeResponse(
+		serial,
+		webhookTarget,
+		whToken,
+		callErr == nil && code >= 200 && code < 300,
+		code,
+		respBytes,
+		configureErrMsg,
+	))
 }
 
 func (s *HubServer) handleADBLogcat(w http.ResponseWriter, r *http.Request) {
@@ -2187,8 +2287,38 @@ func isLoopbackRemote(remoteAddr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+func isAllowedAdminHost(hostHeader string) bool {
+	raw := strings.TrimSpace(hostHeader)
+	if raw == "" {
+		return false
+	}
+	host := raw
+	if h, _, err := net.SplitHostPort(raw); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback() || isDialableGatewayHost(host)
+	}
+	if public := strings.TrimSpace(os.Getenv("ESIM_HUB_PUBLIC_URL")); public != "" {
+		if parsed, err := url.Parse(public); err == nil && parsed.Hostname() != "" {
+			if strings.EqualFold(host, parsed.Hostname()) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (s *HubServer) guardAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if !isAllowedAdminHost(r.Host) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "forbidden_host"})
+			return
+		}
 		if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
 			if parsed, err := url.Parse(origin); err != nil || !strings.EqualFold(parsed.Host, r.Host) {
 				writeJSON(w, http.StatusForbidden, map[string]any{"error": "cross_origin_forbidden"})
@@ -2465,6 +2595,7 @@ func main() {
 	noBrowser := fsFlags.Bool("no-browser", false, "Run headless server without opening GUI window")
 	headless := fsFlags.Bool("headless", false, "Run headless server without opening GUI window")
 	useBrowser := fsFlags.Bool("browser", false, "Open in external web browser instead of native window")
+	allowCmdFanout := fsFlags.Bool("allow-command-fanout", false, "Allow local shell command execution in fan-out targets")
 	_ = fsFlags.Parse(args)
 
 	isHeadless := *noBrowser || *headless
@@ -2473,6 +2604,7 @@ func main() {
 	}
 
 	hub := NewHubServer(stateFile)
+	hub.allowCommandFanout = *allowCmdFanout
 	defer hub.Close()
 	hub.mu.Lock()
 	if *listenFlag != "" {
@@ -2540,11 +2672,49 @@ func main() {
 	_ = srv.Close()
 }
 
-func whTokenPreview(tok string) string {
-	if len(tok) <= 8 {
-		return tok
+func redactConfigureReplyJSON(raw []byte) string {
+	if len(raw) == 0 {
+		return ""
 	}
-	return tok
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return ""
+	}
+	for k := range m {
+		lower := strings.ToLower(k)
+		if strings.Contains(lower, "token") || strings.Contains(lower, "secret") || strings.Contains(lower, "password") {
+			m[k] = maskedSecretPlaceholder
+		}
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+func buildADBBridgeResponse(
+	serial, webhookTarget, whToken string,
+	autoConfigured bool,
+	configureStatus int,
+	respBytes []byte,
+	configureErrMsg string,
+) map[string]any {
+	maskedWh := ""
+	if strings.TrimSpace(whToken) != "" {
+		maskedWh = maskedSecretPlaceholder
+	}
+	return map[string]any{
+		"ok":              true,
+		"serial":          serial,
+		"phoneGatewayUrl": "http://127.0.0.1:18787",
+		"webhookUrl":      webhookTarget,
+		"webhookToken":    maskedWh,
+		"autoConfigured":  autoConfigured,
+		"configureStatus": configureStatus,
+		"configureReply":  redactConfigureReplyJSON(respBytes),
+		"configureError":  configureErrMsg,
+	}
 }
 
 func printCLIHelp() {

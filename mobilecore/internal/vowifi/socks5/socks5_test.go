@@ -122,3 +122,73 @@ func serveUDPAssociateOnce(listener net.Listener, relayAddr *net.UDPAddr, result
 	buffer := make([]byte, 1)
 	_, _ = conn.Read(buffer)
 }
+
+func TestControlConnEOFClosesRelay(t *testing.T) {
+	tcpListener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tcpListener.Close()
+	udpConn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.ParseIP("127.0.0.1")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer udpConn.Close()
+
+	serverConnCh := make(chan net.Conn, 1)
+	go func() {
+		conn, acceptErr := tcpListener.Accept()
+		if acceptErr != nil {
+			return
+		}
+		greeting := make([]byte, 3)
+		if _, readErr := io.ReadFull(conn, greeting); readErr != nil {
+			_ = conn.Close()
+			return
+		}
+		_, _ = conn.Write([]byte{0x05, 0x00})
+		associate := make([]byte, 10)
+		if _, readErr := io.ReadFull(conn, associate); readErr != nil {
+			_ = conn.Close()
+			return
+		}
+		reply := []byte{0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 0}
+		binary.BigEndian.PutUint16(reply[8:10], uint16(udpConn.LocalAddr().(*net.UDPAddr).Port))
+		_, _ = conn.Write(reply)
+		serverConnCh <- conn
+	}()
+
+	relay, err := NewUDPRelay(tcpListener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer relay.Close()
+
+	if relay.IsControlClosed() {
+		t.Fatal("expected IsControlClosed() == false while TCP control stream is alive")
+	}
+
+	readErrCh := make(chan error, 1)
+	go func() {
+		buf := make([]byte, 2048)
+		_, _, _, rErr := relay.ReadFrom(buf)
+		readErrCh <- rErr
+	}()
+
+	serverConn := <-serverConnCh
+	// Simulate local SOCKS5 proxy restarting and closing the TCP control socket.
+	_ = serverConn.Close()
+
+	select {
+	case rErr := <-readErrCh:
+		if rErr == nil {
+			t.Fatal("expected ReadFrom to fail immediately when TCP control connection closes")
+		}
+	case <-time.After(1500 * time.Millisecond):
+		t.Fatal("ReadFrom stayed blocked after SOCKS5 TCP control connection closed (EOF)")
+	}
+
+	if !relay.IsControlClosed() {
+		t.Fatal("expected IsControlClosed() == true after TCP control connection EOF")
+	}
+}

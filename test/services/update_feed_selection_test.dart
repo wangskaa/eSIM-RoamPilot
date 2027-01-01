@@ -76,4 +76,21 @@ void main() {
 
     expect(selected, isNull);
   });
+
+  test('newest multi entry includes valid sha256 and English-first bilingual changelog', () {
+    expect(newest['sha256'], matches(RegExp(r'^[0-9a-f]{64}$')));
+    final changelog = (newest['changelog'] as String?) ?? '';
+    expect(changelog, contains('### English'));
+    expect(changelog, contains('### 简体中文'));
+    expect(
+      changelog.indexOf('### English'),
+      lessThan(changelog.indexOf('### 简体中文')),
+      reason: 'Release changelog must place ### English before ### 简体中文',
+    );
+    expect(
+      RegExp(r'^##\s+', multiLine: true).hasMatch(changelog),
+      isFalse,
+      reason: 'Single release changelog must not include inner ## headings',
+    );
+  });
 }

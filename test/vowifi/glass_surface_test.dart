@@ -51,25 +51,19 @@ void _resume(WidgetTester tester) {
 }
 
 void _expectOpaque(WidgetTester tester, bool opaque) {
-  expect(
-    tester.widget<BackdropFilter>(find.byType(BackdropFilter)).enabled,
-    !opaque,
-  );
-  // Disabled filters must not submit a backdrop layer to the scene.
-  expect(
-    tester.layers.whereType<BackdropFilterLayer>(),
-    hasLength(opaque ? 0 : 1),
-  );
+  // TITANIUM COCKPIT 120Hz rule: never use real-time BackdropFilter blur on cards.
+  expect(find.byType(BackdropFilter), findsNothing);
+  expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
   final surface = tester.widget<DecoratedBox>(
     find
         .descendant(
-          of: find.byType(BackdropFilter),
+          of: find.byType(CommunicationGlass),
           matching: find.byType(DecoratedBox),
         )
         .first,
   );
   final color = (surface.decoration as BoxDecoration).color!;
-  expect(color.a, closeTo(opaque ? 1 : .88, .001));
+  expect(color.a, closeTo(opaque ? 1.0 : 0.94, .001));
 }
 
 void main() {
@@ -260,7 +254,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('child paint updates do not dirty the bounded backdrop', (
+  testWidgets('child paint updates do not dirty the outer surface boundary', (
     tester,
   ) async {
     _appearance(tester, (_) async => false);
@@ -274,30 +268,19 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final filter = tester.renderObject<RenderBackdropFilter>(
-      find.byType(BackdropFilter),
+    expect(find.byType(BackdropFilter), findsNothing);
+    final outerBoundary = tester.renderObject<RenderRepaintBoundary>(
+      find
+          .descendant(
+            of: find.byType(CommunicationGlass),
+            matching: find.byType(RepaintBoundary),
+          )
+          .first,
     );
-    final layer = filter.layer;
-    final blur = tester
-        .widget<BackdropFilter>(find.byType(BackdropFilter))
-        .filter;
     final child = tester.renderObject<RenderDecoratedBox>(find.byKey(childKey));
     child.decoration = const BoxDecoration(color: Colors.blue);
-    expect(filter.debugNeedsPaint, isFalse);
+    expect(outerBoundary.debugNeedsPaint, isFalse);
     await tester.pump();
-    expect(filter.layer, same(layer));
-    await tester.pumpWidget(
-      _app(
-        child: const DecoratedBox(
-          key: childKey,
-          decoration: BoxDecoration(color: Colors.green),
-        ),
-      ),
-    );
-    expect(
-      tester.widget<BackdropFilter>(find.byType(BackdropFilter)).filter,
-      same(blur),
-    );
     expect(tester.takeException(), isNull);
   });
 

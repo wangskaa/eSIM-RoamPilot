@@ -57,46 +57,50 @@ class CellularDataGuardianPlugin : FlutterPlugin, MethodChannel.MethodCallHandle
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         val method = call.method
-        executor.execute {
-            try {
-                val value: Any? = when (method) {
-                    "capabilities" -> capabilities()
-                    "getStatus" -> statusSnapshot()
-                    "setDataEnabled" -> {
-                        val subscriptionId = requireSubId(call)
-                        val enabled = call.argument<Boolean>("enabled") ?: false
-                        setDataEnabled(subscriptionId, enabled)
+        try {
+            executor.execute {
+                try {
+                    val value: Any? = when (method) {
+                        "capabilities" -> capabilities()
+                        "getStatus" -> statusSnapshot()
+                        "setDataEnabled" -> {
+                            val subscriptionId = requireSubId(call)
+                            val enabled = call.argument<Boolean>("enabled") ?: false
+                            setDataEnabled(subscriptionId, enabled)
+                        }
+                        "setRoamingEnabled" -> {
+                            val subscriptionId = requireSubId(call)
+                            val enabled = call.argument<Boolean>("enabled") ?: false
+                            setRoamingEnabled(subscriptionId, enabled)
+                        }
+                        "applyLockdown" -> {
+                            val subscriptionId = requireSubId(call)
+                            applyLockdown(subscriptionId)
+                        }
+                        "restore" -> {
+                            val subscriptionId = requireSubId(call)
+                            val dataEnabled = call.argument<Boolean>("dataEnabled")
+                            val roamingEnabled = call.argument<Boolean>("roamingEnabled")
+                            restore(subscriptionId, dataEnabled, roamingEnabled)
+                        }
+                        else -> {
+                            mainHandler.post { result.notImplemented() }
+                            return@execute
+                        }
                     }
-                    "setRoamingEnabled" -> {
-                        val subscriptionId = requireSubId(call)
-                        val enabled = call.argument<Boolean>("enabled") ?: false
-                        setRoamingEnabled(subscriptionId, enabled)
+                    mainHandler.post { result.success(value) }
+                } catch (error: SecurityException) {
+                    mainHandler.post { result.error("permission_denied", error.message, null) }
+                } catch (error: Throwable) {
+                    val root = rootCause(error)
+                    Log.w(TAG, "data guard call $method failed", root)
+                    mainHandler.post {
+                        result.error("data_guard_failed", root.message ?: root.javaClass.simpleName, null)
                     }
-                    "applyLockdown" -> {
-                        val subscriptionId = requireSubId(call)
-                        applyLockdown(subscriptionId)
-                    }
-                    "restore" -> {
-                        val subscriptionId = requireSubId(call)
-                        val dataEnabled = call.argument<Boolean>("dataEnabled")
-                        val roamingEnabled = call.argument<Boolean>("roamingEnabled")
-                        restore(subscriptionId, dataEnabled, roamingEnabled)
-                    }
-                    else -> {
-                        mainHandler.post { result.notImplemented() }
-                        return@execute
-                    }
-                }
-                mainHandler.post { result.success(value) }
-            } catch (error: SecurityException) {
-                mainHandler.post { result.error("permission_denied", error.message, null) }
-            } catch (error: Throwable) {
-                val root = rootCause(error)
-                Log.w(TAG, "data guard call $method failed", root)
-                mainHandler.post {
-                    result.error("data_guard_failed", root.message ?: root.javaClass.simpleName, null)
                 }
             }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            mainHandler.post { result.error("plugin_detached", "Plugin detached", null) }
         }
     }
 
@@ -169,9 +173,23 @@ class CellularDataGuardianPlugin : FlutterPlugin, MethodChannel.MethodCallHandle
         } else {
             false
         }
-        val viaShell = if (!applied && probeHasRootCached()) {
-            // `svc data` acts on the default data subscription; only meaningful
-            // when the caller targets the current default, so it is a best effort.
+        val defaultDataSubId = if (!applied) {
+            runCatching { SubscriptionManager.getDefaultDataSubscriptionId() }
+                .getOrDefault(SubscriptionManager.INVALID_SUBSCRIPTION_ID)
+        } else {
+            SubscriptionManager.INVALID_SUBSCRIPTION_ID
+        }
+        val viaShell = if (
+            !applied &&
+            CellularDataGuardianPolicy.canFallbackToGlobalSvcData(
+                targetSubscriptionId = subscriptionId,
+                defaultDataSubscriptionId = defaultDataSubId,
+                enabled = enabled,
+            ) &&
+            probeHasRootCached()
+        ) {
+            // `svc data` acts globally on the default data subscription; never run
+            // it when locking down a secondary eSIM slot or it kills primary backhaul.
             runShell("svc data ${if (enabled) "enable" else "disable"}")
         } else {
             false
@@ -324,5 +342,22 @@ class CellularDataGuardianPlugin : FlutterPlugin, MethodChannel.MethodCallHandle
             current = current.targetException
         }
         return current
+    }
+}
+
+internal object CellularDataGuardianPolicy {
+    fun canFallbackToGlobalSvcData(
+        targetSubscriptionId: Int,
+        defaultDataSubscriptionId: Int,
+        enabled: Boolean = false,
+    ): Boolean {
+        if (targetSubscriptionId < 0) return false
+        if (defaultDataSubscriptionId >= 0) {
+            return targetSubscriptionId == defaultDataSubscriptionId
+        }
+        // Immediately after _revert switches back to the home card, the slot is
+        // briefly resetting (defaultDataSubscriptionId == -1). Allow restoring
+        // global mobile data (`svc data enable`), never blind `svc data disable`.
+        return enabled
     }
 }

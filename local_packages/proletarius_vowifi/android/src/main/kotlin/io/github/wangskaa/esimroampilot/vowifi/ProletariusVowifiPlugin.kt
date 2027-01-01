@@ -393,7 +393,7 @@ class ProletariusVowifiPlugin :
                 val activeRun = currentRun() ?: return
                 val engine = activeRun.snapshot() ?: return
                 val exec = if (action == "hangup" || action == "reject") callEndingExecutor else controlExecutor
-                exec.execute {
+                safeExecute(exec) {
                     runCatching {
                         val payload = JSONObject()
                             .put("action", action)
@@ -413,7 +413,7 @@ class ProletariusVowifiPlugin :
                 if (digit.isEmpty()) return
                 val activeRun = currentRun() ?: return
                 val engine = activeRun.snapshot() ?: return
-                controlExecutor.execute {
+                safeExecute(controlExecutor) {
                     runCatching {
                         val payload = JSONObject()
                             .put("action", "dtmf")
@@ -453,7 +453,7 @@ class ProletariusVowifiPlugin :
                             }
                         }
                         val exec = if (action == "hangup" || action == "reject") callEndingExecutor else controlExecutor
-                        exec.execute {
+                        safeExecute(exec) {
                             runCatching {
                                 val payload = JSONObject()
                                     .put("action", action)
@@ -480,7 +480,10 @@ class ProletariusVowifiPlugin :
                 val engine = activeRun.snapshot()
                 if (engine != null) {
                     activeRun.enterOp()
-                    controlExecutor.execute {
+                    safeExecute(
+                        controlExecutor,
+                        onRejected = { activeRun.leaveOp() },
+                    ) {
                         try {
                             val snapshot = engine.status()
                             mainHandler.post {
@@ -511,6 +514,7 @@ class ProletariusVowifiPlugin :
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         detached = true
+        clearPendingDialPermission("VoWiFi plugin detached.")
         if (lifecycleRegistered) {
             (appContext as? Application)?.unregisterActivityLifecycleCallbacks(activityLifecycleCallbacks)
             lifecycleRegistered = false
@@ -524,6 +528,9 @@ class ProletariusVowifiPlugin :
         recoveryRunnable?.let { mainHandler.removeCallbacks(it) }
         stopSession("stopped", null)
         channel.setMethodCallHandler(null)
+        controlExecutor.shutdown()
+        callEndingExecutor.shutdown()
+        cancelExecutor.shutdown()
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
@@ -536,6 +543,7 @@ class ProletariusVowifiPlugin :
         activityBinding?.removeRequestPermissionsResultListener(permissionListener)
         activityBinding = null
         activity = null
+        clearPendingDialPermission("Activity changed while waiting for microphone permission.")
     }
 
     override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) {
@@ -548,6 +556,27 @@ class ProletariusVowifiPlugin :
         activityBinding?.removeRequestPermissionsResultListener(permissionListener)
         activityBinding = null
         activity = null
+        clearPendingDialPermission("Activity closed while waiting for microphone permission.")
+    }
+
+    private fun clearPendingDialPermission(message: String) {
+        val pending = pendingDialAfterPermission ?: return
+        pendingDialAfterPermission = null
+        mainHandler.post {
+            runCatching { pending.second.error("VOWIFI_ERROR", message, null) }
+        }
+    }
+
+    private fun safeExecute(
+        executor: java.util.concurrent.ExecutorService,
+        onRejected: (() -> Unit)? = null,
+        task: () -> Unit,
+    ) {
+        try {
+            executor.execute(task)
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            onRejected?.invoke()
+        }
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
@@ -941,7 +970,13 @@ class ProletariusVowifiPlugin :
             return
         }
         current.enterOp()
-        controlExecutor.execute {
+        safeExecute(
+            controlExecutor,
+            onRejected = {
+                current.leaveOp()
+                mainHandler.post { result.success(cachedStatus) }
+            },
+        ) {
             try {
                 val snapshot = engine.status()
                 mainHandler.post {
@@ -977,7 +1012,22 @@ class ProletariusVowifiPlugin :
         )
         emitStatus("sim", generation)
         current.enterOp()
-        controlExecutor.execute {
+        safeExecute(
+            controlExecutor,
+            onRejected = {
+                current.cancel()
+                current.leaveOp()
+                mainHandler.post {
+                    if (currentRun() === current) {
+                        recovery.stop()
+                        setRun(null)
+                        unregisterNetworkMonitor()
+                        VoWiFiEngineForegroundService.stop(appContext)
+                    }
+                    result.error("VOWIFI_ERROR", "VoWiFi plugin detached.", null)
+                }
+            },
+        ) {
             try {
                 var effectiveJson = json
                 val wantsBypassVpn = config.optBoolean("bypass_vpn", true) &&
@@ -1051,7 +1101,17 @@ class ProletariusVowifiPlugin :
         val generation = command.optLong("generation", 0L)
         val current = makeRun(generation, cardOnly = true)
         current.enterOp()
-        controlExecutor.execute {
+        safeExecute(
+            controlExecutor,
+            onRejected = {
+                current.cancel()
+                current.leaveOp()
+                mainHandler.post {
+                    if (currentRun() === current) setRun(null)
+                    result.error("VOWIFI_ERROR", "VoWiFi plugin detached.", null)
+                }
+            },
+        ) {
             val outcome: Result<String> = try {
                 val engine = MobilecoreEngineHandle.create(current.host)
                 if (!current.attach(engine)) {
@@ -1098,7 +1158,16 @@ class ProletariusVowifiPlugin :
         val executor = if (action == "hangup" || action == "reject") callEndingExecutor else controlExecutor
         val payload = command.toString()
         current.enterOp()
-        executor.execute {
+        safeExecute(
+            executor,
+            onRejected = {
+                current.leaveOp()
+                mainHandler.post {
+                    pendingCommands = (pendingCommands - 1).coerceAtLeast(0)
+                    result.error("VOWIFI_ERROR", "VoWiFi plugin detached.", null)
+                }
+            },
+        ) {
             val outcome: Result<String> = try {
                 val engine = current.snapshot()
                 if (current.isCancelled || engine == null) {
@@ -1150,7 +1219,18 @@ class ProletariusVowifiPlugin :
             return
         }
 
-        cancelExecutor.execute {
+        safeExecute(
+            cancelExecutor,
+            onRejected = {
+                mainHandler.post {
+                    stopping = false
+                    retiringRun = null
+                    val waiters = stopWaiters.toList()
+                    stopWaiters.clear()
+                    waiters.forEach { it.success(cachedStatus) }
+                }
+            },
+        ) {
             runCatching { current.snapshot()?.stop() }
             current.awaitOps(10_000L)
             var failure: Throwable? = null
@@ -1376,7 +1456,10 @@ class ProletariusVowifiPlugin :
             .put("reason", reason.wireName)
             .toString()
         current.enterOp()
-        controlExecutor.execute {
+        safeExecute(
+            controlExecutor,
+            onRejected = { current.leaveOp() },
+        ) {
             try {
                 if (isCurrentRun(current)) {
                     current.snapshot()?.command(request)

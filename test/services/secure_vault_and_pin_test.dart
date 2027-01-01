@@ -113,11 +113,15 @@ void main() {
       ),
     );
 
-    // Raw database row must hold ciphertext, not plaintext LPA.
+    // Raw database row must hold ciphertext for lpa_code, matching_id, and confirmation_code.
     final rawRows = await db.query('dormant_esim_vault');
     expect(rawRows, hasLength(1));
     expect(
       (rawRows.first['lpa_code'] as String).startsWith('enc:v1:'),
+      isTrue,
+    );
+    expect(
+      (rawRows.first['matching_id'] as String).startsWith('enc:v1:'),
       isTrue,
     );
     expect(
@@ -129,9 +133,24 @@ void main() {
     final found = await vault.findByLpa('LPA:1\$rsp.vodafone.co.uk\$SECRET-1');
     expect(found, isNotNull);
     expect(found!.lpaCode, 'LPA:1\$rsp.vodafone.co.uk\$SECRET-1');
+    expect(found.matchingId, 'SECRET-1');
     expect(found.confirmationCode, '9988');
 
-    // Simulate restoring onto a new device whose KeyStore cannot decrypt old ciphertext.
+    // Legacy pre-hardening row with plaintext matching_id still reconstructs LPA
+    // when lpa_code came from another device's KeyStore, whereas encrypted
+    // matching_id suppresses raw enc:v1: ciphertext without leaking secrets.
+    await db.insert('dormant_esim_vault', {
+      'nickname': 'VOXI Legacy Plain MatchingId',
+      'lpa_code': 'enc:v1:old:AAAA',
+      'smdp_address': 'rsp.vodafone.co.uk',
+      'matching_id': 'LEGACY-1',
+      'confirmation_code': 'enc:v1:old:BBBB',
+      'currency': 'USD',
+      'status': 'dormant',
+      'created_at_ms': now - 1000,
+      'updated_at_ms': now - 1000,
+    });
+
     const failingChannel = MethodChannel('test/foreign_keystore_fail');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(failingChannel, (call) async {
@@ -149,9 +168,19 @@ void main() {
       ),
     );
     final recovered = await foreignVault.listEntries();
-    expect(recovered, hasLength(1));
-    expect(recovered.first.lpaCode, 'LPA:1\$rsp.vodafone.co.uk\$SECRET-1');
-    expect(recovered.first.confirmationCode, isNull);
+    expect(recovered, hasLength(2));
+    final encryptedModern = recovered.firstWhere(
+      (e) => e.nickname == 'VOXI Encrypted',
+    );
+    expect(encryptedModern.lpaCode, isEmpty);
+    expect(encryptedModern.matchingId, isEmpty);
+    expect(encryptedModern.confirmationCode, isNull);
+
+    final legacyPlain = recovered.firstWhere(
+      (e) => e.nickname == 'VOXI Legacy Plain MatchingId',
+    );
+    expect(legacyPlain.lpaCode, 'LPA:1\$rsp.vodafone.co.uk\$LEGACY-1');
+    expect(legacyPlain.confirmationCode, isNull);
   });
 
   test('formatTelegramLedgerReply renders counts, balances, and commands', () {

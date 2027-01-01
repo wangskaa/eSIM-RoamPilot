@@ -91,7 +91,7 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
     this.hasPassportNotch = false,
   }) : successSolid = successSolid ?? const Color(0xFF047857),
        violet = violet ?? (isDark ? const Color(0xFFA78BFA) : const Color(0xFF7C3AED)),
-       cyan = cyan ?? (isDark ? const Color(0xFF22D3EE) : const Color(0xFF0284C7)),
+       cyan = cyan ?? (isDark ? const Color(0xFF22D3EE) : const Color(0xFF0369A1)),
        gold = gold ?? (isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309)),
        rose = rose ?? (isDark ? const Color(0xFFFB7185) : const Color(0xFFBE123C)),
        slate = slate ?? (isDark ? const Color(0xFF94A3B8) : const Color(0xFF475569)),
@@ -134,6 +134,7 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
   final Color success;
   final Color successSolid;
   final Color warning;
+  Color get warningSolid => const Color(0xFFB45309);
   final Color danger;
   Color get dangerSolid => const Color(0xFFDC2626);
   final Color info;
@@ -217,7 +218,7 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
         borderActive: const Color(0xFF6366F1),
         primary: const Color(0xFF818CF8),
         primarySolid: const Color(0xFF5B55F0),
-        onPrimary: const Color(0xFF080C16),
+        onPrimary: const Color(0xFFFFFFFF),
         secondary: const Color(0xFF2DD4BF),
         success: const Color(0xFF34D399),
         warning: const Color(0xFFFBBF24),
@@ -261,12 +262,12 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
       primarySolid: const Color(0xFF4F46E5),
       onPrimary: const Color(0xFFFFFFFF),
       secondary: const Color(0xFF0F766E),
-      success: const Color(0xFF059669),
+      success: const Color(0xFF047857),
       warning: const Color(0xFFB45309),
       danger: const Color(0xFFDC2626),
       info: const Color(0xFF0369A1),
       violet: const Color(0xFF7C3AED),
-      cyan: const Color(0xFF0284C7),
+      cyan: const Color(0xFF0369A1),
       gold: const Color(0xFFB45309),
       rose: const Color(0xFFBE123C),
       slate: const Color(0xFF475569),
@@ -470,8 +471,9 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
   }
 
   /// Ensures any dynamic carrier/plugin accent color meets >= 4.8:1 contrast
-  /// against [surface] across all hues (including bright yellow/cyan and deep navy).
-  Color clampReadableAccent(Color raw) {
+  /// against [onSurface] (defaults to [surface]) across all hues.
+  Color clampReadableAccent(Color raw, {Color? onSurface}) {
+    final bg = onSurface ?? surface;
     final hsl = HSLColor.fromColor(raw);
     final sat = hsl.saturation.clamp(isDark ? 0.35 : 0.45, 0.88);
     var light = hsl.lightness.clamp(
@@ -479,7 +481,7 @@ class PilotThemeTokens extends ThemeExtension<PilotThemeTokens> {
       isDark ? 0.90 : 0.36,
     );
     var candidate = hsl.withSaturation(sat).withLightness(light).toColor();
-    for (var step = 0; step < 16 && _contrast(candidate, surface) < 4.8; step++) {
+    for (var step = 0; step < 16 && _contrast(candidate, bg) < 4.8; step++) {
       light = isDark
           ? (light + 0.025).clamp(0.0, 0.96)
           : (light - 0.025).clamp(0.10, 1.0);

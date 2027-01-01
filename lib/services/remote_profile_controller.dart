@@ -1,5 +1,6 @@
 import 'dart:async' show unawaited;
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:logging/logging.dart';
 
@@ -21,7 +22,23 @@ import '../utils/error_codes.dart';
 import '../utils/foreground_card_session.dart';
 import '../utils/profile_tag_utils.dart';
 import '../utils/swallowed_error.dart';
+import '../vowifi/reader_lease.dart';
+import '../vowifi/session_owner.dart';
 import 'transfer_downloader.dart';
+
+class _LiveReaderSnapshot {
+  const _LiveReaderSnapshot({
+    this.profiles,
+    this.resourceInfo,
+    this.isEstkMax,
+    required this.revision,
+  });
+
+  final List<RemoteProfileEntry>? profiles;
+  final RemoteCardResourceInfo? resourceInfo;
+  final bool? isEstkMax;
+  final int revision;
+}
 
 enum _EstkSe1ProbeOutcome {
   supported,
@@ -108,15 +125,170 @@ abstract interface class RemoteProfileControl {
   Future<bool> reloadVowifi() async => false;
 }
 class LpaRemoteProfileControl implements RemoteProfileControl {
-  LpaRemoteProfileControl({Adapter? adapter})
-    : _adapter = adapter ?? CompositeAdapter() {
+  LpaRemoteProfileControl({
+    Adapter? adapter,
+    Future<List<ProfileMetadata>> Function()? metadataLoader,
+  }) : _adapter = adapter ?? CompositeAdapter(),
+       _metadataLoader = metadataLoader {
     _manager = ProfileManager(_adapter);
     for (final plugin in BuildPluginRegistry.createSessionPlugins()) {
       _manager.addSessionPlugin(plugin);
     }
   }
 
+  static final Map<String, _LiveReaderSnapshot> _liveSnapshots =
+      <String, _LiveReaderSnapshot>{};
+  static int _snapshotRevisionCounter = 0;
+
+  static String chipSlotForAid(String? aid) =>
+      aid?.trim().toUpperCase() == _estkAidSe1 ? 'SE1' : 'SE0';
+
+  static RemoteProfileEntry _toRemoteProfileStatic(EuiccProfile profile) =>
+      RemoteProfileEntry(
+        iccid: profile.iccid,
+        rawIccid: profile.rawIccid,
+        alias: profile.displayName,
+        enabled: profile.enabled,
+      );
+
+  static List<RemoteProfileEntry> _overlayVerifiedVoWifiActiveCard(
+    String readerId,
+    String chipSlot,
+    List<RemoteProfileEntry> entries,
+  ) {
+    if (chipSlot != 'SE0' || entries.isEmpty) return entries;
+    final verified = VoWifiSessionOwner.instance.activeCardForReader(readerId);
+    if (verified == null || !VoWifiSessionOwner.isLikelyIccid(verified.iccid)) {
+      return entries;
+    }
+    final verifiedKey = VoWifiSessionOwner.canonicalIccid(verified.iccid);
+    if (!entries.any(
+      (e) => VoWifiSessionOwner.canonicalIccid(e.iccid) == verifiedKey,
+    )) {
+      return entries;
+    }
+    return entries
+        .map(
+          (e) => RemoteProfileEntry(
+            iccid: e.iccid,
+            rawIccid: e.rawIccid,
+            alias: e.alias,
+            enabled: VoWifiSessionOwner.canonicalIccid(e.iccid) == verifiedKey,
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  static void primeLiveReaderSnapshot({
+    required String readerId,
+    String? workingAid,
+    List<EuiccProfile>? profiles,
+    String? eid,
+    int? freeNonVolatileMemoryBytes,
+    int? freeVolatileMemoryBytes,
+    bool? isEstkMax,
+  }) {
+    if (readerId.isEmpty) return;
+    final chipSlot = chipSlotForAid(workingAid);
+    final key = '$readerId|$chipSlot';
+    final prev = _liveSnapshots[key];
+    final mappedProfiles = profiles
+        ?.map(_toRemoteProfileStatic)
+        .toList(growable: false);
+    final cleanEid = (eid != null && eid.isNotEmpty) ? eid : null;
+    final mergedEid = cleanEid ?? prev?.resourceInfo?.eid;
+    final mergedNvm =
+        freeNonVolatileMemoryBytes ??
+        prev?.resourceInfo?.freeNonVolatileMemoryBytes;
+    final mergedRam =
+        freeVolatileMemoryBytes ?? prev?.resourceInfo?.freeVolatileMemoryBytes;
+    final hasResource =
+        mergedEid != null || mergedNvm != null || mergedRam != null;
+    _liveSnapshots[key] = _LiveReaderSnapshot(
+      profiles: mappedProfiles ?? prev?.profiles,
+      resourceInfo: hasResource
+          ? RemoteCardResourceInfo(
+              eid: mergedEid,
+              freeNonVolatileMemoryBytes: mergedNvm,
+              freeVolatileMemoryBytes: mergedRam,
+            )
+          : prev?.resourceInfo,
+      isEstkMax: isEstkMax ?? prev?.isEstkMax,
+      revision: ++_snapshotRevisionCounter,
+    );
+    if (cleanEid != null) {
+      unawaited(AppSettings().savePersistedEid(key, cleanEid));
+      if (chipSlot == 'SE0') {
+        unawaited(AppSettings().savePersistedEid(readerId, cleanEid));
+      }
+    }
+  }
+
+  static int _primeSnapshotFromRemoteEntries({
+    required String readerId,
+    String? workingAid,
+    List<RemoteProfileEntry>? profiles,
+    RemoteCardResourceInfo? resourceInfo,
+    bool? isEstkMax,
+  }) {
+    if (readerId.isEmpty) return _snapshotRevisionCounter;
+    final chipSlot = chipSlotForAid(workingAid);
+    final key = '$readerId|$chipSlot';
+    final prev = _liveSnapshots[key];
+    final cleanEid =
+        (resourceInfo?.eid != null && resourceInfo!.eid!.isNotEmpty)
+        ? resourceInfo.eid
+        : null;
+    final mergedEid = cleanEid ?? prev?.resourceInfo?.eid;
+    final mergedNvm =
+        resourceInfo?.freeNonVolatileMemoryBytes ??
+        prev?.resourceInfo?.freeNonVolatileMemoryBytes;
+    final mergedRam =
+        resourceInfo?.freeVolatileMemoryBytes ??
+        prev?.resourceInfo?.freeVolatileMemoryBytes;
+    final hasResource =
+        mergedEid != null || mergedNvm != null || mergedRam != null;
+    final rev = ++_snapshotRevisionCounter;
+    _liveSnapshots[key] = _LiveReaderSnapshot(
+      profiles: profiles != null
+          ? List<RemoteProfileEntry>.unmodifiable(profiles)
+          : prev?.profiles,
+      resourceInfo: hasResource
+          ? RemoteCardResourceInfo(
+              eid: mergedEid,
+              freeNonVolatileMemoryBytes: mergedNvm,
+              freeVolatileMemoryBytes: mergedRam,
+            )
+          : prev?.resourceInfo,
+      isEstkMax: isEstkMax ?? prev?.isEstkMax,
+      revision: rev,
+    );
+    if (cleanEid != null) {
+      unawaited(AppSettings().savePersistedEid(key, cleanEid));
+      if (chipSlot == 'SE0') {
+        unawaited(AppSettings().savePersistedEid(readerId, cleanEid));
+      }
+    }
+    return rev;
+  }
+
+  static void clearLiveReaderSnapshot(String readerId, {String? workingAid}) {
+    if (readerId.isEmpty) return;
+    if (workingAid != null) {
+      _liveSnapshots.remove('$readerId|${chipSlotForAid(workingAid)}');
+      return;
+    }
+    _liveSnapshots.remove('$readerId|SE0');
+    _liveSnapshots.remove('$readerId|SE1');
+  }
+
+  @visibleForTesting
+  static void clearAllLiveReaderSnapshots() {
+    _liveSnapshots.clear();
+  }
+
   final Adapter _adapter;
+  final Future<List<ProfileMetadata>> Function()? _metadataLoader;
   static final Logger _log = Logger('LpaRemoteProfileControl');
   late final ProfileManager _manager;
   final NetworkStatusService _networkStatus = const NetworkStatusService();
@@ -127,9 +299,12 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
   String? _cachedWorkingAid;
   DateTime? _profilesCachedAt;
   DateTime? _resourceCachedAt;
+  int _cachedProfilesRevision = 0;
+  int _cachedResourceRevision = 0;
   final Map<String, String> _lastOpenedAidByReader = {};
   final Map<String, String> _lastOpenedAtrByReader = {};
   final Map<String, String> _lastOpenedEidByReader = {};
+  final Map<String, String> _lastOpenedEidByReaderChip = {};
   final Map<String, bool> _estkSe1ProbeCache = {};
   @override
   String? get selectedReaderId => AppSettings().lastSelectedReader;
@@ -205,10 +380,32 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
 
   List<NetworkStatusSubscription> _lastSubscriptions =
       const <NetworkStatusSubscription>[];
+  int _ownForegroundHolds = 0;
+
+  void _beginOwnForegroundSession() {
+    _ownForegroundHolds++;
+    ForegroundCardSession.begin();
+  }
+
+  void _endOwnForegroundSession() {
+    if (_ownForegroundHolds > 0) _ownForegroundHolds--;
+    ForegroundCardSession.end();
+  }
+
+  bool get _isHeldByExternalForegroundSession =>
+      ForegroundCardSession.holdersCount > _ownForegroundHolds;
+
+  bool _isLeasedByVoWifi([Reader? reader]) =>
+      VoWifiReaderLease.isAdapterLeased(_adapter) ||
+      (reader != null && VoWifiReaderLease.isAdapterLeased(reader.source));
+
+  bool _shouldAvoidBlockingOnReader([Reader? reader]) =>
+      _isHeldByExternalForegroundSession || _isLeasedByVoWifi(reader);
 
   @override
   Future<List<RemoteProfileEntry>> listProfiles() async {
     final reader = await _selectedReader();
+    final avoidedBlocking = _shouldAvoidBlockingOnReader(reader);
     final profiles = await _readProfiles(reader);
     unawaited(
       PhysicalSimSlotService.instance.markReaderEuiccState(
@@ -216,26 +413,46 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
         isEuicc: true,
       ),
     );
-    _cachedProfiles = profiles;
-    _cachedReaderId = reader.id;
-    _cachedWorkingAid = _manager.getWorkingAid(reader.id)?.toUpperCase();
-    _profilesCachedAt = DateTime.now();
+    if (!avoidedBlocking) {
+      final workingAid = _manager.getWorkingAid(reader.id)?.toUpperCase();
+      _cachedProfiles = profiles;
+      _cachedReaderId = reader.id;
+      _cachedWorkingAid = workingAid;
+      _profilesCachedAt = DateTime.now();
+      if (identical(_adapter, CompositeAdapter())) {
+        _cachedProfilesRevision = _primeSnapshotFromRemoteEntries(
+          readerId: reader.id,
+          workingAid: workingAid,
+          profiles: profiles,
+          resourceInfo: _cachedReaderId == reader.id ? _cachedResourceInfo : null,
+        );
+      } else {
+        _cachedProfilesRevision = _snapshotRevisionCounter;
+      }
+    }
     return profiles;
   }
   @override
   Future<void> enableProfile(String iccid) async {
-    ForegroundCardSession.begin();
+    if (_isHeldByExternalForegroundSession || _isLeasedByVoWifi()) {
+      throw const ReaderBusyException();
+    }
+    _beginOwnForegroundSession();
     try {
       final reader = await _selectedReader();
       _syncEstkWorkingAidFromSettings(reader.id);
       final currentWorkingAid = _manager.getWorkingAid(reader.id)?.toUpperCase();
+      final liveSnap =
+          _liveSnapshots['${reader.id}|${chipSlotForAid(currentWorkingAid)}'];
       final now = DateTime.now();
       final profiles = (_cachedProfiles != null &&
               _cachedReaderId == reader.id &&
               _adapter.connectedReader?.id == reader.id &&
               _cachedWorkingAid == currentWorkingAid &&
               _profilesCachedAt != null &&
-              now.difference(_profilesCachedAt!) < const Duration(seconds: 10))
+              now.difference(_profilesCachedAt!) < const Duration(seconds: 10) &&
+              (liveSnap == null ||
+                  liveSnap.revision <= _cachedProfilesRevision))
           ? _cachedProfiles!
           : await _readProfiles(reader);
       final candidates = profiles.where((profile) => profile.iccid == iccid).toList();
@@ -252,6 +469,7 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
           }
         });
         _cachedProfiles = null;
+        clearLiveReaderSnapshot(reader.id, workingAid: currentWorkingAid);
         return;
       }
 
@@ -297,6 +515,7 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
       try {
         await submitEnable();
         _cachedProfiles = null;
+        clearLiveReaderSnapshot(reader.id, workingAid: currentWorkingAid);
         return;
       } catch (error) {
         if (!_isTransientSwitchError(error)) rethrow;
@@ -320,6 +539,7 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
           final current = await _readProfiles(reader);
           if (current.where((p) => p.iccid == target.iccid).firstOrNull?.enabled == true) {
             _cachedProfiles = null;
+            clearLiveReaderSnapshot(reader.id, workingAid: currentWorkingAid);
             return;
           }
         } catch (readError) {
@@ -327,9 +547,10 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
         }
         await submitEnable();
         _cachedProfiles = null;
+        clearLiveReaderSnapshot(reader.id, workingAid: currentWorkingAid);
       }
     } finally {
-      ForegroundCardSession.end();
+      _endOwnForegroundSession();
     }
   }
 
@@ -339,7 +560,10 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
     String? confirmationCode,
     void Function(String message)? onStatus,
   }) async {
-    ForegroundCardSession.begin();
+    if (_isHeldByExternalForegroundSession || _isLeasedByVoWifi()) {
+      throw const ReaderBusyException();
+    }
+    _beginOwnForegroundSession();
     try {
       final reader = await _selectedReader();
       _syncEstkWorkingAidFromSettings(reader.id);
@@ -361,15 +585,22 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
       _cachedProfiles = null;
       _cachedResourceInfo = null;
       _resourceCachedAt = null;
+      clearLiveReaderSnapshot(
+        reader.id,
+        workingAid: _manager.getWorkingAid(reader.id),
+      );
       return result.iccid ?? '';
     } finally {
-      ForegroundCardSession.end();
+      _endOwnForegroundSession();
     }
   }
 
   @override
   Future<void> deleteProfile(String iccid) async {
-    ForegroundCardSession.begin();
+    if (_isHeldByExternalForegroundSession || _isLeasedByVoWifi()) {
+      throw const ReaderBusyException();
+    }
+    _beginOwnForegroundSession();
     try {
       final reader = await _selectedReader();
       final profiles = await _readProfiles(reader);
@@ -421,8 +652,12 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
       _cachedProfiles = null;
       _cachedResourceInfo = null;
       _resourceCachedAt = null;
+      clearLiveReaderSnapshot(
+        reader.id,
+        workingAid: _manager.getWorkingAid(reader.id),
+      );
     } finally {
-      ForegroundCardSession.end();
+      _endOwnForegroundSession();
     }
   }
 
@@ -431,13 +666,16 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
     final settings = AppSettings();
     if (!settings.notifProcessAfterSwitch ||
         !settings.isAnyNotificationProcessingEnabled ||
-        ForegroundCardSession.isOpen) {
+        _shouldAvoidBlockingOnReader()) {
       return;
     }
     try {
       final reader = await _selectedReader();
+      if (_shouldAvoidBlockingOnReader(reader)) {
+        return;
+      }
       await _adapter.runExclusive(() async {
-        if (ForegroundCardSession.isOpen) return;
+        if (_shouldAvoidBlockingOnReader(reader)) return;
         await _adapter.connect(reader);
         final channel = await _openVerifiedSessionLocked(reader);
         try {
@@ -475,23 +713,56 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
       final reader = await _selectedReader();
       _syncEstkWorkingAidFromSettings(reader.id);
       final currentWorkingAid = _manager.getWorkingAid(reader.id)?.toUpperCase();
+      final chipSlot = chipSlotForAid(currentWorkingAid);
+      final snap = _liveSnapshots['${reader.id}|$chipSlot'];
       final now = DateTime.now();
       if (_cachedResourceInfo != null &&
           _cachedReaderId == reader.id &&
           _cachedWorkingAid == currentWorkingAid &&
           _resourceCachedAt != null &&
-          now.difference(_resourceCachedAt!) < const Duration(seconds: 30)) {
+          now.difference(_resourceCachedAt!) < const Duration(seconds: 30) &&
+          (snap?.resourceInfo == null ||
+              snap!.revision <= _cachedResourceRevision)) {
         return _cachedResourceInfo!;
+      }
+      if (_shouldAvoidBlockingOnReader(reader)) {
+        final hasCached =
+            _cachedResourceInfo != null &&
+            _cachedReaderId == reader.id &&
+            chipSlotForAid(_cachedWorkingAid) == chipSlot;
+        if (snap?.resourceInfo != null &&
+            (!hasCached || snap!.revision > _cachedResourceRevision)) {
+          return snap!.resourceInfo!;
+        }
+        if (hasCached) {
+          return _cachedResourceInfo!;
+        }
+        if (snap?.resourceInfo != null) return snap!.resourceInfo!;
+        final fallbackEid = _resolveFallbackEid(reader, chipSlot);
+        if (fallbackEid != null && fallbackEid.isNotEmpty) {
+          return RemoteCardResourceInfo(eid: fallbackEid);
+        }
+        return const RemoteCardResourceInfo();
       }
       return await _adapter.runExclusive(() async {
         await _adapter.connect(reader);
         final channel = await _openVerifiedSessionLocked(reader);
         try {
           final info = await _readResourceInfoOnChannel(channel);
+          final resolvedAid = _manager.getWorkingAid(reader.id)?.toUpperCase();
           _cachedResourceInfo = info;
           _cachedReaderId = reader.id;
-          _cachedWorkingAid = _manager.getWorkingAid(reader.id)?.toUpperCase();
+          _cachedWorkingAid = resolvedAid;
           _resourceCachedAt = DateTime.now();
+          if (identical(_adapter, CompositeAdapter())) {
+            _cachedResourceRevision = _primeSnapshotFromRemoteEntries(
+              readerId: reader.id,
+              workingAid: resolvedAid,
+              resourceInfo: info,
+            );
+          } else {
+            _cachedResourceRevision = _snapshotRevisionCounter;
+          }
           final openedAid = channel.aid?.toUpperCase();
           if (openedAid != null && openedAid.isNotEmpty) {
             _recordLastOpenedChannel(
@@ -519,7 +790,10 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
   Future<void> renameProfile(String iccid, String nickname) async {
     final trimmed = nickname.trim();
     if (trimmed.isEmpty) throw StateError('invalid_nickname');
-    ForegroundCardSession.begin();
+    if (_isHeldByExternalForegroundSession || _isLeasedByVoWifi()) {
+      throw const ReaderBusyException();
+    }
+    _beginOwnForegroundSession();
     try {
       final reader = await _selectedReader();
       await _adapter.runExclusive(() async {
@@ -574,8 +848,12 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
         }
       });
       _cachedProfiles = null;
+      clearLiveReaderSnapshot(
+        reader.id,
+        workingAid: _manager.getWorkingAid(reader.id),
+      );
     } finally {
-      ForegroundCardSession.end();
+      _endOwnForegroundSession();
     }
   }
 
@@ -597,7 +875,10 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
     _lastOpenedAidByReader.remove(readerId);
     _lastOpenedAtrByReader.remove(readerId);
     _lastOpenedEidByReader.remove(readerId);
+    _lastOpenedEidByReaderChip.remove('$readerId|SE0');
+    _lastOpenedEidByReaderChip.remove('$readerId|SE1');
     _clearCachedDataForReader(readerId);
+    clearLiveReaderSnapshot(readerId);
   }
 
   void _recordLastOpenedChannel(
@@ -618,8 +899,10 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
       _lastOpenedAtrByReader.remove(readerId);
     }
     final normalizedEid = eid?.toUpperCase();
+    final chipKey = '$readerId|${chipSlotForAid(normalizedAid)}';
     if (normalizedEid != null && normalizedEid.isNotEmpty) {
       _lastOpenedEidByReader[readerId] = normalizedEid;
+      _lastOpenedEidByReaderChip[chipKey] = normalizedEid;
       if (_adapter.connectedReader?.id == readerId) {
         _adapter.currentEid = normalizedEid;
       }
@@ -632,6 +915,7 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
       }
     } else {
       _lastOpenedEidByReader.remove(readerId);
+      _lastOpenedEidByReaderChip.remove(chipKey);
     }
   }
 
@@ -668,13 +952,21 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
 
   String? _syncEstkWorkingAidFromSettings(String readerId) {
     final connected = _adapter.connectedReader?.id == readerId;
-    final atr = connected ? (_adapter.lastAtr ?? '').toUpperCase() : '';
+    final liveAtr = connected ? (_adapter.lastAtr ?? '').toUpperCase() : '';
+    final rememberedAtr = (_lastOpenedAtrByReader[readerId] ?? '').toUpperCase();
+    final atr = liveAtr.isNotEmpty
+        ? liveAtr
+        : (!connected ? rememberedAtr : '');
     final atrKey = atr.isNotEmpty ? atr : _noAtrFallbackKey;
-    final persisted = connected
-        ? AppSettings().getPreferredEstkAid(readerId, atrKey)?.toUpperCase()
-        : AppSettings()
-              .getPreferredEstkAid(readerId, _noAtrFallbackKey)
-              ?.toUpperCase();
+    final persisted =
+        (AppSettings().getPreferredEstkAid(readerId, atrKey) ??
+                (!connected && atrKey != _noAtrFallbackKey
+                    ? AppSettings().getPreferredEstkAid(
+                        readerId,
+                        _noAtrFallbackKey,
+                      )
+                    : null))
+            ?.toUpperCase();
     final currentWorking = _manager.getWorkingAid(readerId)?.toUpperCase();
     if (persisted != null &&
         (persisted == _estkAidSe0 || persisted == _estkAidSe1)) {
@@ -696,6 +988,13 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
         _resourceCachedAt = null;
       }
       return persisted;
+    }
+    if (connected && _hasAtrChangedForReader(readerId)) {
+      _invalidateLastOpenedCache(readerId);
+      if (currentWorking == _estkAidSe0 || currentWorking == _estkAidSe1) {
+        _manager.clearWorkingAid(readerId);
+      }
+      return null;
     }
     if (currentWorking == _estkAidSe0 || currentWorking == _estkAidSe1) {
       return currentWorking;
@@ -782,7 +1081,7 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
       } finally {
         try {
           await probe.close();
-        } catch (_) {}
+        } catch (e, st) { logSwallowed(_log, '_probeEstkSe1Locked', e, st); }
       }
     } catch (error) {
       return _isDefinitiveAidNotFoundError(error)
@@ -794,9 +1093,15 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
   Future<bool> _detectEstkOnReader(Reader reader) async {
     if (reader.source is SeHalAdapter) return false;
     if (reader.isEstkMax) return true;
+    final avoidBlocking = _shouldAvoidBlockingOnReader(reader);
+    if (avoidBlocking &&
+        (_liveSnapshots['${reader.id}|SE0']?.isEstkMax == true ||
+            _liveSnapshots['${reader.id}|SE1']?.isEstkMax == true)) {
+      return true;
+    }
 
     if (_adapter.connectedReader?.id != reader.id &&
-        !ForegroundCardSession.isOpen &&
+        !_shouldAvoidBlockingOnReader(reader) &&
         reader.id.toLowerCase().startsWith('omapi:')) {
       // Lightweight session connect for local built-in OMAPI slots when no
       // card transaction is running. Never auto-connect BLE or remote readers.
@@ -804,7 +1109,7 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
         await _adapter.runExclusive(() async {
           await _adapter.connect(reader);
         });
-      } catch (_) {}
+      } catch (e, st) { logSwallowed(_log, '_detectEstkOnReader', e, st); }
     }
 
     final connected = _adapter.connectedReader?.id == reader.id;
@@ -824,9 +1129,13 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
       return true;
     }
 
-    final candidateEid = atrChanged
+    final candidateEid = (atrChanged && !avoidBlocking)
         ? null
-        : ((_cachedReaderId == reader.id ? _cachedResourceInfo?.eid : null) ??
+        : ((avoidBlocking
+                  ? (_liveSnapshots['${reader.id}|SE0']?.resourceInfo?.eid ??
+                        _liveSnapshots['${reader.id}|SE1']?.resourceInfo?.eid)
+                  : null) ??
+              (_cachedReaderId == reader.id ? _cachedResourceInfo?.eid : null) ??
               (connected ? _adapter.currentEid : null) ??
               reader.eid ??
               AppSettings().getPersistedEid(reader.id));
@@ -838,7 +1147,7 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
     // standard/masked ATR that does not contain "estk". Probe SE1 AID once per
     // reader/ATR/EID when ATR is available; when ATR is empty, re-probe the
     // live card because ATR cannot detect hot-swaps.
-    if (!ForegroundCardSession.isOpen &&
+    if (!_shouldAvoidBlockingOnReader(reader) &&
         reader.id.toLowerCase().startsWith('omapi:')) {
       final canCacheInitialProbe = atr.isNotEmpty;
       final initialProbeKey = '${reader.id}|$atr|${candidateEid ?? ''}';
@@ -913,8 +1222,12 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
     Reader current, {
     required bool isSe1,
   }) async {
+    if (_shouldAvoidBlockingOnReader(current)) {
+      throw const ReaderBusyException();
+    }
     final targetAid = isSe1 ? _estkAidSe1 : _estkAidSe0;
     final previousAid = _manager.getWorkingAid(current.id);
+    _beginOwnForegroundSession();
     try {
       await _adapter.runExclusive(() async {
         await _adapter.connect(current);
@@ -930,7 +1243,7 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
           String? openedEid;
           try {
             openedEid = await _manager.getEid(useChannel: channel);
-          } catch (_) {}
+          } catch (e, st) { logSwallowed(_log, '_selectEstkChip', e, st); }
           _recordLastOpenedChannel(
             current.id,
             aid: targetAid,
@@ -939,7 +1252,7 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
         } finally {
           try {
             await channel.close();
-          } catch (_) {}
+          } catch (e, st) { logSwallowed(_log, '_selectEstkChip', e, st); }
         }
       });
     } catch (_) {
@@ -954,6 +1267,8 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
       _profilesCachedAt = null;
       _resourceCachedAt = null;
       rethrow;
+    } finally {
+      _endOwnForegroundSession();
     }
     final atr = _adapter.connectedReader?.id == current.id
         ? _adapter.lastAtr
@@ -981,7 +1296,9 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
       try {
         final current = await _selectedReader();
         selectedId = current.id;
-      } catch (_) {}
+      } catch (e, st) {
+        logSwallowed(_log, 'listReaders.selectedReader', e, st);
+      }
     }
     final entries = readers
         .map(
@@ -1120,12 +1437,12 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
     int? freeRam;
     try {
       eid = await _manager.getEid(useChannel: channel);
-    } catch (_) {}
+    } catch (e, st) { logSwallowed(_log, '_readResourceInfoOnChannel', e, st); }
     try {
       final info2 = await _manager.getEuiccInfo2(useChannel: channel);
       freeNvm = info2.extCardResource?.freeNonVolatileMemory;
       freeRam = info2.extCardResource?.freeVolatileMemory;
-    } catch (_) {}
+    } catch (e, st) { logSwallowed(_log, '_readResourceInfoOnChannel', e, st); }
     return RemoteCardResourceInfo(
       eid: eid,
       freeNonVolatileMemoryBytes: freeNvm,
@@ -1153,7 +1470,7 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
     // unavailability.
     try {
       await channel.close();
-    } catch (_) {}
+    } catch (e, st) { logSwallowed(_log, '_openVerifiedSessionLocked', e, st); }
 
     final outcome = await _probeEstkSe1Locked(
       reader,
@@ -1185,7 +1502,7 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
       if (se1Channel.aid?.toUpperCase() != _estkAidSe1) {
         try {
           await se1Channel.close();
-        } catch (_) {}
+        } catch (e, st) { logSwallowed(_log, '_openVerifiedSessionLocked', e, st); }
         throw AppException(
           AppErrorCode.ERROR_OMAPI_CHANNEL_OPEN_FAILED,
           message: 'Selected SE1 chip channel did not open SE1',
@@ -1204,8 +1521,140 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
     );
   }
 
+  String? _resolveFallbackEid(Reader reader, String chipSlot) {
+    final snapEid = _liveSnapshots['${reader.id}|$chipSlot']?.resourceInfo?.eid;
+    if (snapEid != null && snapEid.isNotEmpty) return snapEid;
+    final slotPersisted = AppSettings().getPersistedEid('${reader.id}|$chipSlot');
+    if (slotPersisted != null && slotPersisted.isNotEmpty) return slotPersisted;
+    final lastOpenedChipEid =
+        _lastOpenedEidByReaderChip['${reader.id}|$chipSlot'];
+    if (lastOpenedChipEid != null && lastOpenedChipEid.isNotEmpty) {
+      return lastOpenedChipEid;
+    }
+    if (chipSlot == 'SE1') return null;
+    if (reader.eid != null &&
+        reader.eid!.isNotEmpty &&
+        chipSlotForAid(reader.aid) == 'SE0') {
+      return reader.eid;
+    }
+    return AppSettings().getPersistedEid(reader.id);
+  }
+
+  Future<List<RemoteProfileEntry>?> _readPersistedMetadataFallback(
+    Reader reader,
+    String chipSlot,
+  ) async {
+    final activeCard = chipSlot == 'SE0'
+        ? VoWifiSessionOwner.instance.activeCardForReader(reader.id)
+        : null;
+    var candidateEid = _resolveFallbackEid(reader, chipSlot);
+    if ((candidateEid == null || candidateEid.isEmpty) && activeCard == null) {
+      return null;
+    }
+    try {
+      final loader = _metadataLoader;
+      final allMeta = loader != null
+          ? await loader()
+          : await (await ProfileMetadataService.getInstance()).getAllProfiles();
+      if ((candidateEid == null || candidateEid.isEmpty) && activeCard != null) {
+        final verifiedKey = VoWifiSessionOwner.canonicalIccid(activeCard.iccid);
+        candidateEid = allMeta
+            .where(
+              (m) =>
+                  VoWifiSessionOwner.canonicalIccid(m.iccid) == verifiedKey &&
+                  m.eid != null &&
+                  m.eid!.isNotEmpty,
+            )
+            .map((m) => m.eid)
+            .firstOrNull;
+      }
+      if (candidateEid == null || candidateEid.isEmpty) return null;
+      final targetEidUpper = candidateEid.toUpperCase();
+      final matched = allMeta
+          .where((m) => (m.eid ?? '').toUpperCase() == targetEidUpper)
+          .toList(growable: false);
+      if (matched.isEmpty) return null;
+      final verifiedActiveKey =
+          (activeCard != null && VoWifiSessionOwner.isLikelyIccid(activeCard.iccid))
+          ? VoWifiSessionOwner.canonicalIccid(activeCard.iccid)
+          : null;
+      final hasVerifiedInMatched =
+          verifiedActiveKey != null &&
+          matched.any(
+            (m) =>
+                VoWifiSessionOwner.canonicalIccid(m.iccid) == verifiedActiveKey,
+          );
+      return matched
+          .map(
+            (m) => RemoteProfileEntry(
+              iccid: m.iccid,
+              rawIccid: m.iccid,
+              alias: m.displayName,
+              enabled: hasVerifiedInMatched
+                  ? VoWifiSessionOwner.canonicalIccid(m.iccid) ==
+                        verifiedActiveKey
+                  : (m.enabled == true),
+            ),
+          )
+          .toList(growable: false);
+    } catch (e, st) {
+      logSwallowed(_log, '_readPersistedMetadataFallback', e, st);
+      return null;
+    }
+  }
+
   Future<List<RemoteProfileEntry>> _readProfiles(Reader reader) async {
     _syncEstkWorkingAidFromSettings(reader.id);
+    if (_shouldAvoidBlockingOnReader(reader)) {
+      final currentWorkingAid = _manager.getWorkingAid(reader.id)?.toUpperCase();
+      final chipSlot = chipSlotForAid(currentWorkingAid);
+      final snap = _liveSnapshots['${reader.id}|$chipSlot'];
+      final hasCached =
+          _cachedProfiles != null &&
+          _cachedReaderId == reader.id &&
+          chipSlotForAid(_cachedWorkingAid) == chipSlot;
+      if (snap?.profiles != null &&
+          (!hasCached || snap!.revision > _cachedProfilesRevision)) {
+        return _overlayVerifiedVoWifiActiveCard(
+          reader.id,
+          chipSlot,
+          snap!.profiles!,
+        );
+      }
+      if (hasCached) {
+        return _overlayVerifiedVoWifiActiveCard(
+          reader.id,
+          chipSlot,
+          _cachedProfiles!,
+        );
+      }
+      if (snap?.profiles != null) {
+        return _overlayVerifiedVoWifiActiveCard(
+          reader.id,
+          chipSlot,
+          snap!.profiles!,
+        );
+      }
+      final syncedOwnerProfiles = VoWifiSessionOwner.instance
+          .syncedProfilesForReader(reader.id, workingAid: currentWorkingAid);
+      if (syncedOwnerProfiles != null && syncedOwnerProfiles.isNotEmpty) {
+        return syncedOwnerProfiles
+            .map(
+              (p) => RemoteProfileEntry(
+                iccid: p.iccid,
+                rawIccid: p.iccid,
+                alias: p.alias.trim().isEmpty ? 'Unknown Profile' : p.alias,
+                enabled: p.enabled,
+              ),
+            )
+            .toList(growable: false);
+      }
+      final persisted = await _readPersistedMetadataFallback(reader, chipSlot);
+      if (persisted != null && persisted.isNotEmpty) {
+        return persisted;
+      }
+      throw const ReaderBusyException();
+    }
     return _adapter.runExclusive(() async {
       await _adapter.connect(reader);
       final channel = await _openVerifiedSessionLocked(reader);
@@ -1230,10 +1679,27 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
           await AppSettings().markAsEstkMax(eid);
         }
         result = profiles.map(_toRemoteProfile).toList(growable: false);
+        if (identical(_adapter, CompositeAdapter())) {
+          final rev = _primeSnapshotFromRemoteEntries(
+            readerId: reader.id,
+            workingAid:
+                _manager.getWorkingAid(reader.id)?.toUpperCase() ?? openedAid,
+            profiles: result,
+            resourceInfo: _cachedResourceInfo,
+            isEstkMax: isEstkAid ? true : null,
+          );
+          _cachedProfilesRevision = rev;
+          _cachedResourceRevision = rev;
+        } else {
+          _cachedProfilesRevision = _snapshotRevisionCounter;
+          _cachedResourceRevision = _snapshotRevisionCounter;
+        }
       } finally {
         try {
           await channel.close();
-        } catch (_) {}
+        } catch (e, st) {
+          logSwallowed(_log, '_readProfiles channel.close', e, st);
+        }
       }
       if (!isEstkAid && liveAtr.isEmpty) {
         final savedNoAtrAid = AppSettings()
@@ -1287,7 +1753,7 @@ class LpaRemoteProfileControl implements RemoteProfileControl {
           if (first) {
             try {
               await _adapter.disconnect();
-            } catch (_) {}
+            } catch (e, st) { logSwallowed(_log, '_waitForSecureElement', e, st); }
           }
           await _adapter.connect(reader);
         });

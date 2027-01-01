@@ -30,6 +30,12 @@ class VoWifiReaderLease {
   final Object _batchZoneKey = Object();
   Object? _activeBatch;
 
+  static final Set<Adapter> _leasedAdapters = Set<Adapter>.identity();
+
+  /// True while an active long-lived VoWiFi lease reserves [adapter].
+  static bool isAdapterLeased(Adapter adapter) =>
+      _leasedAdapters.contains(adapter);
+
   static Future<VoWifiReaderLease> acquire(
     Adapter adapter,
     Reader reader,
@@ -68,6 +74,9 @@ class VoWifiReaderLease {
           await ccid.invokeMethod<void>('beginSession', reader.name);
         }
         try {
+          _leasedAdapters
+            ..add(adapter)
+            ..add(source);
           final lease = VoWifiReaderLease._(
             reader,
             source,
@@ -83,6 +92,9 @@ class VoWifiReaderLease {
           ready.complete(lease);
           await release.future;
         } finally {
+          _leasedAdapters
+            ..remove(adapter)
+            ..remove(source);
           if (source is CoordinatedReaderMaintenance) {
             (source as CoordinatedReaderMaintenance).setMaintenanceRunner(null);
           }

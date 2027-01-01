@@ -67,16 +67,18 @@ class ActionButton extends StatelessWidget {
       label: label,
       child: Tooltip(
         message: label,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 42, minHeight: 44),
-          child: Center(
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(radius),
-                onTap: isLoading ? null : onPressed,
-                onLongPress: isLoading ? null : onLongPress,
-                child: Ink(
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(radius),
+            onTap: isLoading ? null : onPressed,
+            onLongPress: isLoading ? null : onLongPress,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              child: Center(
+                widthFactor: 1.0,
+                heightFactor: 1.0,
+                child: Container(
                   height: boxHeight,
                   width: showInlineLabel ? null : boxHeight,
                   padding: showInlineLabel
@@ -157,7 +159,7 @@ class ActionButton extends StatelessWidget {
                               vertical: 1,
                             ),
                             decoration: BoxDecoration(
-                              color: tokens.danger,
+                              color: tokens.dangerSolid,
                               borderRadius: BorderRadius.circular(99),
                               border: Border.all(
                                 color: tokens.cockpitSurface,
@@ -173,7 +175,7 @@ class ActionButton extends StatelessWidget {
                                 badgeCount > 99 ? '99+' : '$badgeCount',
                                 style: tokens.tabularStyle(
                                   color: tokens.switchThumbOn,
-                                  fontSize: 9.5,
+                                  fontSize: 10,
                                   fontWeight: FontWeight.w800,
                                 ),
                               ),

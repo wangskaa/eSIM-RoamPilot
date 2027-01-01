@@ -23,8 +23,9 @@ type UDPRelay struct {
 	// rwMu 保护 relayConn 的读写互斥（UDP socket 并发读写本身安全，
 	// 但 SendTo/ReadFrom 与 Close 之间的竞态需要保护）。
 	// 注意：ReadFrom 不能持有 mu 做 30 秒阻塞读，否则 SendTo/Close 会被卡死。
-	mu     sync.Mutex
-	closed bool
+	mu            sync.Mutex
+	closed        bool
+	controlClosed bool
 }
 
 // NewUDPRelay 建立 SOCKS5 UDP 关联。
@@ -169,11 +170,34 @@ func NewUDPRelay(proxyAddr string) (*UDPRelay, error) {
 		return nil, fmt.Errorf("socks5 clear handshake deadline: %w", err)
 	}
 
-	return &UDPRelay{
+	relay := &UDPRelay{
 		proxyAddr:  proxyAddr,
 		relayConn:  relayUDP,
 		clientConn: tcpConn,
-	}, nil
+	}
+	go relay.watchControlConn(tcpConn)
+	return relay, nil
+}
+
+// IsControlClosed reports whether the SOCKS5 TCP control connection terminated
+// unexpectedly (RFC 1928 §7), invalidating the UDP association.
+func (r *UDPRelay) IsControlClosed() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.controlClosed
+}
+
+func (r *UDPRelay) watchControlConn(conn net.Conn) {
+	if conn == nil {
+		return
+	}
+	_, _ = io.Copy(io.Discard, conn)
+	r.mu.Lock()
+	if !r.closed {
+		r.controlClosed = true
+	}
+	r.mu.Unlock()
+	_ = r.Close()
 }
 
 // SendTo 通过 SOCKS5 UDP 关联发送数据到目标地址。

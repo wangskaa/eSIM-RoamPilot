@@ -30,6 +30,14 @@ class SmsRelayPlugin :
 
         /** Only one resend sweep may be outstanding at a time. */
         private val retryInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        internal fun shouldStopServiceOnCancelRevert(
+            gatewayEnabled: Boolean,
+            smsEnabled: Boolean,
+        ): Boolean = GatewayBootReceiver.shouldStopServiceAfterDisable(
+            gatewayEnabled = gatewayEnabled,
+            smsEnabled = smsEnabled,
+        )
     }
 
     private var appContext: Context? = null
@@ -483,7 +491,7 @@ class SmsRelayPlugin :
      * either; otherwise `onDestroy` would immediately schedule a revival.
      */
     private fun stopBackgroundServiceIfIdle(context: Context) {
-        val stop = GatewayBootReceiver.shouldStopServiceAfterDisable(
+        val stop = shouldStopServiceOnCancelRevert(
             gatewayEnabled = SmsRelayStore.loadGateway(context).enabled,
             smsEnabled = runCatching { SmsRelayStore.load(context).enabled }.getOrDefault(false),
         )
@@ -516,7 +524,12 @@ class SmsRelayPlugin :
             result.error("unsupported", "Remote control is not included in this app variant", null)
             return
         }
-        GatewayAlarm.cancel(appContext!!)
+        val context = appContext ?: run {
+            result.error("unavailable", "Gateway is not ready", null)
+            return
+        }
+        GatewayAlarm.cancel(context)
+        stopBackgroundServiceIfIdle(context)
         result.success(null)
     }
 

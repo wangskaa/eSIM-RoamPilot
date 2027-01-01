@@ -6,6 +6,7 @@ import (
 	"github.com/1239t/swu-go/pkg/ipsec"
 	"github.com/1239t/swu-go/pkg/swu"
 	"net"
+	"proletarius.local/core/internal/vowifi/netguard"
 	"proletarius.local/core/internal/vowifi/socks5"
 	"strconv"
 	"sync"
@@ -61,7 +62,7 @@ func (t *proxyTransport) IKEPackets() <-chan []byte            { return t.ike }
 func (t *proxyTransport) ESPPackets() <-chan []byte            { return t.esp }
 func (t *proxyTransport) NetEventsChan() <-chan ipsec.NetEvent { return t.events }
 func (t *proxyTransport) SendIKE(data []byte) error {
-	if t.RemotePort() == 4500 {
+	if port := t.RemotePort(); port > 0 && port != 500 {
 		data = append(make([]byte, 4), data...)
 	}
 	return t.send(data)
@@ -116,20 +117,15 @@ func (t *proxyTransport) RemoteAddrString() string {
 func (t *proxyTransport) observeInboundEndpoint(srcIP net.IP, port int, isIKE bool) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.lockedIP != nil {
-		if srcIP != nil && !t.lockedIP.Equal(srcIP) {
-			return false
-		}
-	} else if isIKE && srcIP != nil && !srcIP.IsUnspecified() && !isProxyFakeIP(srcIP) {
-		// Pin the session to the specific ePDG cluster node that answered
-		// IKE_SA_INIT so subsequent IKE_AUTH / ESP packets never round-robin
-		// onto a sibling gateway via ATYP=DOMAINNAME.
-		t.lockedIP = append(net.IP(nil), srcIP...)
-	}
-	if port > 0 && port <= 65535 {
-		t.port = port
-	}
-	return true
+	var accept bool
+	t.lockedIP, t.port, accept = netguard.ObserveInboundEndpoint(
+		t.lockedIP,
+		t.port,
+		srcIP,
+		port,
+		isIKE,
+	)
+	return accept
 }
 func (t *proxyTransport) readLoop() {
 	defer t.wg.Done()

@@ -143,11 +143,12 @@ class StyledHeaderScaffold extends StatelessWidget {
       ],
     );
 
+    final mediaPad = MediaQuery.paddingOf(context);
     final Widget header = Container(
       padding: EdgeInsets.fromLTRB(
-        14,
-        (compact ? 6 : 8) + MediaQuery.paddingOf(context).top,
-        14,
+        14 + mediaPad.left,
+        (compact ? 6 : 8) + mediaPad.top,
+        14 + mediaPad.right,
         compact ? 6 : 10,
       ),
       decoration: BoxDecoration(
@@ -183,7 +184,11 @@ class StyledHeaderScaffold extends StatelessWidget {
               child: MediaQuery.removePadding(
                 context: context,
                 removeTop: true,
-                child: body,
+                child: SafeArea(
+                  top: false,
+                  bottom: false,
+                  child: body,
+                ),
               ),
             ),
           ],

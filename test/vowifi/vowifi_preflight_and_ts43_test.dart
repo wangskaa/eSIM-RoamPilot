@@ -356,7 +356,11 @@ void main() {
                 recordedFirstByte = true;
                 firstPayloadBytes.add(chunk.first);
               }
-              remote?.add(chunk);
+              if (remote == null) {
+                client.destroy();
+                return;
+              }
+              remote!.add(chunk);
               return;
             }
             buf.addAll(chunk);
@@ -393,8 +397,10 @@ void main() {
                   if (trailing.isNotEmpty) {
                     recordedFirstByte = true;
                     firstPayloadBytes.add(trailing.first);
+                    client.destroy();
+                    return;
                   }
-                  Future<void>.delayed(const Duration(milliseconds: 40), () {
+                  Future<void>.delayed(const Duration(milliseconds: 1500), () {
                     client.destroy();
                   });
                   return;

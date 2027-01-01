@@ -1,3 +1,4 @@
+import '../../utils/swallowed_error.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -54,9 +55,11 @@ class QrtrReaderAdapter extends BaseAdapter {
   /// The slot the connected reader stands for, if it stands for one.
   int? _slot;
 
-  /// Logical channels this adapter opened, by the channel number the modem
-  /// gave them.
-  final Map<int, _QrtrLogicalChannel> _channels = {};
+  /// Logical channels this adapter opened, keyed by `$slot:$channelNumber`.
+  final Map<String, _QrtrLogicalChannel> _channels = {};
+
+  static String _channelKey(int slot, int channelNumber) =>
+      '$slot:$channelNumber';
   // QRTR is optional; standard OMAPI and remote readers do not need Rust.
   Future<bool>? _rustInitialization;
 
@@ -144,7 +147,9 @@ class QrtrReaderAdapter extends BaseAdapter {
     } finally {
       try {
         await handle?.close();
-      } catch (_) {}
+      } catch (e, st) {
+        logSwallowed(_log, '_slotNumbers handle.close', e, st);
+      }
     }
   }
 
@@ -252,11 +257,13 @@ class QrtrReaderAdapter extends BaseAdapter {
         _handle = handle;
         _slots = _orderSlots(slots);
 
-        final card = _slots.firstWhere(
-          (slot) => slot.present,
-          orElse: () => _slots.first,
-        );
-        _atr = card.atr == null ? null : HexUtils.bytesToHex(card.atr!);
+        final card = _slot != null
+            ? _slots.where((slot) => slot.slot == _slot).firstOrNull
+            : _slots.firstWhere(
+                (slot) => slot.present,
+                orElse: () => _slots.first,
+              );
+        _atr = card?.atr == null ? null : HexUtils.bytesToHex(card!.atr!);
       } catch (_) {
         await handle.close();
         rethrow;
@@ -329,6 +336,12 @@ class QrtrReaderAdapter extends BaseAdapter {
         for (final aid in targetAids) {
           try {
             return await _openChannel(slot.slot, aid);
+          } on AppException catch (e) {
+            if (e.code == AppErrorCode.ERROR_CHANNEL_OPEN_FAILED) {
+              rethrow;
+            }
+            lastError = e;
+            _log.fine('Slot ${slot.slot}: $aid did not open: $e');
           } catch (e) {
             lastError = e;
             _log.fine('Slot ${slot.slot}: $aid did not open: $e');
@@ -354,9 +367,34 @@ class QrtrReaderAdapter extends BaseAdapter {
     final session = _requireSession();
     final aidBytes = HexUtils.hexToBytes(aid);
 
-    final channelNumber = await session.openChannel(slot: slot, aid: aidBytes);
+    var timedOut = false;
+    final openFuture = session.openChannel(slot: slot, aid: aidBytes);
+    unawaited(
+      openFuture.then(
+        (lateCh) async {
+          if (!timedOut) return;
+          try {
+            await session
+                .closeChannel(slot: slot, channel: lateCh)
+                .timeout(commandTimeout);
+          } catch (e, st) { logSwallowed(_log, '_openChannel', e, st); }
+        },
+        onError: (Object _) {},
+      ),
+    );
+
+    final channelNumber = await openFuture.timeout(
+      commandTimeout,
+      onTimeout: () {
+        timedOut = true;
+        throw AppException(
+          AppErrorCode.ERROR_CHANNEL_OPEN_FAILED,
+          message: 'The modem did not answer openChannel on slot $slot',
+        );
+      },
+    );
     final channel = _QrtrLogicalChannel(this, slot, channelNumber, aid);
-    _channels[channelNumber] = channel;
+    _channels[_channelKey(slot, channelNumber)] = channel;
 
     _log.info('Slot $slot: logical channel $channelNumber opened for $aid');
     return channel;
@@ -393,18 +431,24 @@ class QrtrReaderAdapter extends BaseAdapter {
     return response;
   }
 
-  Future<void> closeLogicalChannel(int channelNumber) async {
-    final channel = _channels.remove(channelNumber);
-    if (channel == null) return;
+  Future<void> _closeLogicalChannelInstance(
+    _QrtrLogicalChannel target,
+  ) async {
+    return runExclusive(() async {
+      final key = _channelKey(target.slot, target.channelNumber);
+      if (!identical(_channels[key], target)) return;
+      _channels.remove(key);
 
-    try {
-      await _requireSession().closeChannel(
-        slot: channel.slot,
-        channel: channelNumber,
-      );
-    } catch (e) {
-      _log.warning('Failed to close logical channel $channelNumber: $e');
-    }
+      try {
+        await _requireSession()
+            .closeChannel(slot: target.slot, channel: target.channelNumber)
+            .timeout(commandTimeout);
+      } catch (e) {
+        _log.warning(
+          'Failed to close logical channel ${target.channelNumber} on slot ${target.slot}: $e',
+        );
+      }
+    });
   }
 
   @override
@@ -522,5 +566,5 @@ class _QrtrLogicalChannel implements Channel {
   }
 
   @override
-  Future<void> close() => _adapter.closeLogicalChannel(channelNumber);
+  Future<void> close() => _adapter._closeLogicalChannelInstance(this);
 }

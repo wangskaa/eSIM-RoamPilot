@@ -62,11 +62,12 @@ Future<void> showUpdateDialog(BuildContext context, UpdateInfo update) async {
                   )) {
                 ScaffoldMessenger.of(dialogContext).showSnackBar(
                   SnackBar(
-                    backgroundColor: tokens.danger,
+                    backgroundColor: tokens.dangerSolid,
                     content: Text(
                       isZh
                           ? '更新源缺少有效的 SHA-256 校验摘要或下载地址不受信任，已拒绝安装'
                           : 'Update rejected: missing valid SHA-256 digest or untrusted download URL.',
+                      style: TextStyle(color: tokens.onPrimary),
                     ),
                   ),
                 );
@@ -95,11 +96,12 @@ Future<void> showUpdateDialog(BuildContext context, UpdateInfo update) async {
                   setDialogState(() => downloading = false);
                   ScaffoldMessenger.of(dialogContext).showSnackBar(
                     SnackBar(
-                      backgroundColor: tokens.warning,
+                      backgroundColor: tokens.warningSolid,
                       content: Text(
                         isZh
                             ? '请先开启「允许安装未知应用」权限后再次点击更新'
                             : 'Please grant "Install unknown apps" permission first, then tap Update again.',
+                        style: TextStyle(color: tokens.onPrimary),
                       ),
                     ),
                   );
@@ -112,11 +114,12 @@ Future<void> showUpdateDialog(BuildContext context, UpdateInfo update) async {
                 setDialogState(() => downloading = false);
                 ScaffoldMessenger.of(dialogContext).showSnackBar(
                   SnackBar(
-                    backgroundColor: tokens.danger,
+                    backgroundColor: tokens.dangerSolid,
                     content: Text(
                       isZh
                           ? '更新包校验或下载失败（${e.code}），已拒绝安装未通过校验的安装包'
                           : 'Update package verification or download failed (${e.code}).',
+                      style: TextStyle(color: tokens.onPrimary),
                     ),
                   ),
                 );

@@ -6,11 +6,13 @@
     <color name="pilot_widget_divider">#FFE7EAF2</color>
     <color name="pilot_widget_text_primary">#FF0F172A</color>
     <color name="pilot_widget_text_secondary">#FF334155</color>
-    <color name="pilot_widget_text_tertiary">#FF64748B</color>
-    <color name="pilot_widget_badge_bg">#FFEEF2FF</color>
-    <color name="pilot_widget_badge_border">#FFC7D2FE</color>
-    <color name="pilot_widget_badge_ok">#FF4F46E5</color>
+    <color name="pilot_widget_text_tertiary">#FF5B6B82</color>
+    <color name="pilot_widget_badge_bg">#FFEFF2F8</color>
+    <color name="pilot_widget_badge_border">#FFDFE3EC</color>
+    <color name="pilot_widget_badge_ok">#FF475569</color>
     <color name="pilot_widget_badge_urgent">#FFDC2626</color>
+    <color name="pilot_widget_badge_urgent_bg">#FFFEF2F2</color>
+    <color name="pilot_widget_badge_urgent_border">#FFFECACA</color>
     <color name="pilot_widget_row_bg">#FFEFF2F8</color>
     <color name="pilot_widget_row_border">#FFE2E7F0</color>
     <color name="pilot_widget_track">#FFD5DCE8</color>

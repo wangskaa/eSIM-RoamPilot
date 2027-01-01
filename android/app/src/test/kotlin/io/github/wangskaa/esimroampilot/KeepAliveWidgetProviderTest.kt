@@ -38,4 +38,45 @@ class KeepAliveWidgetProviderTest {
         assertTrue(state.lines[0].contains("GBP 10.00"))
         assertTrue(state.footer.contains("待激活库 3 张"))
     }
+
+    @Test
+    fun widgetResources_separateUrgentBadgeAndProtectColorsFromR8Shrinker() {
+        val projectDir = java.io.File(System.getProperty("user.dir") ?: ".")
+        val resDir = sequenceOf(
+            java.io.File(projectDir, "src/main/res"),
+            java.io.File(projectDir, "app/src/main/res"),
+            java.io.File(projectDir, "android/app/src/main/res"),
+        ).first { it.isDirectory }
+
+        val keepXml = java.io.File(resDir, "raw/keep.xml").readText()
+        assertTrue(
+            "keep.xml must keep @color/pilot_widget_* so R8 resource shrinker does not strip dynamic RemoteViews.setColor IDs",
+            keepXml.contains("@color/pilot_widget_*"),
+        )
+        assertTrue(
+            "keep.xml must keep @drawable/keepalive_widget_badge_urgent_bg",
+            keepXml.contains("@drawable/keepalive_widget_badge_urgent_bg"),
+        )
+
+        val lightColors = java.io.File(resDir, "values/colors.xml").readText()
+        assertTrue(
+            "Light pilot_widget_text_tertiary must be #FF5B6B82 (>= 4.6:1 contrast on white)",
+            lightColors.contains("""<color name="pilot_widget_text_tertiary">#FF5B6B82</color>"""),
+        )
+        assertTrue(
+            "Light widget colors must define pilot_widget_badge_urgent_bg",
+            lightColors.contains("pilot_widget_badge_urgent_bg"),
+        )
+
+        val urgentDrawable = java.io.File(resDir, "drawable/keepalive_widget_badge_urgent_bg.xml")
+        assertTrue("keepalive_widget_badge_urgent_bg.xml must exist", urgentDrawable.isFile)
+        assertEquals(
+            R.drawable.keepalive_widget_badge_bg,
+            KeepAliveWidgetProvider.badgeBackgroundRes(urgent = false),
+        )
+        assertTrue(
+            "Urgent state must switch widget badge background resource away from neutral badge bg",
+            KeepAliveWidgetProvider.badgeBackgroundRes(urgent = true) != R.drawable.keepalive_widget_badge_bg,
+        )
+    }
 }

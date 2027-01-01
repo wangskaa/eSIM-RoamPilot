@@ -18,8 +18,10 @@ import 'services/deep_link_service.dart';
 import 'widgets/profile_installation_dialog.dart';
 import 'plugins/plugin_manager.dart';
 
+import 'services/physical_sim_slot_service.dart';
 import 'services/remote_gateway_service.dart';
 import 'services/sentry_scrubber.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import 'pages/reminder_details_page.dart';
 import 'pages/card_ledger_page.dart';
@@ -149,6 +151,20 @@ Future<void> runPostStartupServices({
       }(),
     ]);
   } finally {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final pendingPhysicalTemp = prefs.getString('physical_sim_temp_session_v1');
+      if (pendingPhysicalTemp != null && pendingPhysicalTemp.trim().isNotEmpty) {
+        await PhysicalSimSlotService.instance.ensureInitialized();
+      }
+    } catch (e, st) {
+      logSwallowed(
+        startupLog,
+        'PhysicalSimSlotService.restorePersistedTempSession',
+        e,
+        st,
+      );
+    }
     try {
       await (resumeGateway ?? RemoteGatewayService.instance.resumeIfEnabled)();
     } catch (e, st) {
@@ -457,7 +473,7 @@ class _AppSettingsScopeState extends State<_AppSettingsScope> {
       builder: (context, child) {
         return MediaQuery.withClampedTextScaling(
           minScaleFactor: 0.85,
-          maxScaleFactor: 1.20,
+          maxScaleFactor: 1.35,
           child: child ?? const SizedBox.shrink(),
         );
       },

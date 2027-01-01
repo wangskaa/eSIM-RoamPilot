@@ -146,6 +146,10 @@ class KeepAliveWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        internal fun badgeBackgroundRes(urgent: Boolean): Int =
+            if (urgent) R.drawable.keepalive_widget_badge_urgent_bg
+            else R.drawable.keepalive_widget_badge_bg
+
         private fun setDynamicTextColor(
             views: RemoteViews,
             context: Context,
@@ -181,6 +185,7 @@ class KeepAliveWidgetProvider : AppWidgetProvider() {
 
             val views = RemoteViews(context.packageName, R.layout.keepalive_widget)
             views.setTextViewText(R.id.widget_badge, state.badge)
+            views.setInt(R.id.widget_badge, "setBackgroundResource", badgeBackgroundRes(state.urgent))
             setDynamicTextColor(
                 views,
                 context,

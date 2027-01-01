@@ -300,7 +300,7 @@ class _HomeVoWifiCardState extends State<HomeVoWifiCard> {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: i < completedStages
-                      ? activeGreen
+                      ? tokens.successSolid
                       : (i == activeStageIdx
                             ? tokens.primarySolid
                             : tokens.surfaceElevated),
@@ -314,18 +314,18 @@ class _HomeVoWifiCardState extends State<HomeVoWifiCard> {
                   ),
                 ),
                 child: i < completedStages
-                    ? const Icon(
+                    ? Icon(
                         Icons.check_rounded,
                         size: 12.5,
-                        color: Colors.white,
+                        color: tokens.onPrimary,
                       )
                     : (i == activeStageIdx
-                          ? const SizedBox(
+                          ? SizedBox(
                               width: 9.5,
                               height: 9.5,
                               child: CircularProgressIndicator(
                                 strokeWidth: 1.7,
-                                color: Colors.white,
+                                color: tokens.onPrimary,
                               ),
                             )
                           : Container(

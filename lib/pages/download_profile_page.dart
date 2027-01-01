@@ -2203,12 +2203,15 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
                                   .round()
                                   .clamp(0, 100);
                         final lowSpace = freeBytes < (_predictedSize! * 1.25);
+                        final warnSpace = !lowSpace && remainPct < 35;
                         final isZh = Localizations.localeOf(
                           context,
                         ).languageCode.startsWith('zh');
                         final pillTone = lowSpace
                             ? tokens.danger
-                            : tokens.success;
+                            : (warnSpace
+                                  ? tokens.warning
+                                  : tokens.textSecondary);
                         return Container(
                           padding: const EdgeInsets.all(12),
                           decoration: tokens.recessedBayDecoration(
@@ -2243,10 +2246,14 @@ class _DownloadProfilePageState extends State<DownloadProfilePage> {
                                       horizontal: 7.5,
                                       vertical: 2.5,
                                     ),
-                                    decoration: tokens.semanticPillDecoration(
-                                      pillTone,
-                                      radius: 6,
-                                    ),
+                                    decoration: (lowSpace || warnSpace)
+                                        ? tokens.semanticPillDecoration(
+                                            pillTone,
+                                            radius: 6,
+                                          )
+                                        : tokens.neutralPillDecoration(
+                                            radius: 6,
+                                          ),
                                     child: Text(
                                       lowSpace
                                           ? (isZh ? '空间告警' : 'Low NVRAM')

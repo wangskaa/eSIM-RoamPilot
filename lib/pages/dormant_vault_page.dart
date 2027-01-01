@@ -608,6 +608,15 @@ class _DormantVaultPageState extends State<DormantVaultPage> {
   }
 
   Future<void> _installEntry(DormantEsimEntry entry) async {
+    if (entry.lpaCode.trim().isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('该条目的加密激活码无法由当前设备 Keystore 解密，请重新编辑录入。'),
+        ),
+      );
+      return;
+    }
     if (widget.onInstallLpa == null) {
       await Clipboard.setData(ClipboardData(text: entry.lpaCode));
       if (!mounted) return;
@@ -881,13 +890,15 @@ class _DormantVaultPageState extends State<DormantVaultPage> {
                 padding: const EdgeInsets.symmetric(horizontal: 7.5, vertical: 2),
                 decoration: entry.isDormant
                     ? tokens.semanticPillDecoration(tokens.primary, radius: 6)
-                    : tokens.semanticPillDecoration(tokens.success, radius: 6),
+                    : tokens.neutralPillDecoration(radius: 6),
                 child: Text(
                   entry.isDormant ? '待激活' : '✓ 已写入',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    color: entry.isDormant ? tokens.primary : tokens.success,
+                    color: entry.isDormant
+                        ? tokens.primary
+                        : tokens.textSecondary,
                   ),
                 ),
               ),
@@ -916,9 +927,7 @@ class _DormantVaultPageState extends State<DormantVaultPage> {
                       : Icons.memory_rounded,
                   '预估 ${SizeFormatter.format(sizeBytes)}'
                   '${fitsFreeSpace == true ? ' · 可写入' : (fitsFreeSpace == false ? ' · 空间不足' : '')}',
-                  tone: fitsFreeSpace == false
-                      ? tokens.danger
-                      : (fitsFreeSpace == true ? tokens.success : null),
+                  tone: fitsFreeSpace == false ? tokens.danger : null,
                 ),
               if (daysLeft != null)
                 _badge(
@@ -971,9 +980,11 @@ class _DormantVaultPageState extends State<DormantVaultPage> {
                         style: tokens.tabularStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w800,
-                          color: fitsFreeSpace == true
-                              ? tokens.success
-                              : tokens.danger,
+                          color: fitsFreeSpace == false
+                              ? tokens.danger
+                              : (fitPct > 65
+                                    ? tokens.warning
+                                    : tokens.textSecondary),
                         ),
                       ),
                     ],
@@ -1018,6 +1029,17 @@ class _DormantVaultPageState extends State<DormantVaultPage> {
                 ),
               OutlinedButton.icon(
                 onPressed: () async {
+                  if (entry.lpaCode.trim().isEmpty) {
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          '该条目的加密激活码无法由当前设备 Keystore 解密，请重新编辑录入。',
+                        ),
+                      ),
+                    );
+                    return;
+                  }
                   await Clipboard.setData(ClipboardData(text: entry.lpaCode));
                   if (!mounted) return;
                   ScaffoldMessenger.of(
@@ -1053,7 +1075,9 @@ class _DormantVaultPageState extends State<DormantVaultPage> {
                     barrierDismissible: true,
                     barrierLabel: '取消',
                     barrierColor: PilotThemeTokens.of(context).scrim,
-                    transitionDuration: const Duration(milliseconds: 180),
+                    transitionDuration: PilotThemeTokens.motionDuration(
+                      context,
+                    ),
                     pageBuilder: (ctx, anim1, anim2) {
                       final dTokens = PilotThemeTokens.of(ctx);
                       return SimpleDialogContainer(

@@ -3,7 +3,7 @@
 <p align="center">
   <b>全通道 eSIM / 实体 SIM 管理 · Android 原生 VoWiFi 通话短信控制台 · 卡片资产保险箱与保号账本 · 多维环境协同与远程网关</b><br/>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/Release-v1.1.7-0ea5e9?style=flat-square" alt="Release v1.1.7" />
+  <img src="https://img.shields.io/badge/Release-v1.2.0-0ea5e9?style=flat-square" alt="Release v1.2.0" />
   <a href="https://github.com/iebb/NekokoLPA2"><img src="https://img.shields.io/badge/Upstream-NekokoLPA2-6E56CF?style=flat-square" alt="Based on NekokoLPA2" /></a>
 </p>
 
@@ -138,12 +138,28 @@
 
 ### 2. 构建与校验命令
 ```powershell
-# 拉取依赖并执行静态检查与单元测试
+# 1. Flutter / Dart 静态检查与全量纯内存单元/组件测试
 flutter pub get
-flutter analyze
-flutter test
+dart analyze
+flutter test --concurrency=1
 
-# 本地编译 Release 安装包（自定义更新源与私有签名请在本地构建环境中配置）
+# 2. 十语 L10n ARB 词条对齐校验与国际化代码生成（以 app_en.arb 为唯一权威源）
+python scripts/check_l10n.py
+flutter gen-l10n
+
+# 3. Android 原生 Kotlin JUnit 套件（OMAPI 通道防毒化、ADB 票据、Telegram 客户端与桌面小组件）
+cd android && .\gradlew.bat :app:testMReleaseUnitTest && cd ..
+
+# 4. Go VoWiFi 通信核心引擎与 Windows 桌面端 esim-hub 单测校验
+cd mobilecore && go test ./... && cd ..
+cd tools/esim-hub && go test ./... && cd ../..
+
+# 5. Cloudflare 双 Worker 语法/零知识接码/五端 OTP 对齐测试与 Python 发布验签测试
+node --check cloudflare-tunnel/worker.js && node --check cloudflare-edge/edge_cdn_worker.js
+node --test test/scripts/*.test.mjs
+python -m unittest discover -s test_release -v
+
+# 6. 本地编译三证书 ARA-M 联合签名 Release 安装包（自定义更新源与私有签名请在本地构建环境中配置）
 powershell -ExecutionPolicy Bypass -File scripts\build_local_apk.ps1
 ```
 
@@ -153,13 +169,13 @@ powershell -ExecutionPolicy Bypass -File scripts\build_local_apk.ps1
 
 ```text
 eSIM-RoamPilot/
-├── lib/                        # Flutter 核心业务与界面层
+├── lib/                        # Flutter 核心业务与 TITANIUM COCKPIT 界面层
 │   ├── adapter/                # 多通道读卡适配器 (OMAPI / BLE / CCID / QRTR / SE HAL / RemoCard)
-│   ├── lpa/ & euicc/           # GSMA SGP.22 LPA 状态机、ASN.1 编解码与通知清理
+│   ├── logic/ & plugins/       # GSMA SGP.22 LPA 状态机、ASN.1 编解码、通知清理与卡商扩展插件
 │   ├── vowifi/                 # VoWiFi 服务、逻辑通道桥接、单卡隔离存储与 4 页控制台
-│   ├── services/               # 保号账本、LPA 保险箱、实体卡探测、SIM PIN、联动与远程网关、自更新
-│   ├── pages/ & widgets/       # 首页内嵌 VoWiFi 卡片、卡片工具箱、网关设置与大字体自适应组件
-│   └── data/                   # 离线海外运营商参数目录与芯片容量参考数据
+│   ├── services/               # 保号账本、LPA 保险箱、实体卡探测/PIN、三维联动与 7 切片 RemoteGatewayService
+│   ├── pages/ & widgets/       # 5 切片 ProfilesScreen 矩阵、内嵌 VoWiFi 卡片、工具箱与响应式座舱组件
+│   └── data/ & l10n/           # 离线海外运营商/芯片容量参考目录与十语 100% 覆盖国际化资源包
 ├── mobilecore/                 # Go 嵌入式 VoWiFi 通信核心引擎 (IKEv2 / EAP-AKA / IPsec / IMS / SMS / USSD)
 ├── local_packages/             # 本地插件层 (proletarius_vowifi / ble / ccid)
 ├── rust/ & rust_builder/       # Rust 原生层 (QRTR 总线与 SE HAL JNI 桥接)
@@ -168,8 +184,9 @@ eSIM-RoamPilot/
 ├── cloudflare-edge/            # 自建边缘静态资源与更新加速 Worker 模板 (域名自行配置为 https://****)
 ├── cloudflare-tunnel/          # 自建端到端加密实时接码看板 Worker 模板 (域名自行配置为 https://****)
 ├── tools/esim-hub/             # Windows 桌面端远程控制与多路 Webhook 转发客户端 (Go)
-├── scripts/                    # 本地构建、多语言校验与辅助打包脚本
+├── scripts/ & test_release/    # 本地构建、多语言校验、三证书 ARA-M 联合签名与发布校验测试脚本
 ├── docs/                       # 专项技术说明与上游商标合规指南
+├── CONTEXT.md                  # 限界上下文、深模块架构切面与权威领域词汇表
 └── design.md                   # 系统架构设计与核心模块技术规范
 ```
 
@@ -177,6 +194,7 @@ eSIM-RoamPilot/
 
 ## 六、相关文档索引
 
+- **领域模型与深模块架构切面**：[`CONTEXT.md`](CONTEXT.md)
 - **系统架构与技术规范**：[`design.md`](design.md)
 - **版本更新记录**：[`CHANGELOG.md`](CHANGELOG.md)
 - **专项技术文档 (`docs/`)**：

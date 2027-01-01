@@ -242,6 +242,51 @@ class OmapiCleanupCoordinatorTest {
     }
 
     @Test
+    fun poisonBrokenSwitchChannelClosesSingleFaultingChannelBeforeLatchingPoison() {
+        val fixture =
+                Fixture(
+                        sessions = mutableSetOf("SIM1"),
+                        channels = mutableMapOf("SIM1" to mutableListOf("aid", "other")),
+                )
+
+        val info =
+                fixture.coordinator.poisonBrokenSwitchChannel(
+                        "SIM1",
+                        "aid",
+                        "6F00 during profile switch",
+                )
+
+        assertEquals(listOf("aid"), fixture.backend.closed)
+        assertEquals(0, fixture.backend.closeSessionChannelsCalls)
+        assertEquals(0, fixture.backend.closeSessionCalls)
+        assertEquals(0, fixture.backend.closeReaderSessionsCalls)
+        assertEquals(0, fixture.backend.reconnectCalls)
+        assertTrue(info.operationMayHaveSucceeded)
+        assertEquals("6F00 during profile switch", info.reason)
+        assertEquals(PersistedOmapiSafetyKind.POISONED, fixture.safetyStore.persisted?.kind)
+        assertTrue(fixture.channels.isEmpty())
+        assertTrue(fixture.sessions.isEmpty())
+    }
+
+    @Test
+    fun poisonBrokenSwitchChannelStillLatchesPoisonWhenCloseChannelThrows() {
+        val fixture = Fixture(channels = mutableMapOf("SIM1" to mutableListOf("aid")))
+        fixture.backend.failOn = "aid"
+
+        val info =
+                fixture.coordinator.poisonBrokenSwitchChannel(
+                        "SIM1",
+                        "aid",
+                        "6881 during profile switch",
+                )
+
+        assertEquals(listOf("aid"), fixture.backend.closed)
+        assertTrue(info.operationMayHaveSucceeded)
+        assertTrue(fixture.coordinator.poisonInfo != null)
+        assertEquals(PersistedOmapiSafetyKind.POISONED, fixture.safetyStore.persisted?.kind)
+    }
+
+    @Test
     fun consecutiveCleanupCannotPassPoisonedState() {
         val fixture = Fixture(channels = mutableMapOf("SIM1" to mutableListOf("bad")))
         fixture.backend.failOn = "bad"

@@ -6,12 +6,15 @@ import 'package:logging/logging.dart';
 import 'package:nlpa2/adapter/euicc_adapter.dart';
 import 'package:nlpa2/logic/profile_manager.dart';
 import 'package:nlpa2/models/asn1/rsp_definitions.g.dart';
+import 'package:nlpa2/models/euicc_profile.dart';
 import 'package:nlpa2/services/remote_gateway_service.dart';
 import 'package:nlpa2/services/remote_profile_controller.dart';
 import 'package:nlpa2/services/sms_relay_service.dart';
 import 'package:nlpa2/settings/app_settings.dart';
 import 'package:nlpa2/utils/error_codes.dart';
 import 'package:nlpa2/utils/hex_utils.dart';
+import 'package:nlpa2/vowifi/reader_lease.dart';
+import 'package:nlpa2/vowifi/session_owner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _estkAtr = '3B9F96801FC78031E073FE211B6573746B6D6520900075';
@@ -33,6 +36,7 @@ void main() {
     setUp(() async {
       SharedPreferences.setMockInitialValues({});
       await AppSettings().init();
+      LpaRemoteProfileControl.clearAllLiveReaderSnapshots();
     });
 
     test(
@@ -47,6 +51,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -141,6 +146,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -218,6 +224,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -282,6 +289,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -317,6 +325,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -374,6 +383,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -435,6 +445,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -481,6 +492,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -529,6 +541,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -592,6 +605,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -654,6 +668,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -723,6 +738,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -784,6 +800,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -830,6 +847,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -880,6 +898,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -935,6 +954,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -979,6 +999,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -1013,6 +1034,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -1041,6 +1063,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -1084,6 +1107,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -1144,6 +1168,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -1198,6 +1223,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -1245,6 +1271,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -1276,6 +1303,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -1330,6 +1358,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -1381,6 +1410,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -1444,6 +1474,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -1499,6 +1530,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -1539,6 +1571,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -1653,6 +1686,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -1863,6 +1897,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -1975,6 +2010,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: control,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -2125,6 +2161,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: control,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -2194,6 +2231,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: control,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -2252,6 +2290,7 @@ void main() {
         final service = RemoteGatewayService(
           smsRelay: const _NoopSmsRelay(),
           profiles: controller,
+          listenPort: 0,
         );
         await service.start();
         addTearDown(service.stop);
@@ -2293,6 +2332,182 @@ void main() {
         );
         expect(webhookCalls, equals(1));
         expect(telegramCalls, equals(3));
+      },
+    );
+
+    test(
+      'disconnected App UI SE0 -> SE1 switch under real ATR invalidates 30s getCardResourceInfo cache',
+      () async {
+        final adapter = _FakeDualSlotEstkAdapter(
+          slots: {
+            'omapi:SIM1': _FakeSlotCard.estkMax(),
+          },
+        );
+        final controller = LpaRemoteProfileControl(adapter: adapter);
+
+        // 1. Prime the 30-second resource cache on SE0, then disconnect (as UI does on idle/tab leave).
+        final initialInfo = await controller.getCardResourceInfo();
+        expect(initialInfo.eid, equals(_eidSe0));
+        await adapter.disconnect();
+        expect(adapter.connectedReader, isNull);
+
+        // 2. App UI switches preferred chip to SE1 keyed by real _estkAtr (without __NO_ATR__).
+        await AppSettings().setPreferredEstkAid(
+          'omapi:SIM1',
+          _estkAtr,
+          _estkAidSe1,
+        );
+
+        // 3. Within the 30s cache window while disconnected, getCardResourceInfo must
+        // fall back to _lastOpenedAtrByReader['omapi:SIM1'], invalidate SE0 cache, and read SE1.
+        final switchedInfo = await controller.getCardResourceInfo();
+        expect(switchedInfo.eid, equals(_eidSe1));
+      },
+    );
+
+    test(
+      'hot-swapping from disconnected ESTK MAX (SE1) to non-ESTK regular eUICC (distinct non-empty ATR) clears stale ESTK working AID',
+      () async {
+        final adapter = _FakeDualSlotEstkAdapter(
+          slots: {
+            'omapi:SIM1': _FakeSlotCard.estkMax(),
+          },
+        );
+        final controller = LpaRemoteProfileControl(adapter: adapter);
+
+        // 1. Read profiles on SE0 (real _estkAtr), disconnect, then UI switches AppSettings
+        //    to SE1 while disconnected (so currentWorking != persisted when disconnected!).
+        expect(
+          (await controller.listProfiles()).single.alias,
+          equals('SE0 Primary UK'),
+        );
+        await adapter.disconnect();
+        await AppSettings().setPreferredEstkAid(
+          'omapi:SIM1',
+          _estkAtr,
+          _estkAidSe1,
+        );
+
+        // 2. User hot-swaps SIM1 while disconnected to a regular single-chip 9eSIM
+        //    with a different non-empty ATR (_nonEstkAtr) that only supports standard ISD-R.
+        adapter.slots['omapi:SIM1'] = _FakeSlotCard.standardSim1();
+        final attemptedAids = <List<String>>[];
+        adapter.onBeforeOpenChannel = (aids) {
+          attemptedAids.add(List<String>.from(aids ?? const []));
+          return null;
+        };
+
+        // 3. listProfiles() must clear the stale _estkAidSe1 working AID immediately upon seeing
+        //    _hasAtrChangedForReader('omapi:SIM1') after connect, never sending _estkAidSe1 to the 9eSIM.
+        final profiles = await controller.listProfiles();
+        expect(profiles.single.alias, equals('SIM1 Regular Card'));
+        expect(attemptedAids, isNotEmpty);
+        expect(
+          attemptedAids.first.map((a) => a.toUpperCase()),
+          isNot(contains(_estkAidSe1)),
+          reason:
+              'After hot-swapping from disconnected ESTK MAX to a non-ESTK card with distinct ATR, stale SE1 working AID must be cleared before openSession()',
+        );
+      },
+    );
+
+    test(
+      'newer UI primeLiveReaderSnapshot and verified VoWiFi active ICCID supersede older instance _cachedProfiles under VoWifiReaderLease',
+      () async {
+        final adapter = _FakeDualSlotEstkAdapter(
+          slots: {
+            'omapi:SIM1': _FakeSlotCard.standardSim1WithTwoProfiles(),
+          },
+        );
+        await AppSettings().setLastSelectedReader('omapi:SIM1');
+        final controller = LpaRemoteProfileControl(adapter: adapter);
+
+        // 1. Gateway previously queried listProfiles() when Card 99 was active.
+        final initial = await controller.listProfiles();
+        expect(initial.firstWhere((p) => p.enabled).alias, 'SIM1 Regular Card');
+
+        // 2. Later in App UI, user switches to Backup Card 98 and starts VoWiFi!
+        LpaRemoteProfileControl.primeLiveReaderSnapshot(
+          readerId: 'omapi:SIM1',
+          workingAid: null,
+          eid: _eidSim1,
+          freeNonVolatileMemoryBytes: 198765,
+          profiles: [
+            EuiccProfile(
+              iccid: '89010000000000000099',
+              enabled: true, // even if snapshot lagged behind VoWiFi readCard...
+              nickname: 'SIM1 Regular Card',
+            ),
+            EuiccProfile(
+              iccid: '89010000000000000098',
+              enabled: false,
+              nickname: 'SIM1 Backup Card Renamed',
+            ),
+          ],
+        );
+        VoWifiSessionOwner.instance.reportVerifiedSimActiveIccid(
+          'omapi:SIM1',
+          '89010000000000000098',
+        );
+        addTearDown(() {
+          VoWifiSessionOwner.instance.syncReaderProfiles('omapi:SIM1', const []);
+        });
+
+        final reader = (await adapter.listReaders()).single;
+        final lease = await VoWifiReaderLease.acquire(adapter, reader);
+        try {
+          final current = await controller.listProfiles();
+          expect(
+            current.singleWhere((p) => p.enabled).iccid,
+            '89010000000000000098',
+          );
+          expect(
+            current.singleWhere((p) => p.enabled).alias,
+            'SIM1 Backup Card Renamed',
+          );
+          final info = await controller.getCardResourceInfo();
+          expect(info.freeNonVolatileMemoryBytes, 198765);
+        } finally {
+          await lease.close();
+        }
+      },
+    );
+
+    test(
+      'reading SE1 never leaks SE1 EID into SE0 fallback under VoWifiReaderLease',
+      () async {
+        final adapter = _FakeDualSlotEstkAdapter(
+          slots: {
+            'omapi:SIM1': _FakeSlotCard.estkMax(),
+          },
+        );
+        await AppSettings().setLastSelectedReader('omapi:SIM1');
+        await AppSettings().savePersistedEid('omapi:SIM1', _eidSe0);
+        final controller = LpaRemoteProfileControl(adapter: adapter);
+
+        // Read SE1 live (populating _lastOpenedEidByReader)
+        await controller.selectReader('estk:SE1');
+        await controller.listProfiles();
+
+        // User switches preference back to SE0 in UI without live snapshot cached
+        await AppSettings().setPreferredEstkAid(
+          'omapi:SIM1',
+          _estkAtr,
+          _estkAidSe0,
+        );
+        LpaRemoteProfileControl.clearAllLiveReaderSnapshots();
+
+        final reader = (await adapter.listReaders()).single;
+        reader.aid = _estkAidSe1;
+        reader.eid = _eidSe1;
+        adapter.pinnedReaders = [reader];
+        final lease = await VoWifiReaderLease.acquire(adapter, reader);
+        try {
+          final info = await controller.getCardResourceInfo();
+          expect(info.eid, _eidSe0);
+        } finally {
+          await lease.close();
+        }
       },
     );
   });
@@ -2570,6 +2785,7 @@ class _FakeDualSlotEstkAdapter extends BaseAdapter {
   String? failNextProfileListForAid;
   Object? failNextOpenChannelError;
   String? skipAidOnceOnMultiAidOpen;
+  List<Reader>? pinnedReaders;
   Object? Function(List<String>? aids)? onBeforeOpenChannel;
   int openChannelCount = 0;
   int transmitCount = 0;
@@ -2597,6 +2813,7 @@ class _FakeDualSlotEstkAdapter extends BaseAdapter {
 
   @override
   Future<List<Reader>> listReaders({bool force = false}) async {
+    if (pinnedReaders != null) return pinnedReaders!;
     var index = 1;
     return [
       for (final id in slots.keys)

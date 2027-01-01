@@ -336,19 +336,19 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
     if (imageProvider == null && imageBytes != null && imageBytes.isNotEmpty) {
       imageProvider = MemoryImage(imageBytes);
     }
+    final tokens = PilotThemeTokens.of(context);
     final avatar = imageProvider != null
         ? CircleAvatar(radius: 24, backgroundImage: imageProvider)
         : CircleAvatar(
             radius: 24,
-            backgroundColor: Theme.of(
-              context,
-            ).colorScheme.primary.withValues(alpha: 0.12),
+            backgroundColor: tokens.primary.withValues(alpha: 0.12),
             child: Text(
               session.profileName.trim().isEmpty
                   ? '?'
                   : session.profileName.trim().characters.first.toUpperCase(),
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                color: Theme.of(context).colorScheme.primary,
+              style: TextStyle(
+                fontSize: 16,
+                color: tokens.primary,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -356,7 +356,6 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
     if (badgeCount <= 0) {
       return avatar;
     }
-    final theme = Theme.of(context);
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -365,20 +364,20 @@ class _VowifiSmsPageState extends State<VowifiSmsPage> {
           right: -4,
           top: -4,
           child: Container(
-            width: 20,
-            height: 20,
+            constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: theme.colorScheme.primary,
-              shape: BoxShape.circle,
-              border: Border.all(color: theme.colorScheme.surface, width: 2),
+              color: tokens.primarySolid,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: tokens.surface, width: 2),
             ),
             child: Text(
               badgeCount > 99 ? '99+' : '$badgeCount',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onPrimary,
-                fontWeight: FontWeight.w700,
-                fontSize: badgeCount > 99 ? 8 : 10,
+              style: tokens.tabularStyle(
+                color: tokens.switchThumbOn,
+                fontWeight: FontWeight.w800,
+                fontSize: 10,
               ),
             ),
           ),

@@ -527,7 +527,6 @@ function renderPortalHtml(origin, portal = {}) {
       --font-mono: "IBM Plex Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       --radius-card: 18px;
       --radius-sm: 11px;
-      --blur-amount: 0px;
       --bg: #07090E;
       --bg-pattern: none;
       --surface: #131824;
@@ -537,7 +536,7 @@ function renderPortalHtml(origin, portal = {}) {
       --border: #232C3F;
       --border-active: #6366F1;
       --primary: #818CF8;
-      --primary-solid: #6366F1;
+      --primary-solid: #5B55F0;
       --on-primary: #FFFFFF;
       --secondary: #34D399;
       --warning: #FBBF24;
@@ -548,68 +547,12 @@ function renderPortalHtml(origin, portal = {}) {
       --bg: #F3F4F8; --surface: #FFFFFF; --surface-elevated: #E7EAF2;
       --text-primary: #0F172A; --text-secondary: #475569;
       --border: #DFE3EC; --border-active: #4F46E5; --primary: #4F46E5; --primary-solid: #4F46E5; --on-primary: #FFFFFF;
-      --secondary: #059669; --warning: #B45309; --danger: #DC2626;
+      --secondary: #047857; --warning: #B45309; --danger: #DC2626;
       --card-shadow: 0 2px 6px rgba(15, 23, 42, 0.04), 0 10px 24px rgba(15, 23, 42, 0.05);
     }
-    html[data-theme="titanium"] .btn-cta:not(.secondary),
-    html[data-theme="titanium"] .theme-pill[aria-pressed="true"] {
+    html[data-theme="titanium"] .btn-cta:not(.secondary) {
       background: var(--primary-solid, var(--primary));
       color: #FFFFFF;
-    }
-    html[data-theme="bento"] {
-      --radius-card: 20px; --radius-sm: 12px;
-      --bg: #0B1120; --surface: #141D30; --surface-elevated: #1A2640;
-      --text-primary: #F8FAFC; --text-secondary: #94A3B8;
-      --border: #25334D; --border-active: #3B82F6; --primary: #3B82F6; --on-primary: #FFFFFF;
-      --secondary: #10B981; --warning: #F59E0B; --danger: #EF4444;
-      --card-shadow: 0 10px 28px rgba(2, 6, 23, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.07);
-    }
-    html[data-theme="bento"][data-mode="light"] {
-      --bg: #F4F6FA; --surface: #FFFFFF; --surface-elevated: #F8FAFC;
-      --text-primary: #0F172A; --text-secondary: #475569;
-      --border: #E2E8F0; --border-active: #2563EB; --primary: #2563EB; --on-primary: #FFFFFF;
-      --secondary: #15803D; --warning: #B45309; --danger: #DC2626;
-      --card-shadow: 0 2px 6px rgba(15, 23, 42, 0.04), 0 12px 28px rgba(15, 23, 42, 0.06);
-    }
-    html[data-theme="tactical"] {
-      --radius-card: 12px; --radius-sm: 8px;
-      --bg: #030712; --bg-pattern: radial-gradient(rgba(16, 185, 129, 0.16) 1px, transparent 1px);
-      --surface: #0B1220; --surface-elevated: #111C2E;
-      --text-primary: #F1F5F9; --text-secondary: #94A3B8;
-      --border: #1E293B; --border-active: #10B981; --primary: #10B981; --on-primary: #022C22;
-      --secondary: #06B6D4; --card-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
-    }
-    html[data-theme="tactical"][data-mode="light"] {
-      --bg: #F1F5F4; --surface: #FFFFFF; --surface-elevated: #F0FDF4;
-      --text-primary: #0F172A; --text-secondary: #334155;
-      --border: #CBD5E1; --border-active: #059669; --primary: #059669; --on-primary: #FFFFFF;
-    }
-    html[data-theme="aurora"] {
-      --radius-card: 24px; --radius-sm: 14px; --blur-amount: 16px;
-      --bg: #060814;
-      --bg-pattern:
-        radial-gradient(circle at 12% 16%, rgba(56, 189, 248, 0.18) 0%, transparent 42%),
-        radial-gradient(circle at 86% 24%, rgba(168, 85, 247, 0.16) 0%, transparent 45%);
-      --surface: rgba(15, 23, 42, 0.78); --surface-elevated: rgba(30, 41, 59, 0.84);
-      --text-primary: #F8FAFC; --text-secondary: #CBD5E1;
-      --border: rgba(255, 255, 255, 0.16); --border-active: #38BDF8;
-      --primary: #38BDF8; --on-primary: #082F49; --secondary: #C084FC;
-    }
-    html[data-theme="aurora"][data-mode="light"] {
-      --bg: #EEF2FF; --surface: rgba(255, 255, 255, 0.88); --surface-elevated: rgba(248, 250, 252, 0.94);
-      --text-primary: #0F172A; --text-secondary: #334155;
-      --border: rgba(15, 23, 42, 0.12); --border-active: #0284C7; --primary: #0284C7; --on-primary: #FFFFFF;
-    }
-    html[data-theme="nomad"] {
-      --radius-card: 18px; --radius-sm: 10px;
-      --bg: #0B101B; --surface: #151E30; --surface-elevated: #1C263B;
-      --text-primary: #FAF8F5; --text-secondary: #A8B3C7;
-      --border: #28354E; --border-active: #F59E0B; --primary: #F59E0B; --on-primary: #1C1917; --secondary: #38BDF8;
-    }
-    html[data-theme="nomad"][data-mode="light"] {
-      --bg: #F6F3EC; --surface: #FFFFFF; --surface-elevated: #FAF7F0;
-      --text-primary: #1C1917; --text-secondary: #57534E;
-      --border: #E7E0D3; --border-active: #B45309; --primary: #B45309; --on-primary: #FFFFFF;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -627,7 +570,6 @@ function renderPortalHtml(origin, portal = {}) {
       align-items: center;
       padding: max(16px, env(safe-area-inset-top)) 16px max(48px, env(safe-area-inset-bottom));
     }
-    html[data-theme="aurora"] body { background-size: 100% 100%; }
     .tabular { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
     .svg-icon {
       width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.75;
@@ -645,8 +587,6 @@ function renderPortalHtml(origin, portal = {}) {
       border: 1px solid var(--border);
       border-radius: var(--radius-card);
       box-shadow: var(--card-shadow);
-      backdrop-filter: blur(var(--blur-amount));
-      -webkit-backdrop-filter: blur(var(--blur-amount));
     }
 
     .header {
@@ -667,18 +607,6 @@ function renderPortalHtml(origin, portal = {}) {
     .brand p { font-size: 0.78rem; color: var(--text-secondary); }
 
     .header-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .theme-pills {
-      display: inline-flex; background: var(--surface-elevated);
-      border: 1px solid var(--border); border-radius: 999px; padding: 3px; gap: 2px;
-      max-width: 100%; overflow-x: auto; scrollbar-width: none;
-    }
-    .theme-pills::-webkit-scrollbar { display: none; }
-    .theme-pill {
-      background: transparent; border: none; color: var(--text-secondary);
-      padding: 6px 11px; min-height: 36px; border-radius: 999px; font-size: 0.76rem; font-weight: 600;
-      white-space: nowrap; flex-shrink: 0;
-    }
-    .theme-pill[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); }
     .icon-btn {
       min-width: 44px; min-height: 44px; border-radius: var(--radius-sm);
       border: 1px solid var(--border); background: var(--surface-elevated);
@@ -878,13 +806,6 @@ function renderPortalHtml(origin, portal = {}) {
       </div>
       <div class="header-controls">
         ${siblingSwitchHtml}
-        <div class="theme-pills" role="group" aria-label="视觉主题切换">
-          <button type="button" class="theme-pill" data-set-theme="titanium" aria-pressed="true">钛金</button>
-          <button type="button" class="theme-pill" data-set-theme="bento" aria-pressed="false">精工</button>
-          <button type="button" class="theme-pill" data-set-theme="tactical" aria-pressed="false">战术</button>
-          <button type="button" class="theme-pill" data-set-theme="aurora" aria-pressed="false">极光</button>
-          <button type="button" class="theme-pill" data-set-theme="nomad" aria-pressed="false">护照</button>
-        </div>
         <button type="button" id="btnMode" class="icon-btn" aria-label="切换明暗模式">
           <svg class="svg-icon" id="modeIcon"><use href="#ic-sun"></use></svg>
         </button>
@@ -1006,19 +927,16 @@ function renderPortalHtml(origin, portal = {}) {
     }
 
     const prefs = loadPrefs();
-    let curTheme = prefs.theme || 'titanium';
+    let curTheme = 'titanium';
     let curMode = prefs.mode || 'dark';
 
-    function applyTheme(t, m) {
-      curTheme = ['titanium', 'tactical', 'bento', 'aurora', 'nomad'].includes(t) ? t : 'titanium';
+    function applyTheme(_t, m) {
+      curTheme = 'titanium';
       curMode = m === 'light' ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', curTheme);
       document.documentElement.setAttribute('data-mode', curMode);
       document.getElementById('modeIcon').innerHTML =
         curMode === 'dark' ? '<use href="#ic-sun"></use>' : '<use href="#ic-moon"></use>';
-      document.querySelectorAll('[data-set-theme]').forEach((b) => {
-        b.setAttribute('aria-pressed', b.getAttribute('data-set-theme') === curTheme ? 'true' : 'false');
-      });
       savePrefs({ theme: curTheme, mode: curMode });
     }
 
@@ -1327,12 +1245,9 @@ function renderPortalHtml(origin, portal = {}) {
     }
 
     document.addEventListener('DOMContentLoaded', () => {
-      applyTheme(curTheme, curMode);
-      document.querySelectorAll('[data-set-theme]').forEach((b) => {
-        b.addEventListener('click', () => applyTheme(b.getAttribute('data-set-theme'), curMode));
-      });
+      applyTheme('titanium', curMode);
       document.getElementById('btnMode').addEventListener('click', () => {
-        applyTheme(curTheme, curMode === 'dark' ? 'light' : 'dark');
+        applyTheme('titanium', curMode === 'dark' ? 'light' : 'dark');
       });
       document.getElementById('btnReprobe').addEventListener('click', runEdgeProbe);
 

@@ -220,8 +220,8 @@ class AppTheme {
         ),
       ),
       badgeTheme: BadgeThemeData(
-        backgroundColor: tokens.danger,
-        textColor: Colors.white,
+        backgroundColor: tokens.dangerSolid,
+        textColor: tokens.onPrimary,
         textStyle: tokens.tabularStyle(
           fontSize: 10,
           fontWeight: FontWeight.w700,

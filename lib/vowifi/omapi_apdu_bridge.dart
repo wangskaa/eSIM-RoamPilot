@@ -1,3 +1,5 @@
+import '../utils/swallowed_error.dart';
+import 'package:logging/logging.dart';
 import 'dart:typed_data';
 
 import '../adapter/euicc_adapter.dart';
@@ -15,6 +17,7 @@ import 'vowifi_log_store.dart';
 /// channels to USIM (`A0000000871002...`) and ISIM (`A0000000871004...`) when
 /// the card's ARA-M rules authorize this app's signing certificate.
 class OmapiVoWifiApduBridge {
+  static final Logger _log = Logger('OmapiVoWifiApduBridge');
   OmapiVoWifiApduBridge(
     this._adapter, {
     this.fallbackIccid,
@@ -115,7 +118,9 @@ class OmapiVoWifiApduBridge {
         } else {
           await ch.close();
         }
-      } catch (_) {}
+      } catch (e, st) {
+        logSwallowed(_log, 'closeChannel', e, st);
+      }
     }
   }
 
@@ -186,7 +191,9 @@ class OmapiVoWifiApduBridge {
         if (res.length == 2 && res[1].toUpperCase().endsWith('9000')) {
           return ['9000', '9000', res[1]];
         }
-      } catch (_) {}
+      } catch (e, st) {
+        logSwallowed(_log, '_handleEfIccidRead.selectPath', e, st);
+      }
 
       // Attempt 2: SELECT MF (3F00) -> SELECT 2FE2 -> READ BINARY on logical channel.
       try {
@@ -198,7 +205,9 @@ class OmapiVoWifiApduBridge {
         if (res.length == 3 && res[2].toUpperCase().endsWith('9000')) {
           return res;
         }
-      } catch (_) {}
+      } catch (e, st) {
+        logSwallowed(_log, '_handleEfIccidRead.selectMf', e, st);
+      }
     } finally {
       // Selecting MF / 2FE2 moves the UICC logical channel's current DF out of
       // ADF_USIM; close it so the next SELECT AID re-opens rooted at ADF_USIM

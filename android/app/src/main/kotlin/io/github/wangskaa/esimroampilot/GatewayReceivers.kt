@@ -206,25 +206,36 @@ internal object GatewayWatchdogAlarm {
 internal object GatewayAlarm {
     private const val REQUEST_CODE = 49022
 
+    internal fun computeTriggerElapsedRealtime(
+        nowWallMs: Long,
+        deadlineWallMs: Long,
+        nowElapsedMs: Long,
+    ): Long = nowElapsedMs + (deadlineWallMs - nowWallMs).coerceAtLeast(1_000L)
+
     fun schedule(context: Context, deadlineEpochMillis: Long): Boolean {
         val manager = context.getSystemService(AlarmManager::class.java) ?: return false
         val pendingIntent = pendingIntent(context)
         val canExact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             manager.canScheduleExactAlarms()
+        val triggerAtElapsed = computeTriggerElapsedRealtime(
+            nowWallMs = System.currentTimeMillis(),
+            deadlineWallMs = deadlineEpochMillis,
+            nowElapsedMs = SystemClock.elapsedRealtime(),
+        )
         return GatewayAlarmPolicy.schedule(
             sdkInt = Build.VERSION.SDK_INT,
             canScheduleExactAlarms = canExact,
             scheduleExact = {
                 manager.setExactAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    deadlineEpochMillis,
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    triggerAtElapsed,
                     pendingIntent,
                 )
             },
             scheduleInexact = {
                 manager.setAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    deadlineEpochMillis,
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    triggerAtElapsed,
                     pendingIntent,
                 )
             },

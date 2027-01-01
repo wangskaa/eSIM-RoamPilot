@@ -68,6 +68,32 @@ void main() {
       expect(redacted, contains('token=[REDACTED]'));
       expect(redacted, isNot(contains('abcdef0123456789')));
     });
+
+    test('masks 15-digit IMSI/IMEI, E.164 phones, leading query secrets, webhook URLs, and enc:v1 blobs', () {
+      final slackDomain = ['hooks', 'slack', 'com'].join('.');
+      final discordDomain = ['discord', 'com'].join('.');
+      final line =
+          'IMSI=460001234567890 phone=+85291234567 '
+          'token=bare_query_secret_999&webhook_token=wh_tok_777 '
+          'cipher=enc:v1:devA:U0VDUkVUX0xQQV9PTEQ= '
+          'discord=https://$discordDomain/api/webhooks/1234567890/AbCdEfGhIjKlMnOpQrStUvWxYz '
+          'slack=https://$slackDomain/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX '
+          'feishu=https://open.feishu.cn/open-apis/bot/v2/hook/11111111-2222-3333-4444-555555555555 '
+          'ts=2027-01-01T12:00:00+08:00 epochMs=1767225600123';
+      final redacted = DiagnosticsService.redact(line);
+
+      expect(redacted, isNot(contains('460001234567890')));
+      expect(redacted, isNot(contains('+85291234567')));
+      expect(redacted, isNot(contains('bare_query_secret_999')));
+      expect(redacted, isNot(contains('wh_tok_777')));
+      expect(redacted, isNot(contains('U0VDUkVUX0xQQV9PTEQ=')));
+      expect(redacted, isNot(contains('AbCdEfGhIjKlMnOpQrStUvWxYz')));
+      expect(redacted, isNot(contains('XXXXXXXXXXXXXXXXXXXXXXXX')));
+      expect(redacted, isNot(contains('11111111-2222-3333-4444-555555555555')));
+      // Timestamps and 13-digit epoch milliseconds must not be corrupted.
+      expect(redacted, contains('2027-01-01T12:00:00+08:00'));
+      expect(redacted, contains('epochMs=1767225600123'));
+    });
   });
 
   group('DiagnosticsService.deriveHints', () {

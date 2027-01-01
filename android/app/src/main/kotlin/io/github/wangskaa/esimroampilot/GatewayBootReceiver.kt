@@ -11,11 +11,47 @@ internal class GatewayBootReceiver : BroadcastReceiver() {
         private const val TAG = "GatewayBootReceiver"
         private const val ACTION_QUICKBOOT_POWERON = "android.intent.action.QUICKBOOT_POWERON"
         private const val ACTION_HTC_QUICKBOOT_POWERON = "com.htc.intent.action.QUICKBOOT_POWERON"
+        private const val FLUTTER_PREFS_NAME = "FlutterSharedPreferences"
+        private const val KEY_PERSISTED_GATEWAY_SESSION = "flutter.remote_gateway.session.v1"
+        private const val KEY_PERSISTED_PHYSICAL_TEMP_SESSION = "flutter.physical_sim_temp_session_v1"
 
         internal fun isServiceConfiguredToRun(
             gatewayEnabled: Boolean,
             smsEnabled: Boolean,
         ): Boolean = gatewayEnabled || smsEnabled
+
+        internal fun shouldEnsureHeadlessTempRevert(
+            gatewayEnabled: Boolean,
+            smsEnabled: Boolean,
+            persistedGatewaySessionJson: String?,
+            persistedPhysicalTempJson: String?,
+        ): Boolean {
+            if (isServiceConfiguredToRun(gatewayEnabled, smsEnabled)) return false
+            return !persistedGatewaySessionJson.isNullOrBlank() ||
+                !persistedPhysicalTempJson.isNullOrBlank()
+        }
+
+        internal fun dispatchBootTempRecovery(
+            startForegroundRecovery: () -> Unit,
+            ensureHeadlessEngine: () -> Unit,
+        ) {
+            GatewayAlarmPolicy.startRecoverySafely(
+                startForegroundRecovery = startForegroundRecovery,
+                onBlocked = { ensureHeadlessEngine() },
+            )
+        }
+
+        fun hasPendingTemporarySwitch(context: Context): Boolean = runCatching {
+            val gateway = SmsRelayStore.loadGateway(context)
+            val sms = SmsRelayStore.load(context)
+            val prefs = context.getSharedPreferences(FLUTTER_PREFS_NAME, Context.MODE_PRIVATE)
+            shouldEnsureHeadlessTempRevert(
+                gatewayEnabled = gateway.enabled,
+                smsEnabled = sms.enabled,
+                persistedGatewaySessionJson = prefs.getString(KEY_PERSISTED_GATEWAY_SESSION, null),
+                persistedPhysicalTempJson = prefs.getString(KEY_PERSISTED_PHYSICAL_TEMP_SESSION, null),
+            )
+        }.getOrDefault(false)
 
         /**
          * The foreground service hosts both the REST gateway and SMS relay. When
@@ -74,6 +110,19 @@ internal class GatewayBootReceiver : BroadcastReceiver() {
                         "Boot/replace foreground service start not allowed",
                         error,
                     )
+                },
+            )
+        } else if (hasPendingTemporarySwitch(context)) {
+            Log.i(TAG, "Starting temporary-switch recovery service after $action")
+            dispatchBootTempRecovery(
+                startForegroundRecovery = {
+                    RemoteGatewayForegroundService.start(
+                        context,
+                        RemoteGatewayForegroundService.ACTION_RECOVER,
+                    )
+                },
+                ensureHeadlessEngine = {
+                    MainApplication.ensureFlutterEngine(context)
                 },
             )
         }

@@ -8,10 +8,12 @@ import '../adapter/euicc_adapter.dart';
 import '../models/activation_code.dart';
 import '../models/asn1/rsp_definitions.g.dart';
 import '../services/es9plus_service.dart';
+import '../utils/foreground_card_session.dart';
 import '../utils/hex_utils.dart';
 import '../utils/crypto_utils.dart';
 import '../utils/iccid_formatter.dart';
 import '../utils/size_formatter.dart';
+import '../utils/swallowed_error.dart';
 import '../widgets/styled_header_scaffold.dart';
 import '../widgets/common/pilot_visuals.dart';
 import '../widgets/common/simple_dialog_container.dart';
@@ -27,6 +29,82 @@ import 'package:file_picker/file_picker.dart';
 import '../services/profile_size_prediction_service.dart';
 import '../plugins/plugin_base.dart';
 import '../plugins/plugin_manager.dart';
+
+typedef BatchEuiccCancelFn =
+    Future<Uint8List?> Function(Uint8List transactionId);
+
+typedef BatchSmdpCancelFn =
+    Future<void> Function({
+      required String smdpAddress,
+      required String transactionId,
+      required String cancelSessionResponseBase64,
+    });
+
+/// Guarantees that an authenticated RSP transaction in [BatchDownloadPage] is
+/// cancelled on both the eUICC (`ES10b.CancelSession`) and SM-DP+
+/// (`ES9+.CancelSession`) whenever any error or cancellation occurs before
+/// `loadBoundProfilePackage` is entered.
+class BatchRspCancelGuard {
+  BatchRspCancelGuard({
+    required Set<String> cancelledTxnIds,
+    required BatchEuiccCancelFn euiccCancel,
+    required BatchSmdpCancelFn smdpCancel,
+    Logger? logger,
+  }) : _cancelledTxnIds = cancelledTxnIds,
+       _euiccCancel = euiccCancel,
+       _smdpCancel = smdpCancel,
+       _logger = logger ?? Logger('BatchDownloadPage');
+
+  final Set<String> _cancelledTxnIds;
+  final BatchEuiccCancelFn _euiccCancel;
+  final BatchSmdpCancelFn _smdpCancel;
+  final Logger _logger;
+
+  String? _transactionIdHex;
+  String? _smdpAddress;
+  bool _bppLoadEntered = false;
+
+  void markSessionAuthenticated({
+    required String transactionIdHex,
+    required String smdpAddress,
+  }) {
+    _transactionIdHex = transactionIdHex;
+    _smdpAddress = smdpAddress;
+  }
+
+  void markBppLoadEntered() {
+    _bppLoadEntered = true;
+  }
+
+  Future<void> cancelIfPending() async {
+    final txnHex = _transactionIdHex;
+    final smdp = _smdpAddress;
+    if (_bppLoadEntered ||
+        txnHex == null ||
+        txnHex.isEmpty ||
+        smdp == null ||
+        !_cancelledTxnIds.add(txnHex)) {
+      return;
+    }
+    Uint8List? euiccEncoded;
+    try {
+      euiccEncoded = await _euiccCancel(HexUtils.hexToBytes(txnHex));
+    } catch (e, st) {
+      logSwallowed(_logger, 'Batch ES10b.CancelSession', e, st);
+    }
+    if (euiccEncoded != null) {
+      try {
+        await _smdpCancel(
+          smdpAddress: smdp,
+          transactionId: txnHex,
+          cancelSessionResponseBase64: base64Encode(euiccEncoded),
+        );
+      } catch (e, st) {
+        logSwallowed(_logger, 'Batch ES9+.cancelSession', e, st);
+      }
+    }
+  }
+}
 
 class BatchDownloadItem {
   final String lpa;
@@ -114,25 +192,29 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
 
   Future<void> _updateRemainingSpace() async {
     try {
-      await widget.adapter.connect(widget.reader);
-      final channel = await widget.profileManager.openSession();
-      try {
-        final info2 = await widget.profileManager.getEuiccInfo2(
-          useChannel: channel,
-        );
-        final eid = await widget.profileManager.getEid(useChannel: channel);
-        if (mounted) {
-          setState(() {
-            _remainingSpace = info2.extCardResource?.freeNonVolatileMemory;
-            _eid = eid;
-          });
-          if (!_isProcessing) {
-            unawaited(_parseInput()); // Re-parse to update predictions with EID
+      await widget.adapter.runExclusive(() async {
+        await widget.adapter.connect(widget.reader);
+        final channel = await widget.profileManager.openSession();
+        try {
+          final info2 = await widget.profileManager.getEuiccInfo2(
+            useChannel: channel,
+          );
+          final eid = await widget.profileManager.getEid(useChannel: channel);
+          if (mounted) {
+            setState(() {
+              _remainingSpace = info2.extCardResource?.freeNonVolatileMemory;
+              _eid = eid;
+            });
+            if (!_isProcessing) {
+              unawaited(
+                _parseInput(),
+              ); // Re-parse to update predictions with EID
+            }
           }
+        } finally {
+          await channel.close();
         }
-      } finally {
-        await channel.close();
-      }
+      });
     } catch (e) {
       _log.warning("Failed to update remaining space: $e");
     }
@@ -188,7 +270,9 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
       _stopRequested = false;
     });
 
-    for (int i = 0; i < _items.length; i++) {
+    ForegroundCardSession.begin();
+    try {
+      for (int i = 0; i < _items.length; i++) {
       if (_stopRequested || !mounted) break;
 
       setState(() {
@@ -258,6 +342,9 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
         _currentIndex = -1;
       });
     }
+    } finally {
+      ForegroundCardSession.end();
+    }
   }
 
   Future<void> _downloadSingle(int index) async {
@@ -269,10 +356,11 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
     _AuthResult? authResult;
     int? finalFree;
     AuthenticateResponseOk? authAfter;
+    final rspCancelGuard = _createRspCancelGuard();
 
     try {
       // Step 1: Authentication & Metadata
-      authResult = await _authenticate(ac, index);
+      authResult = await _authenticate(ac, index, rspCancelGuard);
       final session = authResult.session;
       final initialFreeMemory = authResult.initialFreeMemory;
 
@@ -304,6 +392,7 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
         ac,
         index,
         authResult.euiccInfo1,
+        rspCancelGuard,
       );
       finalFree = installResult.freeMemory;
       authAfter = installResult.authAfter;
@@ -317,28 +406,30 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
 
           // Save to Database for recognition in profile list
           try {
-            final channel = await widget.profileManager.openSession();
-            try {
-              final eid = await widget.profileManager.getEid(
-                useChannel: channel,
-              );
-              if (rawIccid != null) {
-                await DatabaseService().saveProfileSize(
-                  eid,
-                  rawIccid,
-                  consumed,
-                  info2Before: authResult.authBefore != null
-                      ? base64Encode(authResult.authBefore!.encode())
-                      : null,
-                  info2After: authAfter != null
-                      ? base64Encode(authAfter.encode())
-                      : null,
-                  bppLength: bppSize,
+            await widget.adapter.runExclusive(() async {
+              final channel = await widget.profileManager.openSession();
+              try {
+                final eid = await widget.profileManager.getEid(
+                  useChannel: channel,
                 );
+                if (rawIccid != null) {
+                  await DatabaseService().saveProfileSize(
+                    eid,
+                    rawIccid,
+                    consumed,
+                    info2Before: authResult!.authBefore != null
+                        ? base64Encode(authResult.authBefore!.encode())
+                        : null,
+                    info2After: authAfter != null
+                        ? base64Encode(authAfter.encode())
+                        : null,
+                    bppLength: bppSize,
+                  );
+                }
+              } finally {
+                await channel.close();
               }
-            } finally {
-              await channel.close();
-            }
+            });
           } catch (e) {
             _log.warning("Failed to save profile size to DB: $e");
           }
@@ -354,6 +445,7 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
         );
       }
     } catch (e) {
+      await rspCancelGuard.cancelIfPending();
       if (authResult?.authBefore != null) {
         unawaited(
           _notifyInstallationReported(
@@ -368,7 +460,43 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
     }
   }
 
-  Future<_AuthResult> _authenticate(ActivationCode ac, int index) async {
+  final Set<String> _cancelledTxnIds = <String>{};
+
+  BatchRspCancelGuard _createRspCancelGuard() => BatchRspCancelGuard(
+    cancelledTxnIds: _cancelledTxnIds,
+    logger: _log,
+    euiccCancel: (txnBytes) => widget.adapter.runExclusive(() async {
+      await widget.adapter.connect(widget.reader);
+      final resp = await widget.profileManager.cancelSession(
+        transactionId: txnBytes,
+        reason: CancelSessionReason.endUserRejection,
+      );
+      return resp.encode();
+    }),
+    smdpCancel: ({
+      required smdpAddress,
+      required transactionId,
+      required cancelSessionResponseBase64,
+    }) => Es9PlusService().cancelSession(
+      smdpAddress: smdpAddress,
+      transactionId: transactionId,
+      cancelSessionResponse: cancelSessionResponseBase64,
+    ),
+  );
+
+  Future<_AuthResult> _authenticate(
+    ActivationCode ac,
+    int index,
+    BatchRspCancelGuard rspCancelGuard,
+  ) => widget.adapter.runExclusive(
+    () => _authenticateLocked(ac, index, rspCancelGuard),
+  );
+
+  Future<_AuthResult> _authenticateLocked(
+    ActivationCode ac,
+    int index,
+    BatchRspCancelGuard rspCancelGuard,
+  ) async {
     final item = _items[index];
     final l10n = AppLocalizations.of(context)!;
 
@@ -439,6 +567,13 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
       );
       authBefore = authServerResp;
       session.processAuthenticateServerResponse(authServerResp);
+      final authenticatedTxnHex = session.getTransactionIdHex();
+      if (authenticatedTxnHex != null && authenticatedTxnHex.isNotEmpty) {
+        rspCancelGuard.markSessionAuthenticated(
+          transactionIdHex: authenticatedTxnHex,
+          smdpAddress: ac.smdpAddress,
+        );
+      }
 
       if (mounted) {
         setState(() => item.status = l10n.retrievingMetadata);
@@ -492,6 +627,17 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
     ActivationCode ac,
     int index,
     Uint8List? euiccInfo1,
+    BatchRspCancelGuard rspCancelGuard,
+  ) => widget.adapter.runExclusive(
+    () => _installLocked(session, ac, index, euiccInfo1, rspCancelGuard),
+  );
+
+  Future<_InstallResult> _installLocked(
+    ProfileDownloadSession session,
+    ActivationCode ac,
+    int index,
+    Uint8List? euiccInfo1,
+    BatchRspCancelGuard rspCancelGuard,
   ) async {
     final item = _items[index];
     final l10n = AppLocalizations.of(context)!;
@@ -566,6 +712,7 @@ class _BatchDownloadPageState extends State<BatchDownloadPage> {
         });
       }
 
+      rspCancelGuard.markBppLoadEntered();
       await widget.profileManager.loadBoundProfilePackage(
         bppBytes,
         useChannel: channel,

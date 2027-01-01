@@ -322,18 +322,18 @@ class _PlainSimInspectorPageState extends State<PlainSimInspectorPage> {
                           _capChip(
                             tokens,
                             details.hasUsim ? 'USIM 已就绪' : 'GSM 2G SIM',
-                            details.hasUsim ? tokens.success : tokens.warning,
-                            highlight: true,
+                            details.hasUsim
+                                ? tokens.textSecondary
+                                : tokens.warning,
+                            highlight: !details.hasUsim,
                           ),
                           _capChip(
                             tokens,
                             details.hasIsim
                                 ? 'ISIM (原生 IMS/VoWiFi)'
                                 : '无独立 ISIM（将走 USIM AKA）',
-                            details.hasIsim
-                                ? tokens.secondary
-                                : tokens.textSecondary,
-                            highlight: details.hasIsim,
+                            tokens.textSecondary,
+                            highlight: false,
                           ),
                         ],
                       ),

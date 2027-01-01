@@ -723,7 +723,7 @@ class _OfflineToolboxPageState extends State<OfflineToolboxPage> {
                         : null;
                     final sizeColor = fits == false
                         ? tokens.danger
-                        : (fits == true ? tokens.success : tokens.textPrimary);
+                        : tokens.textPrimary;
 
                     return Padding(
                       padding: const EdgeInsets.symmetric(vertical: 10),

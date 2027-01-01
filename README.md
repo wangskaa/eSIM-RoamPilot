@@ -3,7 +3,7 @@
 <p align="center">
   <b>Full-Channel eSIM & Physical SIM Manager · Native Android VoWiFi Call & SMS Console · Card Asset Vault & Keep-Alive Ledger · Multi-Domain Environment Orchestration & Remote Gateway</b><br/>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/Release-v1.1.7-0ea5e9?style=flat-square" alt="Release v1.1.7" />
+  <img src="https://img.shields.io/badge/Release-v1.2.0-0ea5e9?style=flat-square" alt="Release v1.2.0" />
   <a href="https://github.com/iebb/NekokoLPA2"><img src="https://img.shields.io/badge/Upstream-NekokoLPA2-6E56CF?style=flat-square" alt="Based on NekokoLPA2" /></a>
 </p>
 
@@ -138,12 +138,28 @@ Temp Session Expires or Tap [ 🏠 Switch Back to Primary ]
 
 ### 2. Build & Verification Commands
 ```powershell
-# Fetch dependencies, run static analysis, and execute unit tests
+# 1. Flutter / Dart static analysis & full in-memory unit/widget test suite
 flutter pub get
-flutter analyze
-flutter test
+dart analyze
+flutter test --concurrency=1
 
-# Build a local Release APK (configure custom update feeds and private signing keys in your local build environment)
+# 2. 10-locale L10n ARB parity & generated localizations check (app_en.arb source of truth)
+python scripts/check_l10n.py
+flutter gen-l10n
+
+# 3. Android native Kotlin JUnit suite (OMAPI, ADB bootstrap, Telegram client & AppWidget)
+cd android && .\gradlew.bat :app:testMReleaseUnitTest && cd ..
+
+# 4. Go VoWiFi telecom core & Windows desktop esim-hub verification
+cd mobilecore && go test ./... && cd ..
+cd tools/esim-hub && go test ./... && cd ../..
+
+# 5. Cloudflare dual-Worker syntax/E2EE/5-surface OTP parity & Python release/signing checks
+node --check cloudflare-tunnel/worker.js && node --check cloudflare-edge/edge_cdn_worker.js
+node --test test/scripts/*.test.mjs
+python -m unittest discover -s test_release -v
+
+# 6. Build a local 3-cert ARA-M signed Release APK (configure custom feeds/keys in local env)
 powershell -ExecutionPolicy Bypass -File scripts\build_local_apk.ps1
 ```
 
@@ -153,13 +169,13 @@ powershell -ExecutionPolicy Bypass -File scripts\build_local_apk.ps1
 
 ```text
 eSIM-RoamPilot/
-├── lib/                        # Flutter core business logic & UI layer
+├── lib/                        # Flutter core business logic & TITANIUM COCKPIT UI layer
 │   ├── adapter/                # Multi-channel reader adapters (OMAPI / BLE / CCID / QRTR / SE HAL / RemoCard)
-│   ├── lpa/ & euicc/           # GSMA SGP.22 LPA state machine, ASN.1 codec & notification cleanup
+│   ├── logic/ & plugins/       # GSMA SGP.22 LPA state machine, ASN.1 codec, notification cleanup & carrier plugins
 │   ├── vowifi/                 # VoWiFi service, logical channel bridge, per-ICCID isolated storage & 4-tab console
-│   ├── services/               # Keep-Alive Ledger, LPA Vault, physical SIM probe, SIM PIN, orchestration, gateway & updater
-│   ├── pages/ & widgets/       # Home inline VoWiFi card, card toolkit, gateway settings & large-font adaptive widgets
-│   └── data/                   # Offline international carrier directory & eUICC chip capacity reference data
+│   ├── services/               # Keep-Alive Ledger, LPA Vault, SIM probe/PIN, 3D linkage & 7-slice RemoteGatewayService
+│   ├── pages/ & widgets/       # 5-slice ProfilesScreen matrix, inline VoWiFi card, toolkit & responsive cockpit widgets
+│   └── data/ & l10n/           # Offline carrier/chip reference directory & 10-locale 100%-coverage localization bundle
 ├── mobilecore/                 # Go embedded VoWiFi telecom engine (IKEv2 / EAP-AKA / IPsec / IMS / SMS / USSD)
 ├── local_packages/             # Local plugin packages (proletarius_vowifi / ble / ccid)
 ├── rust/ & rust_builder/       # Native Rust layer (QRTR bus & SE HAL JNI bridge)
@@ -168,8 +184,9 @@ eSIM-RoamPilot/
 ├── cloudflare-edge/            # Self-hosted edge static asset & update acceleration Worker template (configure https://****)
 ├── cloudflare-tunnel/          # Self-hosted E2EE real-time OTP dashboard Worker template (configure https://****)
 ├── tools/esim-hub/             # Windows desktop remote control & multi-Webhook relay client (Go)
-├── scripts/                    # Local build, L10n validation & packaging helper scripts
+├── scripts/ & test_release/    # Local build, L10n validation, 3-cert ARA-M signing & release verification scripts
 ├── docs/                       # Technical deep-dives & upstream trademark compliance guide
+├── CONTEXT.md                  # Bounded contexts, deep-module architectural seams & canonical domain glossary
 └── design.md                   # System architecture design & core module technical specifications
 ```
 
@@ -177,6 +194,7 @@ eSIM-RoamPilot/
 
 ## 6. Related Documentation
 
+- **Domain Context & Architectural Seams**: [`CONTEXT.md`](CONTEXT.md)
 - **System Architecture & Technical Spec**: [`design.md`](design.md)
 - **Release Changelog**: [`CHANGELOG.md`](CHANGELOG.md)
 - **Technical Guides (`docs/`)**:

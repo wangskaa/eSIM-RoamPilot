@@ -168,6 +168,9 @@ if ($LASTEXITCODE -ne 0) { throw 'could not list the built APK' }
 if (-not ($entries | Select-String -SimpleMatch "lib/$abiDir/librust_lib_nlpa2.so")) {
     throw "the APK has no lib/$abiDir/librust_lib_nlpa2.so: the Rust build failed (see the cargokit output above)"
 }
+if (-not ($entries | Select-String -SimpleMatch "lib/$abiDir/libgojni.so")) {
+    throw "the APK has no lib/$abiDir/libgojni.so: the Go VoWiFi AAR build failed"
+}
 
 if ($SkipSign) {
     Write-Host "==> unsigned APK: $unsigned" -ForegroundColor Yellow

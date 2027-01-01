@@ -14,9 +14,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Minimal control surface: applyProxyForProfile only reads AppSettings and
 /// talks to the Clash HTTP controller, so no card access is needed here.
 class _StubProfiles implements RemoteProfileControl {
-  // ignore: close_sinks
   final StreamController<NetworkStatusUpdate> _updates =
       StreamController<NetworkStatusUpdate>.broadcast();
+
+  Future<void> dispose() => _updates.close();
 
   @override
   String? get selectedReaderId => 'reader_0';
@@ -80,11 +81,13 @@ void main() {
   group('Per-profile proxy node binding', () {
     late HttpServer server;
     late String currentNode;
+    late _StubProfiles stubProfiles;
     final putBodies = <Map<String, dynamic>>[];
 
     setUp(() async {
       SharedPreferences.setMockInitialValues({});
       putBodies.clear();
+      stubProfiles = _StubProfiles();
       currentNode = '🇭🇰 香港 01';
       server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       server.listen((request) async {
@@ -120,11 +123,15 @@ void main() {
       await settings.setProxyCustomRules(const {});
     });
 
-    tearDown(() async => server.close(force: true));
+    tearDown(() async {
+      await stubProfiles.dispose();
+      await server.close(force: true);
+    });
 
     RemoteGatewayService newService() => RemoteGatewayService(
           smsRelay: const SmsRelayService(),
-          profiles: _StubProfiles(),
+          profiles: stubProfiles,
+          listenPort: 0,
         );
 
     test('settings store and clear a binding by ICCID', () async {

@@ -190,8 +190,11 @@ class _SigningConfirmationDialogState extends State<SigningConfirmationDialog> {
         });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(isZh ? '签名失败：$e' : 'Signing failed: $e'),
-            backgroundColor: tokens.danger,
+            content: Text(
+              isZh ? '签名失败：$e' : 'Signing failed: $e',
+              style: TextStyle(color: tokens.onPrimary),
+            ),
+            backgroundColor: tokens.dangerSolid,
           ),
         );
       }

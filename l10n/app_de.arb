@@ -1188,5 +1188,213 @@
   "deleteNotificationHistoryEntry": "Delete local history entry",
   "@deleteNotificationHistoryEntry": {
     "description": "Deletes the local notification history payload, without removing the notification from the eUICC or sending it again."
-  }
+  },
+  "networkStatusTab": "Netzstatus",
+  "networkStatusTitle": "Netzwerkstatus",
+  "networkStatusSubtitle": "Lokaler, schreibgeschützter Android-Abonnementstatus",
+  "networkStatusPrivacy": "Diese lokale Ansicht liest ausschließlich den Android-Abonnement- und Funkstatus. Sie liest keine SMS, ändert keine eSIM-Profile und überträgt den Status nicht nach außen.",
+  "networkStatusPermissionRequired": "Berechtigung für Telefonstatus erforderlich",
+  "networkStatusPermissionMessage": "Gewähren Sie die Telefonstatus-Berechtigung, um aktive Android-Abonnements sowie deren Registrierungs- und Signalstatus auszulesen. Es werden weder SMS noch Profilinhalte gelesen.",
+  "networkStatusGrantPermission": "Telefonstatus-Berechtigung erteilen",
+  "networkStatusNoSubscriptions": "Android meldet keine aktiven Abonnements. Eine wechselbare eUICC, die nur über OMAPI angesprochen wird, erscheint hier möglicherweise nicht.",
+  "networkStatusUnavailable": "Android konnte auf diesem Gerät keinen Abonnementstatus bereitstellen.",
+  "networkStatusUnsupported": "Der Live-Status erfordert Android 12 oder neuer sowie Unterstützung für Telefonie-Abonnements.",
+  "networkStatusSubscription": "Abonnement",
+  "networkStatusCarrier": "Netzbetreiber",
+  "networkStatusSlot": "SIM-Steckplatz {slot}",
+  "@networkStatusSlot": {
+    "placeholders": {
+      "slot": {
+        "type": "int"
+      }
+    }
+  },
+  "networkStatusVoiceRegistration": "Sprachregistrierung",
+  "networkStatusInService": "Eingebucht",
+  "networkStatusOutOfService": "Kein Netz",
+  "networkStatusEmergencyOnly": "Nur Notrufe",
+  "networkStatusRadioOff": "Funkmodul aus",
+  "networkStatusRoaming": "Roaming",
+  "networkStatusSignal": "Signal",
+  "networkStatusYes": "Ja",
+  "networkStatusNo": "Nein",
+  "networkStatusWaiting": "Warte auf Android-Telefonstatus…",
+  "networkStatusLimits": "dBm entspricht dem stärksten gültigen Funkzellenwert von Android. Eine Sprachregistrierung garantiert keine SMS-Zustellung.",
+  "wfcTitle": "WLAN-Anrufe",
+  "wfcSubtitle": "Steuert den systemeigenen IMS-Schalter pro Abonnement",
+  "wfcRootRequired": "WLAN-Anrufe erfordern Root: Da Plattform-Setter signaturgeschützt sind, wird die Abonnementtabelle direkt beschrieben.",
+  "wfcModeWifiOnly": "Nur WLAN",
+  "wfcModeCellularPreferred": "Mobilfunk bevorzugt",
+  "wfcModeWifiPreferred": "WLAN bevorzugt",
+  "wfcModeUnknown": "Unbekannt",
+  "wfcEnabled": "Aktiviert",
+  "wfcRoamingEnabled": "Roaming",
+  "wfcReloadHint": "Ein laufender IMS-Stack behält den alten Wert bis zum erneuten Einlesen. Ein Neustart setzt das Funkmodul einmal zurück.",
+  "wfcReload": "IMS neu laden",
+  "wfcReloaded": "IMS neu geladen",
+  "wfcWriteFailed": "Die Abonnementtabelle hat die Änderung abgelehnt.",
+  "wfcNoSubscription": "Für diesen Leser ist kein Abonnement verfügbar.",
+  "smsRelayTab": "SMS-Weiterleitung",
+  "locationConsoleTab": "Standort",
+  "proxyConsoleTab": "Proxy",
+  "smsRelayTitle": "SMS-Weiterleitung",
+  "smsRelaySubtitle": "Eingehende SMS an Ihren HTTPS-Webhook oder ein Telegram-Ziel weiterleiten.",
+  "smsRelayPrivacy": "Wenn aktiviert, werden Absender, vollständiger Text (inkl. möglicher Bestätigungscodes) sowie verfügbare SIM-Steckplatz-/Abonnement-/Betreiber-Metadaten an den gewählten HTTPS-Webhook oder Telegram-Chat gesendet. Gruppen- und Kanalmitglieder können diese Nachrichten lesen. Die App speichert oder protokolliert keine SMS-Inhalte. Verwenden Sie nur Ziele unter Ihrer Kontrolle.",
+  "smsRelayUnavailable": "Die SMS-Weiterleitung ist nur in der eSIM-RoamPilot Android-APK enthalten. Diese Version kann keine SMS empfangen.",
+  "smsRelayPermissionRequired": "SMS-Empfangsberechtigung erforderlich",
+  "smsRelayPermissionHelp": "Gewähren Sie RECEIVE_SMS, damit Android eingehende Nachrichten an diese App zustellen kann. Die App fordert keinen Zugriff auf den SMS-Verlauf oder den SMS-Versand an.",
+  "smsRelayGrantPermission": "SMS-Berechtigung erteilen",
+  "smsRelayForwardingEnabled": "Eingehende SMS weiterleiten",
+  "smsRelayDestination": "Zustellziel",
+  "smsRelayWebhook": "HTTPS-Webhook",
+  "smsRelayTelegram": "Telegram-Bot",
+  "smsRelayTelegramSetupHelp": "Erstellen Sie mit @BotFather einen eigenen Bot. Senden Sie im Privatchat /start und tippen Sie auf „Privatchat suchen“. Für Gruppen oder Kanäle fügen Sie den Bot mit Schreibrechten hinzu und tragen die negative numerische Chat-ID manuell ein. Prüfen und testen Sie vor der Aktivierung. Diese Ziel-ID dient auch der Fernsteuerung: Bei Gruppen-/Kanalzustellung pausiert die private Fernsteuerung, bis wieder ein Privatchat hinterlegt wird. Gruppenbefehle bleiben gesperrt. Die Suche nutzt getUpdates und funktioniert nicht parallel zu einem Bot-Webhook.",
+  "smsRelayBotToken": "Telegram-Bot-Token",
+  "smsRelayTelegramTokenStored": "Das Telegram-Bot-Token ist mit dem Android Keystore verschlüsselt gespeichert.",
+  "smsRelayPrivateChat": "Telegram-Ziel-Chat-ID (negativ für Gruppen/Kanäle)",
+  "smsRelayFindPrivateChat": "Privatchat suchen",
+  "smsRelayConfirmPrivateChat": "Telegram-Ziel bestätigen",
+  "smsRelayDiscoveredPrivateChat": "{displayName} gefunden (Chat-ID {chatId}). Bestätigen Sie, dass dies Ihr eigenes Konto ist; SMS-Inhalte werden dorthin weitergeleitet.",
+  "@smsRelayDiscoveredPrivateChat": {
+    "placeholders": {
+      "displayName": {
+        "type": "String"
+      },
+      "chatId": {
+        "type": "String"
+      }
+    }
+  },
+  "smsRelayUsePrivateChat": "Diesen Chat verwenden",
+  "smsRelayPrivateChatNotFound": "Keine offene private /start-Nachricht gefunden. Öffnen Sie den Bot, senden Sie /start und versuchen Sie es erneut.",
+  "smsRelayInvalidPrivateChat": "Geben Sie eine numerische Chat-ID ungleich null ein oder suchen Sie einen Privatchat. Gruppen und Kanäle nutzen negative IDs.",
+  "smsRelayBotTokenRequired": "Bitte vor dem Speichern ein Telegram-Bot-Token eingeben.",
+  "smsRelayTelegramRequestFailed": "Telegram-Anfrage fehlgeschlagen. Prüfen Sie Token, Netzwerk, Ziel-Chat-ID und Schreibrechte des Bots.",
+  "smsRelayTestTelegram": "Testnachricht senden",
+  "smsRelayTelegramTestSent": "Telegram-Testnachricht gesendet.",
+  "smsRelayEndpoint": "HTTPS-Webhook-URL",
+  "smsRelayEndpointHint": "https://your-server.example/api/sms",
+  "smsRelayToken": "Bearer-Token",
+  "smsRelayTokenHint": "Leer lassen, um das gespeicherte Token zu behalten",
+  "smsRelayTokenStored": "Das Bearer-Token ist mit dem Android Keystore verschlüsselt gespeichert.",
+  "smsRelayInvalidEndpoint": "Verwenden Sie eine absolute HTTPS-URL mit Hostnamen. Zugangsdaten und Fragmente in der URL werden abgelehnt.",
+  "smsRelayTokenRequired": "Bitte vor dem Speichern ein Bearer-Token eingeben.",
+  "smsRelaySettingsFailed": "Einstellungen für die SMS-Weiterleitung konnten nicht geladen oder gespeichert werden.",
+  "smsRelaySaved": "Einstellungen für die SMS-Weiterleitung gespeichert.",
+  "smsRelayClearToken": "Gespeicherte Zugangsdaten löschen?",
+  "smsRelayClearTokenConfirm": "Dadurch werden gespeicherte Webhook- und Telegram-Bot-Tokens entfernt und die SMS-Weiterleitung deaktiviert.",
+  "smsRelayForgetToken": "Zugangsdaten löschen",
+  "smsRelaySave": "Speichern",
+  "smsRelayPermissionDenied": "SMS-Berechtigung wurde verweigert. Erteilen Sie diese in den App-Einstellungen, bevor Sie die Weiterleitung aktivieren.",
+  "smsRelayNoDelivery": "Es wurde noch keine SMS weitergeleitet.",
+  "smsRelayDeliveryFailed": "Letzte Zustellung fehlgeschlagen ({error}). Es erfolgt kein automatischer Wiederholungsversuch.",
+  "@smsRelayDeliveryFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "smsRelayLastDelivery": "Letzte erfolgreiche Zustellung: {time}",
+  "@smsRelayLastDelivery": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "strictSmdpTlsTitle": "Strenge SM-DP+ TLS-Zertifikatsprüfung",
+  "strictSmdpTlsSubtitle": "System-CAs und integrierten GSMA-Root-CIs vertrauen, um Aktivierungscode-Sniffing zu verhindern; bei nicht standardkonformen Betreiberzertifikaten deaktivieren",
+  "strictSmdpTlsBadge": "STRENGES TLS",
+  "strictSmdpTlsHandshakeHint": "Die strenge SM-DP+ TLS-Prüfung hat die Zertifikatskette dieses Servers abgelehnt. Wenn Sie dem Anbieter und Ihrer Netzwerkumgebung vertrauen, deaktivieren Sie die strenge Prüfung und versuchen Sie es erneut.",
+  "strictSmdpTlsDisableAndRetry": "Strenges TLS deaktivieren & zurück",
+  "gatewayAllowLanHttpTitle": "Klartext-LAN-Zugriff erlauben (LAN HTTP)",
+  "gatewayAllowLanHttpOnSubtitle": "Lauscht auf privater LAN-IP; beim Verlassen vertrauenswürdiger Heim-WLANs deaktivieren",
+  "gatewayAllowLanHttpOffSubtitle": "Lauscht standardmäßig nur auf Loopback & verschlüsseltem Tailscale zum Schutz in öffentlichen WLANs",
+  "gatewayLanBindUpdatedToast": "Gateway-Lauschbereich aktualisiert: {address}",
+  "@gatewayLanBindUpdatedToast": {
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "profileActiveBadge": "Aktiv",
+  "profileTempActiveBadge": "Temp. aktiv",
+  "advancedSettings": "Erweiterte Einstellungen",
+  "advancedSettingsSubtitle": "Datenbank-Backup, ISD-R AID, IMEI/TAC und Entwicklerdiagnose",
+  "displaySettingsSubtitle": "Designmodus, Kartendichte und Anzeigeoptionen",
+  "displayHeroDescription": "System-, heller oder dunkler Modus mit klarer Lesbarkeit in Innenräumen und bei Sonnenlicht.",
+  "clear": "Löschen",
+  "copy": "Kopieren",
+  "reset": "Zurücksetzen",
+  "themeFollowSystem": "System folgen",
+  "themeCeramicLight": "Keramik Hell",
+  "themeObsidianDark": "Obsidian Dunkel",
+  "navTabCards": "Karten",
+  "navTabLinkage": "3D-Link",
+  "navTabLinkageHint": "Basisband-Telemetrie, Proxy-Kopplung und virtueller Standort",
+  "navTabComms": "Komm.",
+  "navTabCommsHint": "WLAN-Anrufe, SMS-OTP-Weiterleitung und Fernsteuer-Gateway",
+  "navTabVault": "Tresor",
+  "navTabVaultHint": "Nummern-Buchhaltung, LPA-Tresor und Offline-Diagnose",
+  "linkageHubTitle": "3D-Umgebungssteuerung",
+  "linkageTabBaseband": "Basisband",
+  "linkageTabProxy": "Proxy",
+  "linkageTabLocation": "Standort",
+  "commsHubTitle": "Kommunikations- & OTP-Zentrale",
+  "commsTabVoWifi": "WLAN-Anrufe",
+  "commsTabSmsGateway": "SMS & Fernsteuer-Gateway",
+  "vaultHubTitle": "Tresor & Diagnose",
+  "vaultHubSubtitle": "Nummern-Buch · LPA-Tresor · Offline-Tools · Diagnose",
+  "vaultStatPendingCards": "Vorrat",
+  "vaultStatDueSoon": "Bald fällig",
+  "vaultStatBoundServices": "Verknüpfte Konten",
+  "vaultChipFreeNvram": "Verfügbares eUICC-NVRAM",
+  "vaultReaderQuickActions": "SCHNELLAKTIONEN FÜR AKTUELLEN LESER",
+  "vaultQuickPlainSim": "Physische SIM & Karten-SMS",
+  "vaultQuickSimPin": "SIM-PIN / PUK-Tresor",
+  "vaultCardLedgerTitle": "Nummern-Buchhaltung & Kalender",
+  "vaultCardLedgerSubtitle": "Guthaben, Zykluskosten und Ablauffristen verwalten",
+  "vaultBadgeBidirectionalSync": "2-Wege-Sync",
+  "vaultBadgeDueCount": "{count} fällig",
+  "@vaultBadgeDueCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultCardDormantTitle": "LPA-Vorratstresor",
+  "vaultCardDormantSubtitle": "Unbenutzte Aktivierungscodes verschlüsselt speichern inkl. NVRAM-Prüfung",
+  "vaultBadgePendingCount": "{count} bereit",
+  "@vaultBadgePendingCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultCardBindingTitle": "Kontobindungs- & Löschschutzregister",
+  "vaultCardBindingSubtitle": "Verknüpfte Dienste erfassen und vor dem Profillöschen warnen",
+  "vaultBadgeBoundCount": "{count} verknüpft",
+  "@vaultBadgeBoundCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultCardOfflineTitle": "Offline-Betreiber- & Kapazitätswerkzeuge",
+  "vaultCardOfflineSubtitle": "PLMN, APN und 3GPP-ePDG-Profile offline nachschlagen",
+  "vaultCardVoWifiTitle": "Eigenständige WLAN-Anrufkonsole",
+  "vaultCardVoWifiSubtitle": "VoWiFi-SMS, Sprachanrufe und USSD direkt über den Leser starten",
+  "vaultCardDisplayTitle": "Darstellung & Typografie",
+  "vaultCardDisplaySubtitle": "Hell-/Dunkelmodus, Kartendichte und Anzeigeoptionen wechseln",
+  "vaultCardDiagTitle": "Hardware-Diagnose & Cache",
+  "vaultCardDiagSubtitle": "Leser-Diagnoseberichte prüfen und lokale Protokolle leeren",
+  "stashToPendingVault": "Im LPA-Vorratstresor ablegen",
+  "sortKeepAlive": "Frist zuerst",
+  "tempOtpSwitch5Min": "5-Min. Temp.-OTP-Wechsel",
+  "roamingDataGuardActivePill": "Datenschutz"
 }

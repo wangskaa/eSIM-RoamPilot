@@ -1,3 +1,4 @@
+import '../utils/swallowed_error.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -278,7 +279,7 @@ class ProxyLinkageService {
         try {
           final socket = await response.detachSocket();
           socket.destroy();
-        } catch (_) {}
+        } catch (e, st) { logSwallowed(_log, '_readBoundedUtf8', e, st); }
         throw const HttpException('controller_response_too_large');
       }
       builder.add(chunk);
@@ -295,7 +296,7 @@ class ProxyLinkageService {
     } catch (e) {
       try {
         req.abort(e);
-      } catch (_) {}
+      } catch (e, st) { logSwallowed(_log, '_closeWithTimeout', e, st); }
       rethrow;
     }
   }

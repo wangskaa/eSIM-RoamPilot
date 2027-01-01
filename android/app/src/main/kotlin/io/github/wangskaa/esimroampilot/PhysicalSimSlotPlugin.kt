@@ -234,31 +234,57 @@ class PhysicalSimSlotPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Ev
             "openShizukuApp" -> result.success(openShizukuApp())
             "openSystemSimSettings" -> result.success(openSystemSimSettings())
             "inspectSlots" -> {
-                worker.execute {
-                    val payload = inspectSlotsInternal()
-                    mainHandler.post { result.success(payload) }
-                }
+                submitToWorker(result) { inspectSlotsInternal() }
             }
             "setSlotEnabled" -> {
                 val slotIndex = (call.argument<Number>("slotIndex")?.toInt()) ?: 0
                 val subId = (call.argument<Number>("subscriptionId")?.toInt()) ?: -1
                 val enabled = call.argument<Boolean>("enabled") ?: false
                 val lockRoaming = call.argument<Boolean>("lockRoamingData") ?: true
-                worker.execute {
-                    val payload = setSlotEnabledInternal(slotIndex, subId, enabled, lockRoaming)
-                    mainHandler.post { result.success(payload) }
+                submitToWorker(result) {
+                    setSlotEnabledInternal(slotIndex, subId, enabled, lockRoaming)
                 }
             }
             "getSlotSms" -> {
                 val slotIndex = (call.argument<Number>("slotIndex")?.toInt()) ?: 0
                 val subId = (call.argument<Number>("subscriptionId")?.toInt()) ?: -1
                 val limit = ((call.argument<Number>("limit")?.toInt()) ?: 20).coerceIn(1, 50)
-                worker.execute {
-                    val payload = querySlotSmsInternal(slotIndex, subId, limit)
-                    mainHandler.post { result.success(payload) }
+                submitToWorker(result) {
+                    querySlotSmsInternal(slotIndex, subId, limit)
                 }
             }
             else -> result.notImplemented()
+        }
+    }
+
+    private fun submitToWorker(
+        result: MethodChannel.Result,
+        block: () -> Map<String, Any?>,
+    ) {
+        try {
+            worker.execute {
+                val payload = try {
+                    block()
+                } catch (e: Throwable) {
+                    Log.w(TAG, "PhysicalSimSlot worker failed", e)
+                    mapOf(
+                        "ok" to false,
+                        "errorCode" to e.javaClass.simpleName,
+                        "errorMessage" to (e.message ?: "Physical SIM operation failed"),
+                    )
+                }
+                mainHandler.post { result.success(payload) }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            mainHandler.post {
+                result.success(
+                    mapOf(
+                        "ok" to false,
+                        "errorCode" to "NO_CONTEXT",
+                        "errorMessage" to "Plugin detached",
+                    ),
+                )
+            }
         }
     }
 

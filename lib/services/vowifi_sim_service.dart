@@ -1,3 +1,4 @@
+import '../utils/swallowed_error.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -91,7 +92,9 @@ class VowifiSimService {
             onLog,
             'Read ISIM: impi=${isim.impi.isEmpty ? '<none>' : isim.impi} impu=${isim.impu.isEmpty ? '<none>' : isim.impu} domain=${isim.domain.isEmpty ? '<none>' : isim.domain}',
           );
-        } catch (_) {}
+        } catch (e, st) {
+          logSwallowed(_log, 'probe.readIsimIdentities', e, st);
+        }
         _emitLog(
           onLog,
           'SIM reader=${reader.name} atr=${adapter.lastAtr ?? ''} iccid=$iccid imsi=$imsi mnc_length=$mncLength smsc=$smsc impi=${isim.impi} impu=${isim.impu} isim_domain=${isim.domain}',
@@ -329,7 +332,7 @@ class VowifiSimService {
       if (imsi.isNotEmpty) {
         return imsi;
       }
-    } catch (_) {}
+    } catch (e, st) { logSwallowed(_log, '_readImsi', e, st); }
     await _selectFile(adapter, const <int>[0x3F, 0x00]);
     await _selectFile(adapter, const <int>[0x7F, 0x20]);
     final raw = await _readImsiEf(adapter);
@@ -392,7 +395,7 @@ class VowifiSimService {
       if (smsc.isNotEmpty) {
         return smsc;
       }
-    } catch (_) {}
+    } catch (e, st) { logSwallowed(_log, '_readSmsc', e, st); }
 
     await _selectAdfUsim(adapter);
     final fcp = await _selectFile(adapter, const <int>[0x6F, 0x42]);
@@ -417,17 +420,17 @@ class VowifiSimService {
       impi = _extractNai(
         await _readTransparentFile(adapter, const <int>[0x6F, 0x02]),
       );
-    } catch (_) {}
+    } catch (e, st) { logSwallowed(_log, '_readIsimIdentities', e, st); }
     try {
       domain = _extractNai(
         await _readTransparentFile(adapter, const <int>[0x6F, 0x03]),
       );
-    } catch (_) {}
+    } catch (e, st) { logSwallowed(_log, '_readIsimIdentities', e, st); }
     try {
       impu = _extractNai(
         await _readRecordFile(adapter, const <int>[0x6F, 0x04]),
       );
-    } catch (_) {}
+    } catch (e, st) { logSwallowed(_log, '_readIsimIdentities', e, st); }
     if (impi.isEmpty && impu.isEmpty && domain.isEmpty) {
       throw StateError('ISIM identities unavailable');
     }

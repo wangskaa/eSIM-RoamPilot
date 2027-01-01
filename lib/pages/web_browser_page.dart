@@ -573,7 +573,7 @@ class _WebBrowserPageState extends State<WebBrowserPage> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(isZh ? '签名失败：$e' : 'Signing failed: $e'),
-            backgroundColor: PilotThemeTokens.of(context).danger,
+            backgroundColor: PilotThemeTokens.of(context).dangerSolid,
           ),
         );
       }

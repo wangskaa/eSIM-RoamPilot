@@ -34,7 +34,9 @@ class AdbBridgePlugin :
     private lateinit var events: EventChannel
     private lateinit var context: Context
 
-    private val worker = Executors.newSingleThreadExecutor()
+    private val worker = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "adb-bridge").apply { isDaemon = true }
+    }
     private val main = Handler(Looper.getMainLooper())
 
     private var eventSink: EventChannel.EventSink? = null
@@ -140,28 +142,37 @@ class AdbBridgePlugin :
         }
 
         val service = IAdbBridge.Stub.asInterface(binder)
-        worker.execute {
-            val answer = try {
-                jsonToMap(JSONObject(call(service)))
-            } catch (e: Throwable) {
-                Log.w(TAG, "helper call failed", e)
-                errorMap("BRIDGE_CALL_FAILED", e.message ?: e.toString())
+        try {
+            worker.execute {
+                val answer = try {
+                    jsonToMap(JSONObject(call(service)))
+                } catch (e: Throwable) {
+                    Log.w(TAG, "helper call failed", e)
+                    errorMap("BRIDGE_CALL_FAILED", e.message ?: e.toString())
+                }
+                main.post { result.success(answer) }
             }
-            main.post { result.success(answer) }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            main.post { result.success(errorMap("NO_BRIDGE", "Plugin detached")) }
         }
     }
 
     private fun disconnect(result: MethodChannel.Result) {
         val binder = AdbBridgeHub.bridge()
-        worker.execute {
-            if (binder != null && binder.isBinderAlive) {
-                try {
-                    // The helper exits while answering, so a dead binder here is
-                    // the expected outcome, not a failure.
-                    IAdbBridge.Stub.asInterface(binder).shutdown()
-                } catch (_: Throwable) {
+        try {
+            worker.execute {
+                if (binder != null && binder.isBinderAlive) {
+                    try {
+                        // The helper exits while answering, so a dead binder here is
+                        // the expected outcome, not a failure.
+                        IAdbBridge.Stub.asInterface(binder).shutdown()
+                    } catch (_: Throwable) {
+                    }
                 }
+                AdbBridgeHub.disconnect()
+                main.post { result.success(null) }
             }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
             AdbBridgeHub.disconnect()
             main.post { result.success(null) }
         }

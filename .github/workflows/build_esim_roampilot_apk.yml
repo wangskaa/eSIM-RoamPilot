@@ -50,7 +50,7 @@ jobs:
   build-apk:
     name: Build & Test Unsigned eSIM-RoamPilot APK
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     permissions:
       contents: read
     outputs:
@@ -312,6 +312,14 @@ jobs:
               sleep $((attempt * 5))
             done
           fi
+          (
+            cd mobilecore
+            go vet ./...
+            go test -count=1 ./...
+            cd third_party/swu-go
+            go vet ./...
+            go test -count=1 ./...
+          )
           bash scripts/build_android_vowifi.sh
 
       - name: Install Dart dependencies & run tests
@@ -332,45 +340,7 @@ jobs:
             sleep $((attempt * 5))
           done
           dart analyze
-          TEST_TARGETS="test/services/remote_gateway_service_test.dart test/version_matches_pubspec_test.dart"
-          for extra_test in \
-            test/services/estk_max_telegram_switch_test.dart \
-            test/services/remote_gateway_dashboard_test.dart \
-            test/services/operator_icon_service_test.dart \
-            test/services/diagnostics_service_test.dart \
-            test/services/database_transfer_service_test.dart \
-            test/services/proxy_linkage_test.dart \
-            test/services/sms_relay_service_test.dart \
-            test/widgets/profiles_screen/remote_card_state_sync_test.dart \
-            test/services/profile_proxy_binding_test.dart \
-            test/services/update_feed_selection_test.dart \
-            test/services/update_feed_test.dart \
-            test/services/update_service_test.dart \
-            test/services/sim_pin_service_test.dart \
-            test/services/card_vault_service_test.dart \
-            test/services/card_ledger_service_test.dart \
-            test/services/carrier_directory_test.dart \
-            test/services/plain_sim_inspector_service_test.dart \
-            test/services/secure_vault_and_pin_test.dart \
-            test/services/vowifi_reader_support_test.dart \
-            test/services/vowifi_local_notification_test.dart \
-            test/services/storage_maintenance_service_test.dart \
-            test/services/sentry_scrubber_test.dart \
-            test/settings/app_settings_secure_vault_test.dart \
-            test/utils/otp_test.dart \
-            test/omapi_safety_test.dart \
-            test/theme/pilot_v3_ui_test.dart \
-            test/theme/deep_surfaces_audit_test.dart \
-            test/pages/v114_walkthrough_fixes_test.dart \
-            test/vowifi/vowifi_auto_restore_test.dart \
-            test/vowifi/vowifi_preflight_and_ts43_test.dart \
-            test/vowifi/vowifi_page_test.dart \
-            test/vowifi/vowifi_console_and_log_test.dart; do
-            if [ -f "$extra_test" ]; then
-              TEST_TARGETS="$extra_test $TEST_TARGETS"
-            fi
-          done
-          flutter test --concurrency=1 $TEST_TARGETS
+          flutter test --concurrency=1
 
       - name: Build eSIM-RoamPilot release APK (flavor m, arm64-v8a)
         env:
@@ -693,14 +663,12 @@ jobs:
                   existing_entries = []
           existing_max = max((int(item.get("build", 0)) for item in existing_entries if isinstance(item.get("build"), int)), default=0)
           same_build_entry = next((item for item in existing_entries if item.get("build") == build_num), None)
-          same_build_missing_sha = (
+          same_build_same_sha = (
               same_build_entry is not None
-              and not (
-                  isinstance(same_build_entry.get("sha256"), str)
-                  and re.fullmatch(r"[0-9a-fA-F]{64}", same_build_entry["sha256"].strip())
-              )
+              and isinstance(same_build_entry.get("sha256"), str)
+              and same_build_entry["sha256"].strip().lower() == apk_sha256.strip().lower()
           )
-          if build_num < existing_max or (build_num == existing_max and not same_build_missing_sha):
+          if build_num < existing_max or (build_num == existing_max and same_build_same_sha):
               sys.stderr.write(f"Skipping update_feed.json rollback: new build {build_num} <= existing build {existing_max}\n")
               print("false")
               sys.exit(0)

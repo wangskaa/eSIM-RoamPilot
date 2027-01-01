@@ -40,7 +40,14 @@ function createMockKv() {
       return { value: entry.value, metadata: entry.metadata || null };
     },
     async put(key, value, opts = {}) {
-      store.set(key, { value: String(value), metadata: opts.metadata || null });
+      store.set(key, {
+        value: String(value),
+        metadata: opts.metadata || null,
+        expirationTtl: opts.expirationTtl || null,
+      });
+    },
+    getRawEntry(key) {
+      return store.get(key) || null;
     },
     async list() {
       listCalls += 1;
@@ -72,9 +79,21 @@ test('cloudflare-tunnel HTML obeys V3 ui-ux-pro-max rules and dual-project brand
   assert.ok(!html.includes('user-scalable=no'), 'must not disable user zoom');
   assert.ok(!html.includes('maximum-scale=1.0'), 'must not lock maximum-scale');
 
-  for (const theme of ['tactical', 'bento', 'aurora', 'nomad']) {
-    assert.ok(html.includes(`data-set-theme="${theme}"`), `missing theme switcher for ${theme}`);
+  assert.ok(!html.includes('data-set-theme='), 'must lock exclusively to TITANIUM COCKPIT without multi-theme pills');
+  for (const legacyTheme of ['tactical', 'bento', 'aurora', 'nomad']) {
+    assert.ok(
+      !html.includes(`data-theme="${legacyTheme}"`),
+      `must remove deprecated ${legacyTheme} theme branch`,
+    );
   }
+  assert.ok(html.includes('data-theme="titanium"'), 'must lock root theme to titanium');
+  assert.ok(html.includes('id="btnModeToggle"'), 'must keep light/dark mode toggle');
+  const tunnelSurfaceCardBlock = html.match(/\.surface-card\s*\{[^}]*\}/)?.[0] || '';
+  assert.ok(tunnelSurfaceCardBlock.length > 0, 'must define .surface-card');
+  assert.ok(
+    !/backdrop-filter\s*:\s*blur\(/i.test(tunnelSurfaceCardBlock),
+    '.surface-card must not apply real-time backdrop-filter blur',
+  );
   assert.ok(html.includes('prefers-reduced-motion: reduce'));
   assert.ok(html.includes('tabular-nums'));
   assert.ok(html.includes('role="alert"'));
@@ -179,6 +198,89 @@ test('cloudflare-tunnel API push + incremental poll works on both /api/* and /ro
   assert.equal(unauthStream.headers.get('Access-Control-Allow-Origin'), '*');
 });
 
+test('cloudflare-tunnel upgrades 24h heartbeat-created channel auth TTL to 30d upon real /api/push', async () => {
+  const kv = createMockKv();
+  const env = { SMS_KV: kv };
+  const token = 'b'.repeat(64);
+  const channelId = 'ch_hb_upgrade_ttl';
+
+  // 1. Initial heartbeat creates temporary 24h (86400s) channel auth entry
+  const hbResp = await tunnelWorker.fetch(
+    new Request('https://sms-kv.example.com/roampilot/api/heartbeat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Channel-Id': channelId,
+        'X-Channel-Token': token,
+      },
+      body: JSON.stringify({ iv: 'aXYxMjM0NTY=', ciphertext: 'aGJfY2lwaGVy', timestamp: Date.now() }),
+    }),
+    env,
+    {},
+  );
+  assert.equal(hbResp.status, 200);
+  assert.equal(kv.getRawEntry(`auth:${channelId}`)?.expirationTtl, 86400);
+
+  // 2. Subsequent real SMS push within seconds MUST upgrade auth:<channelId> TTL in KV to 30 days (2592000s)
+  const pushResp = await tunnelWorker.fetch(
+    new Request('https://sms-kv.example.com/roampilot/api/push', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Channel-Id': channelId,
+        'X-Channel-Token': token,
+      },
+      body: JSON.stringify({
+        id: 'msg_after_hb',
+        iv: 'aXYxMjM0NTY=',
+        ciphertext: 'c21zX2NpcGhlcg==',
+        timestamp: Date.now(),
+      }),
+    }),
+    env,
+    {},
+  );
+  assert.equal(pushResp.status, 200);
+  assert.equal(kv.getRawEntry(`auth:${channelId}`)?.expirationTtl, 86400 * 30);
+});
+
+test('cloudflare-tunnel preserves 30d TTL on legacy auth:<channel> entries lacking ttlSeconds metadata during /api/heartbeat', async () => {
+  const kv = createMockKv();
+  const env = { SMS_KV: kv };
+  const token = 'c'.repeat(64);
+  const channelId = 'ch_legacy_30d_prod';
+
+  // Simulate pre-existing production KV entry created before ttlSeconds metadata existed
+  await kv.put(`auth:${channelId}`, token, {
+    expirationTtl: 86400 * 30,
+    metadata: { refreshedAt: Date.now() - 10_000 },
+  });
+
+  const hbResp = await tunnelWorker.fetch(
+    new Request('https://sms-kv.example.com/roampilot/api/heartbeat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Channel-Id': channelId,
+        'X-Channel-Token': token,
+      },
+      body: JSON.stringify({
+        iv: 'aXYxMjM0NTY=',
+        ciphertext: 'aGJfY2lwaGVy',
+        timestamp: Date.now(),
+      }),
+    }),
+    env,
+    {},
+  );
+  assert.equal(hbResp.status, 200);
+  assert.equal(
+    kv.getRawEntry(`auth:${channelId}`)?.expirationTtl,
+    86400 * 30,
+    'Legacy 30-day auth entry MUST NOT be downgraded to 24h by a heartbeat',
+  );
+});
+
 test('cloudflare-edge serves HTML portal ONLY when path === / and Accept includes text/html, preserving JSON for curl & /api/health', async () => {
   const apiRoot = await edgeWorker.fetch(
     new Request('https://esim-cdn.example.com/', { headers: { Accept: '*/*' } }),
@@ -212,6 +314,21 @@ test('cloudflare-edge serves HTML portal ONLY when path === / and Accept include
   assert.match(htmlResp.headers.get('Content-Type') || '', /text\/html/);
   const html = await htmlResp.text();
   assert.ok(!html.includes('user-scalable=no'));
+  assert.ok(!html.includes('data-set-theme='), 'cloudflare-edge must not render multi-theme switcher pills');
+  for (const legacyTheme of ['tactical', 'bento', 'aurora', 'nomad']) {
+    assert.ok(
+      !html.includes(`data-theme="${legacyTheme}"`),
+      `cloudflare-edge must remove deprecated ${legacyTheme} theme branch`,
+    );
+  }
+  assert.ok(html.includes('data-theme="titanium"'), 'cloudflare-edge must lock root theme to titanium');
+  assert.ok(html.includes('id="btnMode"'), 'cloudflare-edge must keep light/dark mode toggle');
+  const edgeSurfaceCardBlock = html.match(/\.surface-card\s*\{[^}]*\}/)?.[0] || '';
+  assert.ok(edgeSurfaceCardBlock.length > 0, 'cloudflare-edge must define .surface-card');
+  assert.ok(
+    !/backdrop-filter\s*:\s*blur\(/i.test(edgeSurfaceCardBlock),
+    'cloudflare-edge .surface-card must not apply real-time backdrop-filter blur',
+  );
   assert.ok(html.includes('renderQrSvg'));
   assert.ok(html.includes('C47350C7BA682B34A3E584A0D58463EA42B1AD73'));
   assert.ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(html), 'must have zero structural emojis');
@@ -346,4 +463,96 @@ test('cloudflare-edge isolates /roampilot/* (GET+HEAD, self QR, health probe) wh
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('tools/esim-hub Web console locks exclusively to TITANIUM COCKPIT without legacy preset selector', () => {
+  const hubHtml = fs.readFileSync(path.join(REPO_ROOT, 'tools/esim-hub/web/index.html'), 'utf8');
+  assert.ok(hubHtml.includes('data-preset="titanium"'));
+  assert.ok(!hubHtml.includes('id="themePreset"'), 'must remove multi-skin #themePreset dropdown');
+  for (const legacyPreset of ['tactical', 'bento', 'aurora', 'nomad']) {
+    assert.ok(
+      !hubHtml.includes(`data-preset="${legacyPreset}"`) &&
+        !hubHtml.includes(`value="${legacyPreset}"`),
+      `esim-hub must remove deprecated ${legacyPreset} preset branch`,
+    );
+  }
+  assert.ok(hubHtml.includes('id="themeLight"') && hubHtml.includes('id="themeDark"'));
+  const hubInlineScript = hubHtml.match(/<script>([\s\S]*?)<\/script>/)?.[1] || '';
+  assert.ok(hubInlineScript.length > 1000, 'esim-hub must contain inline JS');
+  assert.doesNotThrow(() => new vm.Script(hubInlineScript), 'esim-hub inline JS must compile without SyntaxError');
+});
+
+test('cloudflare-tunnel inferIsoBadge distinguishes Estonian carriers (Elisa/乌龟/爱沙尼亚 -> EE) from UK EE (-> GB) without duplicate dead branches', async () => {
+  const htmlResp = await tunnelWorker.fetch(
+    new Request('https://sms-kv.example.com/roampilot', {
+      headers: { Accept: 'text/html' },
+    }),
+    {},
+    {},
+  );
+  assert.equal(htmlResp.status, 200);
+  const html = await htmlResp.text();
+  const fnMatch = html.match(/function inferIsoBadge\(sender, carrier\)\s*\{[\s\S]*?\n    \}/);
+  assert.ok(fnMatch, 'cloudflare-tunnel portal must define inferIsoBadge(sender, carrier)');
+  const fnSource = fnMatch[0];
+  const eeReturnMatches = fnSource.match(/return\s+'EE'/g) || [];
+  assert.equal(
+    eeReturnMatches.length,
+    1,
+    'inferIsoBadge must have exactly one consolidated return \'EE\' branch (no unreachable duplicate)',
+  );
+
+  const ctx = { CALL_SENDER_PREFIX_RE: /^\[CALL\]\s*/i };
+  vm.runInNewContext(`${fnSource}; this.inferIsoBadge = inferIsoBadge;`, ctx);
+  assert.equal(ctx.inferIsoBadge('Google', 'Elisa EE'), 'EE');
+  assert.equal(ctx.inferIsoBadge('Google', '乌龟卡'), 'EE');
+  assert.equal(ctx.inferIsoBadge('Google', '爱沙尼亚保号卡'), 'EE');
+  assert.equal(ctx.inferIsoBadge('Google', 'EE'), 'GB');
+});
+
+test('tools/esim-hub CSS enforces >=4.5:1 --accent-solid on white-text .brand-logo & .toggle and tabular-nums on .keycap-prefix', () => {
+  const hubHtml = fs.readFileSync(path.join(REPO_ROOT, 'tools/esim-hub/web/index.html'), 'utf8');
+  const brandLogoCss = hubHtml.match(/\.brand-logo\s*\{[^}]*\}/)?.[0] || '';
+  assert.match(
+    brandLogoCss,
+    /background\s*:\s*var\(--accent-solid/,
+    '.brand-logo with #fff icon must use var(--accent-solid, ...) for >=4.5:1 dark contrast',
+  );
+  const toggleCheckedCss = hubHtml.match(/\.toggle\s+input:checked\s*\+\s*span\s*\{[^}]*\}/)?.[0] || '';
+  assert.match(
+    toggleCheckedCss,
+    /background\s*:\s*var\(--accent-solid/,
+    '.toggle input:checked + span must use var(--accent-solid, ...)',
+  );
+  const keycapPrefixCss = hubHtml.match(/\.keycap-prefix\s*\{[^}]*\}/)?.[0] || '';
+  assert.match(
+    keycapPrefixCss,
+    /font-variant-numeric\s*:\s*tabular-nums/,
+    '.keycap-prefix must declare font-variant-numeric: tabular-nums',
+  );
+});
+
+test('cloudflare-tunnel includes CORS headers on HTML portals and returns 405/404 JSON on unmatched GET /api/* paths', async () => {
+  const rootHtml = await tunnelWorker.fetch(new Request('https://sms-kv.example.com/'), {}, {});
+  assert.equal(rootHtml.status, 200);
+  assert.equal(rootHtml.headers.get('Access-Control-Allow-Origin'), '*');
+
+  const rpHtml = await tunnelWorker.fetch(new Request('https://sms-kv.example.com/roampilot'), {}, {});
+  assert.equal(rpHtml.status, 200);
+  assert.equal(rpHtml.headers.get('Access-Control-Allow-Origin'), '*');
+
+  const getPush = await tunnelWorker.fetch(new Request('https://sms-kv.example.com/api/push'), {}, {});
+  assert.equal(getPush.status, 405);
+  assert.equal(getPush.headers.get('Access-Control-Allow-Origin'), '*');
+  assert.deepEqual(await getPush.json(), { error: 'method_not_allowed' });
+
+  const unknownRootApi = await tunnelWorker.fetch(new Request('https://sms-kv.example.com/api/unknown'), {}, {});
+  assert.equal(unknownRootApi.status, 404);
+  assert.equal(unknownRootApi.headers.get('Access-Control-Allow-Origin'), '*');
+  assert.deepEqual(await unknownRootApi.json(), { error: 'not_found' });
+
+  const unknownRpApi = await tunnelWorker.fetch(new Request('https://sms-kv.example.com/roampilot/api/unknown'), {}, {});
+  assert.equal(unknownRpApi.status, 404);
+  assert.equal(unknownRpApi.headers.get('Access-Control-Allow-Origin'), '*');
+  assert.deepEqual(await unknownRpApi.json(), { error: 'not_found' });
 });

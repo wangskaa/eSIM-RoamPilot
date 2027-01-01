@@ -27,15 +27,17 @@ class SwitchModeButton extends StatelessWidget {
 
     return Tooltip(
       message: '$topLabel ⇄ $bottomLabel',
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minWidth: 50, minHeight: 44),
-        child: Center(
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(radius),
-              onTap: isLoading ? null : onPressed,
-              child: Ink(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(radius),
+          onTap: isLoading ? null : onPressed,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 50, minHeight: 44),
+            child: Center(
+              widthFactor: 1.0,
+              heightFactor: 1.0,
+              child: Container(
                 height: isSmall ? 36 : 38,
                 padding: EdgeInsets.symmetric(horizontal: isSmall ? 7.5 : 9.5),
                 decoration: BoxDecoration(
@@ -45,7 +47,9 @@ class SwitchModeButton extends StatelessWidget {
                   borderRadius: BorderRadius.circular(radius),
                   border: Border.all(
                     color: enabled
-                        ? activeTone.withValues(alpha: tokens.isDark ? 0.48 : 0.34)
+                        ? activeTone.withValues(
+                            alpha: tokens.isDark ? 0.48 : 0.34,
+                          )
                         : tokens.border,
                     width: 1.2,
                   ),

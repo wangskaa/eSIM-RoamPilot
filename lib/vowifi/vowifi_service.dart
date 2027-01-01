@@ -293,7 +293,7 @@ class VoWifiService extends ChangeNotifier {
             reader,
             iccid: _lineKey,
           );
-        } catch (_) {}
+        } catch (e, st) { logSwallowed(_log, 'start', e, st); }
       }
       if (_cancelStart) return;
       _lease = await VoWifiReaderLease.acquire(adapter, reader);
@@ -404,7 +404,7 @@ class VoWifiService extends ChangeNotifier {
                 break;
               }
             }
-          } catch (_) {}
+          } catch (e, st) { logSwallowed(_log, 'start', e, st); }
         }
         VoWifiSessionOwner.instance.reportVerifiedSimActiveIccid(
           reader.id,
@@ -636,7 +636,7 @@ class VoWifiService extends ChangeNotifier {
       if (bridge != null && lease != null) {
         try {
           await lease.runBatch(() => bridge.close());
-        } catch (_) {}
+        } catch (e, st) { logSwallowed(_log, '_stop', e, st); }
       }
       try {
         await lease?.close();
@@ -855,7 +855,7 @@ class VoWifiService extends ChangeNotifier {
     if (sessionId.trim().isEmpty || !registered) return;
     try {
       await command('ussd_cancel', {'session_id': sessionId.trim()});
-    } catch (_) {}
+    } catch (e, st) { logSwallowed(_log, 'cancelUssd', e, st); }
   }
 
   Future<dynamic> _handleNativeCall(MethodCall call) async {
@@ -1064,9 +1064,10 @@ class VoWifiService extends ChangeNotifier {
         sender: sender,
         content: content,
       );
-    } catch (_) {
+    } catch (e, st) {
       // The saved message remains available in the inbox. Notification failure
       // must not turn a successful SQLite commit into a carrier redelivery.
+      logSwallowed(_log, '_showIncomingNotification', e, st);
     }
   }
 
@@ -1196,7 +1197,7 @@ class VoWifiService extends ChangeNotifier {
   Future<void> _persistDiscoveredMsisdn(String iccid, String phone) async {
     try {
       await DatabaseService().saveMsisdn(iccid, phone);
-    } catch (_) {}
+    } catch (e, st) { logSwallowed(_log, '_persistDiscoveredMsisdn', e, st); }
     try {
       final ledger = await CardLedgerService().getLedger(iccid);
       if (ledger != null && (ledger.phoneNumber?.trim().isEmpty ?? true)) {
@@ -1204,7 +1205,7 @@ class VoWifiService extends ChangeNotifier {
           ledger.copyWith(phoneNumber: phone),
         );
       }
-    } catch (_) {}
+    } catch (e, st) { logSwallowed(_log, '_persistDiscoveredMsisdn', e, st); }
   }
 
   void _recordStatusLogs(Map<String, dynamic> event) {

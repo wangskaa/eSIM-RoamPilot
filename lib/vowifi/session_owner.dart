@@ -29,6 +29,13 @@ class VoWifiSessionOwner extends ChangeNotifier with WidgetsBindingObserver {
   bool _refreshing = false;
   final Map<String, ({String iccid, String alias})> _activeCardsByReader = {};
   final Map<String, String> _aliasesByCanonicalIccid = {};
+  final Map<String, List<({String iccid, String alias, bool enabled})>>
+  _syncedProfilesByReaderChip = {};
+
+  static String _chipSlotForAid(String? aid) =>
+      aid?.trim().toUpperCase() == 'A06573746B6D65FFFF4953442D522031'
+      ? 'SE1'
+      : 'SE0';
 
   static bool _isLifecycleForeground(AppLifecycleState? state) =>
       state == null ||
@@ -58,15 +65,67 @@ class VoWifiSessionOwner extends ChangeNotifier with WidgetsBindingObserver {
     return _aliasesByCanonicalIccid[key];
   }
 
+  List<({String iccid, String alias, bool enabled})>? syncedProfilesForReader(
+    String? readerId, {
+    String? workingAid,
+  }) {
+    if (readerId == null || readerId.isEmpty) return null;
+    final chipSlot = _chipSlotForAid(workingAid);
+    final raw = _syncedProfilesByReaderChip['$readerId|$chipSlot'];
+    if (raw == null || raw.isEmpty) return null;
+    if (chipSlot != 'SE0') return raw;
+    final verified = _activeCardsByReader[readerId];
+    if (verified == null || !isLikelyIccid(verified.iccid)) return raw;
+    final verifiedKey = canonicalIccid(verified.iccid);
+    if (!raw.any((p) => canonicalIccid(p.iccid) == verifiedKey)) return raw;
+    return raw
+        .map(
+          (p) => (
+            iccid: p.iccid,
+            alias: p.alias,
+            enabled: canonicalIccid(p.iccid) == verifiedKey,
+          ),
+        )
+        .toList(growable: false);
+  }
+
   /// Called by `ProfilesScreen` whenever a reader's profile list is loaded or
   /// switched so `VoWifiConsolePage` stays reactively aligned with Home.
   void syncReaderProfiles(
     String readerId,
-    Iterable<({String iccid, String alias, bool enabled})> profiles,
-  ) {
+    Iterable<({String iccid, String alias, bool enabled})> profiles, {
+    String? workingAid,
+  }) {
+    final chipSlot = _chipSlotForAid(workingAid);
+    final snapshotList = List<({String iccid, String alias, bool enabled})>.unmodifiable(
+      profiles,
+    );
     var changed = false;
+    final prevList = _syncedProfilesByReaderChip['$readerId|$chipSlot'];
+    if (snapshotList.isEmpty) {
+      if (_syncedProfilesByReaderChip.remove('$readerId|$chipSlot') != null) {
+        changed = true;
+      }
+      if (workingAid == null &&
+          _syncedProfilesByReaderChip.remove('$readerId|SE1') != null) {
+        changed = true;
+      }
+    } else {
+      if (prevList == null ||
+          prevList.length != snapshotList.length ||
+          !Iterable<int>.generate(snapshotList.length).every(
+            (i) =>
+                prevList[i].iccid == snapshotList[i].iccid &&
+                prevList[i].alias == snapshotList[i].alias &&
+                prevList[i].enabled == snapshotList[i].enabled,
+          )) {
+        changed = true;
+      }
+      _syncedProfilesByReaderChip['$readerId|$chipSlot'] = snapshotList;
+    }
+
     ({String iccid, String alias})? nextActive;
-    for (final p in profiles) {
+    for (final p in snapshotList) {
       final key = canonicalIccid(p.iccid);
       final cleanAlias = p.alias.trim();
       if (key.isNotEmpty &&
@@ -82,16 +141,18 @@ class VoWifiSessionOwner extends ChangeNotifier with WidgetsBindingObserver {
         nextActive = (iccid: p.iccid.trim(), alias: cleanAlias);
       }
     }
-    final prev = _activeCardsByReader[readerId];
-    if (nextActive == null) {
-      if (prev != null) {
-        _activeCardsByReader.remove(readerId);
+    if (chipSlot == 'SE0') {
+      final prev = _activeCardsByReader[readerId];
+      if (nextActive == null) {
+        if (prev != null) {
+          _activeCardsByReader.remove(readerId);
+          changed = true;
+        }
+      } else if (prev?.iccid != nextActive.iccid ||
+          prev?.alias != nextActive.alias) {
+        _activeCardsByReader[readerId] = nextActive;
         changed = true;
       }
-    } else if (prev?.iccid != nextActive.iccid ||
-        prev?.alias != nextActive.alias) {
-      _activeCardsByReader[readerId] = nextActive;
-      changed = true;
     }
     if (changed) notifyListeners();
   }

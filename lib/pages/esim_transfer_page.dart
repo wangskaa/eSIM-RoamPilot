@@ -20,6 +20,7 @@ import '../ts43/source_sim_channel.dart';
 import '../ts43/ts43_client.dart';
 import '../ts43/types.dart';
 import '../ts43/websheet.dart';
+import '../utils/foreground_card_session.dart';
 import '../utils/imei_codec.dart';
 import '../utils/swallowed_error.dart';
 import '../widgets/common/loading_spinner.dart';
@@ -62,6 +63,17 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
   SourceSimChannel? _source;
   Ts43Client? _client;
   Identity? _identity;
+  bool _holdsCardSession = false;
+
+  void _setHoldsCardSession(bool hold) {
+    if (_holdsCardSession == hold) return;
+    _holdsCardSession = hold;
+    if (hold) {
+      ForegroundCardSession.begin();
+    } else {
+      ForegroundCardSession.end();
+    }
+  }
 
   @override
   void initState() {
@@ -73,6 +85,7 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
   void dispose() {
     _client?.dispose();
     _source?.dispose();
+    _setHoldsCardSession(false);
     super.dispose();
   }
 
@@ -88,28 +101,33 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
   }
 
   Future<void> _run() async {
+    _setHoldsCardSession(true);
     try {
-      await widget.adapter.connect(widget.reader);
-      if (!mounted) return;
-
       // 1. Ensure the source profile is enabled and read the target EID.
       _setStatus(_l10n.transferEnablingSource, step: 0);
       String? targetEid;
-      final session = await widget.manager.openSession();
-      try {
-        if (!widget.profile.enabled) {
-          await widget.manager.enableProfile(
-            widget.profile.rawIccid,
-            useChannel: session,
-          );
-        }
+      var refreshRequested = false;
+      await widget.adapter.runExclusive(() async {
+        await widget.adapter.connect(widget.reader);
+        final session = await widget.manager.openSession();
         try {
-          targetEid = await widget.manager.getEid(useChannel: session);
-        } catch (e) {
-          _log.warning('Failed to read target EID: $e');
+          if (!widget.profile.enabled) {
+            refreshRequested = await widget.manager.enableProfile(
+              widget.profile.rawIccid,
+              useChannel: session,
+            );
+          }
+          try {
+            targetEid = await widget.manager.getEid(useChannel: session);
+          } catch (e) {
+            _log.warning('Failed to read target EID: $e');
+          }
+        } finally {
+          await session.close();
         }
-      } finally {
-        await session.close();
+      });
+      if (refreshRequested) {
+        await widget.adapter.proactiveRefresh();
       }
       if (!mounted) return;
 
@@ -168,6 +186,8 @@ class _EsimTransferPageState extends State<EsimTransferPage> {
     } catch (e, st) {
       _log.severe('Transfer failed: $e', e, st);
       if (mounted) _terminalError(_l10n.transferFailed(e.toString()));
+    } finally {
+      _setHoldsCardSession(false);
     }
   }
 

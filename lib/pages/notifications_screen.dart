@@ -668,7 +668,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           content: Text(
             AppLocalizations.of(context)!.failedToGenerateCurl(e.toString()),
           ),
-          backgroundColor: PilotThemeTokens.of(context).danger,
+          backgroundColor: PilotThemeTokens.of(context).dangerSolid,
         ),
       );
     }
@@ -682,7 +682,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(AppLocalizations.of(context)!.noNotificationAddress),
-          backgroundColor: PilotThemeTokens.of(context).danger,
+          backgroundColor: PilotThemeTokens.of(context).dangerSolid,
         ),
       );
       return;
@@ -995,9 +995,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                                       : Icons
                                                             .play_arrow_rounded),
                                             size: 24,
-                                            color: isPaused
-                                                ? const Color(0xFF0F172A)
-                                                : tokens.switchThumbOn,
+                                            color:
+                                                ThemeData.estimateBrightnessForColor(
+                                                      btnColor,
+                                                    ) ==
+                                                    Brightness.dark
+                                                ? tokens.switchThumbOn
+                                                : tokens.background,
                                           ),
                                         ),
                                       ),
