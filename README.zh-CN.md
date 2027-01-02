@@ -3,7 +3,7 @@
 <p align="center">
   <b>全通道 eSIM / 实体 SIM 管理 · Android 原生 VoWiFi 通话短信控制台 · 卡片资产保险箱与保号账本 · 多维环境协同与远程网关</b><br/>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/Release-v1.2.0-0ea5e9?style=flat-square" alt="Release v1.2.0" />
+  <img src="https://img.shields.io/badge/Release-v1.2.1-0ea5e9?style=flat-square" alt="Release v1.2.1" />
   <a href="https://github.com/iebb/NekokoLPA2"><img src="https://img.shields.io/badge/Upstream-NekokoLPA2-6E56CF?style=flat-square" alt="Based on NekokoLPA2" /></a>
 </p>
 

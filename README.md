@@ -3,7 +3,7 @@
 <p align="center">
   <b>Full-Channel eSIM & Physical SIM Manager · Native Android VoWiFi Call & SMS Console · Card Asset Vault & Keep-Alive Ledger · Multi-Domain Environment Orchestration & Remote Gateway</b><br/>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/Release-v1.2.0-0ea5e9?style=flat-square" alt="Release v1.2.0" />
+  <img src="https://img.shields.io/badge/Release-v1.2.1-0ea5e9?style=flat-square" alt="Release v1.2.1" />
   <a href="https://github.com/iebb/NekokoLPA2"><img src="https://img.shields.io/badge/Upstream-NekokoLPA2-6E56CF?style=flat-square" alt="Based on NekokoLPA2" /></a>
 </p>
 
