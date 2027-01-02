@@ -649,7 +649,8 @@ extension RemoteGatewayLinkageAndGuard on RemoteGatewayService {
       return;
     }
     final deadline = DateTime.fromMillisecondsSinceEpoch(session.deadlineEpochMillis);
-    if (!deadline.isAfter(DateTime.now())) {
+    _ensureRecoveryPulseRegistered();
+    if (!deadline.isAfter(_clock())) {
       _scheduleLocalFallback(deadline);
       return;
     }
@@ -661,11 +662,29 @@ extension RemoteGatewayLinkageAndGuard on RemoteGatewayService {
     _scheduleLocalFallback(deadline);
   }
 
+  void _checkOverdueSessionIfNeeded() {
+    final s = _session;
+    if (s == null || s.deadlineEpochMillis <= 0) return;
+    if (_revertInFlight || s.state == 'switching' || s.state == 'reverting') {
+      return;
+    }
+    final now = _clock();
+    final dueAt =
+        _nextRevertAttemptAt ??
+        DateTime.fromMillisecondsSinceEpoch(s.deadlineEpochMillis);
+    if (!now.isBefore(dueAt)) {
+      _scheduleLocalFallback(dueAt);
+    }
+  }
+
   void _scheduleLocalFallback(DateTime deadline, {int retryIndex = 0}) {
     _revertTimer?.cancel();
-    final delay = deadline.difference(DateTime.now());
+    _nextRevertAttemptAt = deadline;
+    final delay = deadline.difference(_clock());
     _revertTimer = Timer(delay.isNegative ? Duration.zero : delay, () {
       unawaited(_serialize(() async {
+        if (_session == null || _session!.deadlineEpochMillis <= 0) return;
+        _revertInFlight = true;
         try {
           await _revert(auto: true);
         } catch (error) {
@@ -676,12 +695,18 @@ extension RemoteGatewayLinkageAndGuard on RemoteGatewayService {
           );
           if (retryIndex < _autoRevertRetryBackoffs.length &&
               (_running || _session != null)) {
-            final nextDeadline = DateTime.now().add(
+            final nextDeadline = _clock().add(
               _autoRevertRetryBackoffs[retryIndex],
+            );
+            unawaited(
+              _smsRelay
+                  .scheduleGatewayRevert(nextDeadline)
+                  .catchError((Object _) {}),
             );
             _scheduleLocalFallback(nextDeadline, retryIndex: retryIndex + 1);
             return;
           }
+          _nextRevertAttemptAt = null;
           if (PhysicalSimSlotService.instance.tempSession == null) {
             unawaited(
               _smsRelay.cancelGatewayRevert().catchError((Object _) {}),
@@ -698,11 +723,16 @@ extension RemoteGatewayLinkageAndGuard on RemoteGatewayService {
                 '<blockquote>⚠️ 已连续尝试 <code>${_autoRevertRetryBackoffs.length + 1}</code> 次仍无法从 <b>$targetAlias</b> '
                 '切回 <b>$defaultAlias</b>（错误：<code>$safeCode</code>）。</blockquote>\n'
                 '<i>设备当前仍停留在临时卡上，请点击下方按钮重试切回或检查读卡器连接。</i>',
-                keyboard: const [
-                  [
+                keyboard: [
+                  const [
                     _TelegramButton('🏠 立即重试切回主卡', 'cmd:back', style: 'primary'),
                   ],
-                  [
+                  if (code == 'omapi_session_corrupted')
+                    const [
+                      _TelegramButton('🔓 解锁保护', 'cmd:omapi_unlock_ask', style: 'danger'),
+                      _TelegramButton('💳 卡槽芯片', 'cmd:readers'),
+                    ],
+                  const [
                     _TelegramButton('🛰️ 基带态势', 'cmd:status'),
                     _TelegramButton('💠 卡片矩阵', 'cmd:list'),
                   ],
@@ -710,16 +740,32 @@ extension RemoteGatewayLinkageAndGuard on RemoteGatewayService {
               ),
             ),
           );
+        } finally {
+          _revertInFlight = false;
         }
       }));
     });
+  }
+
+  Future<int> _remainingCooldownSeconds() async {
+    final prefs = await SharedPreferences.getInstance();
+    final previous = prefs.getInt(RemoteGatewayService._lastSwitchKey);
+    if (previous == null) return 0;
+    final remainingMs =
+        RemoteGatewayService.switchCooldown.inMilliseconds -
+        (_clock().millisecondsSinceEpoch - previous);
+    if (remainingMs <= 0) return 0;
+    return ((remainingMs + 999) ~/ 1000).clamp(
+      1,
+      RemoteGatewayService.switchCooldown.inSeconds,
+    );
   }
 
   Future<void> _checkCooldown() async {
     final prefs = await SharedPreferences.getInstance();
     final previous = prefs.getInt(RemoteGatewayService._lastSwitchKey);
     if (previous == null) return;
-    final elapsed = DateTime.now().millisecondsSinceEpoch - previous;
+    final elapsed = _clock().millisecondsSinceEpoch - previous;
     if (elapsed < RemoteGatewayService.switchCooldown.inMilliseconds) {
       throw const RemoteGatewayException('profile_switch_cooldown');
     }
@@ -727,7 +773,10 @@ extension RemoteGatewayLinkageAndGuard on RemoteGatewayService {
 
   Future<void> _recordSwitchTime() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(RemoteGatewayService._lastSwitchKey, DateTime.now().millisecondsSinceEpoch);
+    await prefs.setInt(
+      RemoteGatewayService._lastSwitchKey,
+      _clock().millisecondsSinceEpoch,
+    );
   }
 
   Future<void> _saveDefault(_RemoteDefault? value) async {
@@ -850,6 +899,7 @@ extension RemoteGatewayLinkageAndGuard on RemoteGatewayService {
 
   Future<void> _runPeriodicMaintenance() async {
     if (!_running) return;
+    _checkOverdueSessionIfNeeded();
     // The 60-second timer must not start a second run while the first is still
     // working, or the two drift into each other.
     if (_maintenanceInFlight) return;

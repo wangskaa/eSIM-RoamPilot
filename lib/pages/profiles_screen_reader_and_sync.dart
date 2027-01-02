@@ -26,7 +26,13 @@ extension _ProfilesScreenReaderAndSync on _ProfilesScreenState {
       return;
     }
     _remoteSyncDebounce?.cancel();
-    _remoteSyncDebounce = Timer(const Duration(milliseconds: 900), () {
+    final simResetting =
+        _adapter.refreshingUntil != null &&
+        DateTime.now().isBefore(_adapter.refreshingUntil!);
+    final syncDelay = simResetting
+        ? const Duration(milliseconds: 4500)
+        : const Duration(milliseconds: 900);
+    _remoteSyncDebounce = Timer(syncDelay, () {
       if (!mounted) return;
       _applyRemoteCardStateSync();
     });
@@ -1137,7 +1143,11 @@ extension _ProfilesScreenReaderAndSync on _ProfilesScreenState {
       final bool isConnectivity =
           (e is ProactiveRefreshException) ||
           (e is CardBusyException) ||
-          (isRefreshWindowActive && isTransientProfileSwitchError(e)) ||
+          (isRefreshWindowActive &&
+              (isTransientProfileSwitchError(e) ||
+                  (e is AppException &&
+                      e.code == AppErrorCode.ERROR_CARD_NOT_PRESENT) ||
+                  (e is PlatformException && e.code == 'NO_CARD'))) ||
           (e is AppException &&
               (e.code == AppErrorCode.ERROR_BLUETOOTH_NOT_CONNECTED ||
                   e.code == AppErrorCode.ERROR_REMOTE_CONNECTION_FAILED ||

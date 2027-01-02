@@ -27,18 +27,21 @@ class _RemoteDefault {
     required this.alias,
     required this.readerId,
     this.chipSelector,
+    this.explicit = true,
   });
 
   final String iccid;
   final String alias;
   final String readerId;
   final String? chipSelector;
+  final bool explicit;
 
   Map<String, Object?> toJson() => {
     'iccid': iccid,
     'alias': alias,
     'readerId': readerId,
     if (chipSelector != null) 'chipSelector': chipSelector,
+    'explicit': explicit,
   };
 
   factory _RemoteDefault.fromJson(Object? value) {
@@ -52,6 +55,7 @@ class _RemoteDefault {
       alias: map['alias']! as String,
       readerId: map['readerId']! as String,
       chipSelector: map['chipSelector'] is String ? map['chipSelector']! as String : null,
+      explicit: map['explicit'] != false,
     );
   }
 }

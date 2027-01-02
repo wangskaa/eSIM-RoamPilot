@@ -397,4 +397,61 @@ class GatewayAlarmPolicyTest {
         assertEquals(2, fgsStarts)
         assertEquals(1, headlessFallbacks)
     }
+
+    @Test
+    fun scheduleRevertWakeupFallsBackToIdleWakeupWhenExactAlarmUnavailableAndPulsesDart() {
+        var exactCalls = 0
+        var inexactCalls = 0
+
+        // Exact alarm available -> uses exact wakeup.
+        assertTrue(
+            GatewayAlarmPolicy.scheduleRevertWakeup(
+                canScheduleExactAlarms = true,
+                scheduleExact = { exactCalls++ },
+                scheduleInexact = { inexactCalls++ },
+            ),
+        )
+        assertEquals(1, exactCalls)
+        assertEquals(0, inexactCalls)
+
+        // Android 12+ without SCHEDULE_EXACT_ALARM -> falls back to setAndAllowWhileIdle
+        // so Doze still wakes the existing process/engine to revert the 5-min card!
+        assertTrue(
+            GatewayAlarmPolicy.scheduleRevertWakeup(
+                canScheduleExactAlarms = false,
+                scheduleExact = { exactCalls++ },
+                scheduleInexact = { inexactCalls++ },
+            ),
+        )
+        assertEquals(1, exactCalls)
+        assertEquals(1, inexactCalls)
+
+        // SecurityException on exact alarm -> falls back to idle wakeup cleanly.
+        assertTrue(
+            GatewayAlarmPolicy.scheduleRevertWakeup(
+                canScheduleExactAlarms = true,
+                scheduleExact = {
+                    exactCalls++
+                    throw SecurityException("revoked")
+                },
+                scheduleInexact = { inexactCalls++ },
+            ),
+        )
+        assertEquals(2, exactCalls)
+        assertEquals(2, inexactCalls)
+
+        assertTrue(
+            RemoteGatewayForegroundService.shouldNotifyDartRecoveryPulse(
+                RemoteGatewayForegroundService.ACTION_RECOVER,
+            ),
+        )
+        assertTrue(
+            RemoteGatewayForegroundService.shouldNotifyDartRecoveryPulse(
+                RemoteGatewayForegroundService.ACTION_WATCHDOG_HEARTBEAT,
+            ),
+        )
+        assertFalse(
+            RemoteGatewayForegroundService.shouldNotifyDartRecoveryPulse(null),
+        )
+    }
 }

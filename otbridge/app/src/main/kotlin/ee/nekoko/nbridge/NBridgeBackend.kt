@@ -26,31 +26,13 @@ class NBridgeBackend(private val context: Context) {
     private val simStateReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val action = intent?.action ?: return
-            when (action) {
-                "android.intent.action.SIM_STATE_CHANGED" -> {
-                    val ss = intent.getStringExtra("ss")?.trim()?.uppercase().orEmpty()
-                    if (ss !in setOf("ABSENT", "NOT_READY", "CARD_IO_ERROR", "CARD_RESTRICTED", "PERM_DISABLED")) {
-                        return
-                    }
-                }
-                "android.telephony.action.SIM_CARD_STATE_CHANGED",
-                "android.telephony.action.SIM_APPLICATION_STATE_CHANGED",
-                -> {
-                    val simState = intent.getIntExtra(
-                        android.telephony.TelephonyManager.EXTRA_SIM_STATE,
-                        android.telephony.TelephonyManager.SIM_STATE_UNKNOWN,
-                    )
-                    val lossStates = setOf(
-                        android.telephony.TelephonyManager.SIM_STATE_ABSENT,
-                        android.telephony.TelephonyManager.SIM_STATE_NOT_READY,
-                        android.telephony.TelephonyManager.SIM_STATE_PERM_DISABLED,
-                        android.telephony.TelephonyManager.SIM_STATE_CARD_IO_ERROR,
-                        android.telephony.TelephonyManager.SIM_STATE_CARD_RESTRICTED,
-                    )
-                    if (simState !in lossStates) {
-                        return
-                    }
-                }
+            val legacyState = intent.getStringExtra("ss")
+            val telephonySimState = intent.getIntExtra(
+                EXTRA_TELEPHONY_SIM_STATE,
+                android.telephony.TelephonyManager.SIM_STATE_UNKNOWN,
+            )
+            if (!isSimLossBroadcast(action, legacyState, telephonySimState)) {
+                return
             }
             val slotIndex = listOf(
                 android.telephony.SubscriptionManager.EXTRA_SLOT_INDEX,
@@ -208,6 +190,32 @@ class NBridgeBackend(private val context: Context) {
 
     companion object {
         private const val TAG = "NBridgeBackend"
+        internal const val EXTRA_TELEPHONY_SIM_STATE = "android.telephony.extra.SIM_STATE"
+
+        internal fun isSimLossBroadcast(
+            action: String?,
+            legacyState: String?,
+            telephonySimState: Int,
+        ): Boolean {
+            return when (action) {
+                "android.intent.action.SIM_STATE_CHANGED" -> {
+                    val ss = legacyState?.trim()?.uppercase().orEmpty()
+                    ss in setOf("ABSENT", "NOT_READY", "CARD_IO_ERROR", "CARD_RESTRICTED", "PERM_DISABLED")
+                }
+                "android.telephony.action.SIM_CARD_STATE_CHANGED",
+                "android.telephony.action.SIM_APPLICATION_STATE_CHANGED",
+                -> {
+                    telephonySimState in setOf(
+                        android.telephony.TelephonyManager.SIM_STATE_ABSENT,
+                        android.telephony.TelephonyManager.SIM_STATE_NOT_READY,
+                        android.telephony.TelephonyManager.SIM_STATE_PERM_DISABLED,
+                        android.telephony.TelephonyManager.SIM_STATE_CARD_IO_ERROR,
+                        android.telephony.TelephonyManager.SIM_STATE_CARD_RESTRICTED,
+                    )
+                }
+                else -> false
+            }
+        }
 
         @Volatile
         private var instance: NBridgeBackend? = null

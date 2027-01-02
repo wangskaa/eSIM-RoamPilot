@@ -47,6 +47,8 @@ const Set<String> transientOmapiPlatformCodes = <String>{
   'CHANNEL_FAILED',
   'CONNECTION_FAILED',
   'CHANNEL_ALREADY_OPEN',
+  'NO_CARD',
+  'BUSY',
 };
 
 /// Whether repeating the profile switch can plausibly succeed.
@@ -74,6 +76,7 @@ bool isTransientProfileSwitchError(Object error) {
       error.code == AppErrorCode.ERROR_BLUETOOTH_NOT_CONNECTED ||
       error.code == AppErrorCode.ERROR_BLUETOOTH_CONNECT_FAILED ||
       error.code == AppErrorCode.ERROR_BLUETOOTH_DISABLED ||
+      error.code == AppErrorCode.ERROR_CARD_NOT_PRESENT ||
       error.code == AppErrorCode.ERROR_OMAPI_READER_NOT_AVAILABLE ||
       error.code == AppErrorCode.ERROR_OMAPI_CHANNEL_OPEN_FAILED ||
       error.code == AppErrorCode.ERROR_OMAPI_TRANSMIT_FAILED;

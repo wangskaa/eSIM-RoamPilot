@@ -33,4 +33,36 @@ class OmapiServiceReadinessTest {
         old.onConnected()
         assertFalse(replacement.awaitConnected({ false }, timeoutMillis = 0))
     }
+
+    @Test
+    fun autoRebindPolicyOnlyReconnectsWhenIdleAndUnpoisoned() {
+        assertTrue(
+            OmapiSeServiceRecoveryPolicy.shouldAutoRebind(
+                isPoisoned = false,
+                hasOpenChannels = false,
+                isServiceConnected = false,
+            ),
+        )
+        assertFalse(
+            OmapiSeServiceRecoveryPolicy.shouldAutoRebind(
+                isPoisoned = true,
+                hasOpenChannels = false,
+                isServiceConnected = false,
+            ),
+        )
+        assertFalse(
+            OmapiSeServiceRecoveryPolicy.shouldAutoRebind(
+                isPoisoned = false,
+                hasOpenChannels = true,
+                isServiceConnected = false,
+            ),
+        )
+        assertFalse(
+            OmapiSeServiceRecoveryPolicy.shouldAutoRebind(
+                isPoisoned = false,
+                hasOpenChannels = false,
+                isServiceConnected = true,
+            ),
+        )
+    }
 }

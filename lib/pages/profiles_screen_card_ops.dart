@@ -1260,7 +1260,21 @@ extension _ProfilesScreenCardOps on _ProfilesScreenState {
         profile.iccid,
       );
       unawaited(HapticFeedback.mediumImpact());
-      await _listProfiles();
+      final existingList = _readerStates[reader.id]?.profiles ?? _profiles;
+      if (existingList != null && existingList.isNotEmpty) {
+        final optimistic = existingList
+            .map((p) => p.copyWith(enabled: p.iccid == profile.iccid))
+            .toList(growable: false);
+        _updateReaderState(
+          reader,
+          profiles: optimistic,
+          eid: _eid,
+          info2: _info2,
+          clearError: true,
+        );
+      } else {
+        await _listProfiles();
+      }
       if (!mounted) return;
       final isZh = Localizations.localeOf(context).languageCode.startsWith('zh');
       final guardOn = AppSettings().dataGuardEnabled;

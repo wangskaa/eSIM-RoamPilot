@@ -498,6 +498,7 @@ class PhysicalSimSlotService extends ChangeNotifier {
   Future<void> ensureInitialized() async {
     if (_initialized || !_isSupportedPlatform) return;
     _initialized = true;
+    SmsRelayService.addRecoveryPulseListener(_onNativeRecoveryPulse);
     if (_isAndroidOverride == null) {
       try {
         _eventSub = _events.receiveBroadcastStream().listen(
@@ -691,8 +692,22 @@ class PhysicalSimSlotService extends ChangeNotifier {
     );
     await _saveTempSession(session);
     _armTempExpiryTimer(session);
+    unawaited(
+      const SmsRelayService()
+          .scheduleGatewayRevert(
+            DateTime.fromMillisecondsSinceEpoch(session.expiresAtMs),
+          )
+          .catchError((Object _) {}),
+    );
     notifyListeners();
     return res;
+  }
+
+  void _onNativeRecoveryPulse(String? _) {
+    final session = _tempSession;
+    if (session != null && session.remainingAt(_clock()) <= Duration.zero) {
+      unawaited(revertTemporaryEnableNow());
+    }
   }
 
   /// Immediately powers OFF the temporary OTP physical SIM slot ahead of countdown expiry.
@@ -847,6 +862,7 @@ class PhysicalSimSlotService extends ChangeNotifier {
 
   @override
   void dispose() {
+    SmsRelayService.removeRecoveryPulseListener(_onNativeRecoveryPulse);
     _debounceRefreshTimer?.cancel();
     _tempExpiryTimer?.cancel();
     unawaited(_eventSub?.cancel() ?? Future<void>.value());

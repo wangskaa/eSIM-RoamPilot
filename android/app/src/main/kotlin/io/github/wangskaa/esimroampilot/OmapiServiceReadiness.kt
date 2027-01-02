@@ -22,3 +22,11 @@ internal class OmapiServiceReadiness {
         }
     }
 }
+
+internal object OmapiSeServiceRecoveryPolicy {
+    fun shouldAutoRebind(
+            isPoisoned: Boolean,
+            hasOpenChannels: Boolean,
+            isServiceConnected: Boolean,
+    ): Boolean = !isPoisoned && !hasOpenChannels && !isServiceConnected
+}

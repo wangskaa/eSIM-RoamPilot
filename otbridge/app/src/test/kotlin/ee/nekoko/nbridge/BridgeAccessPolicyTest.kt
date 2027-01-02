@@ -43,4 +43,36 @@ class BridgeAccessPolicyTest {
         assertThrows(SecurityException::class.java) { policy.recordOwner("omapi:app", 10052) }
         assertThrows(SecurityException::class.java) { policy.enforceOwner(10051, "unknown") }
     }
+
+    @Test fun simLossBroadcastClassifierHandlesLegacyAndPublicSdkTelephonyStates() {
+        assertEquals("android.telephony.extra.SIM_STATE", NBridgeBackend.EXTRA_TELEPHONY_SIM_STATE)
+        assertTrue(
+            NBridgeBackend.isSimLossBroadcast(
+                action = "android.intent.action.SIM_STATE_CHANGED",
+                legacyState = "ABSENT",
+                telephonySimState = android.telephony.TelephonyManager.SIM_STATE_UNKNOWN,
+            ),
+        )
+        assertFalse(
+            NBridgeBackend.isSimLossBroadcast(
+                action = "android.intent.action.SIM_STATE_CHANGED",
+                legacyState = "LOADED",
+                telephonySimState = android.telephony.TelephonyManager.SIM_STATE_UNKNOWN,
+            ),
+        )
+        assertTrue(
+            NBridgeBackend.isSimLossBroadcast(
+                action = "android.telephony.action.SIM_CARD_STATE_CHANGED",
+                legacyState = null,
+                telephonySimState = android.telephony.TelephonyManager.SIM_STATE_ABSENT,
+            ),
+        )
+        assertFalse(
+            NBridgeBackend.isSimLossBroadcast(
+                action = "android.telephony.action.SIM_APPLICATION_STATE_CHANGED",
+                legacyState = null,
+                telephonySimState = android.telephony.TelephonyManager.SIM_STATE_READY,
+            ),
+        )
+    }
 }

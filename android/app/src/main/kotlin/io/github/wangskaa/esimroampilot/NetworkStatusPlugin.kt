@@ -159,37 +159,12 @@ class NetworkStatusPlugin :
                                     tm?.requestCellInfoUpdate(ctx.mainExecutor, object : TelephonyManager.CellInfoCallback() {
                                         override fun onCellInfo(cellInfo: List<CellInfo>) {}
                                     })
+                                    kicked = tm != null
                                 }
                             }
-                            val hasRoot = runCatching {
-                                listOf("/system/bin/su", "/system/xbin/su", "/sbin/su").any { java.io.File(it).exists() }
-                            }.getOrDefault(false)
-                            if (hasRoot) {
-                                runCatching {
-                                    val script = "cmd connectivity airplane-mode enable && sleep 1 && cmd connectivity airplane-mode disable"
-                                    val p = ProcessBuilder("su", "-c", script)
-                                        .redirectErrorStream(true)
-                                        .start()
-                                    try {
-                                        runCatching { p.outputStream.close() }
-                                        val drain = Thread {
-                                            runCatching { p.inputStream.use { it.readBytes() } }
-                                        }.apply { isDaemon = true; start() }
-                                        val finished = p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
-                                        if (!finished) {
-                                            p.destroyForcibly()
-                                            kicked = false
-                                        } else {
-                                            kicked = p.exitValue() == 0
-                                        }
-                                        drain.join(200)
-                                    } finally {
-                                        runCatching { p.inputStream.close() }
-                                        runCatching { p.errorStream.close() }
-                                        runCatching { p.outputStream.close() }
-                                    }
-                                }
-                            }
+                            // Never toggle global Airplane Mode here: enabling Airplane Mode
+                            // tears down Wi-Fi, Clash/VPN tunnels, and Telegram connectivity
+                            // while aborting in-progress international roaming PLMN handshakes.
                         }
                         Handler(Looper.getMainLooper()).post {
                             result.success(mapOf("success" to true, "kicked" to kicked))

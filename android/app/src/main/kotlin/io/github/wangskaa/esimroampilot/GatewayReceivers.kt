@@ -37,9 +37,13 @@ internal class GatewayAlarmReceiver : BroadcastReceiver() {
             onBlocked = { error ->
                 Log.w(
                     TAG,
-                    "Background recovery foreground service start not allowed",
+                    "Background recovery foreground service start not allowed; pulsing cached/headless engine",
                     error,
                 )
+                runCatching {
+                    MainApplication.ensureFlutterEngine(context.applicationContext)
+                    SmsRelayPlugin.notifyRecoveryPulse(recoveryAction)
+                }
             },
         )
         if (shouldRun) {
@@ -79,6 +83,35 @@ internal object GatewayAlarmPolicy {
             }
         } catch (_: Exception) {
             return false
+        }
+        return try {
+            scheduleInexact()
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Schedules the 5-minute temporary switch revert wakeup alarm.
+     *
+     * Prefers [AlarmManager.setExactAndAllowWhileIdle] when exact alarms are
+     * permitted, and falls back to [AlarmManager.setAndAllowWhileIdle] when
+     * `SCHEDULE_EXACT_ALARM` is not granted so Doze still wakes the existing
+     * foreground service / cached FlutterEngine to execute the overdue revert.
+     */
+    fun scheduleRevertWakeup(
+        canScheduleExactAlarms: Boolean,
+        scheduleExact: () -> Unit,
+        scheduleInexact: () -> Unit,
+    ): Boolean {
+        if (canScheduleExactAlarms) {
+            try {
+                scheduleExact()
+                return true
+            } catch (_: Exception) {
+                // Fall back to idle-allowed wakeup alarm if exact scheduling fails.
+            }
         }
         return try {
             scheduleInexact()
@@ -222,8 +255,7 @@ internal object GatewayAlarm {
             deadlineWallMs = deadlineEpochMillis,
             nowElapsedMs = SystemClock.elapsedRealtime(),
         )
-        return GatewayAlarmPolicy.schedule(
-            sdkInt = Build.VERSION.SDK_INT,
+        return GatewayAlarmPolicy.scheduleRevertWakeup(
             canScheduleExactAlarms = canExact,
             scheduleExact = {
                 manager.setExactAndAllowWhileIdle(
@@ -238,9 +270,6 @@ internal object GatewayAlarm {
                     triggerAtElapsed,
                     pendingIntent,
                 )
-            },
-            cancelExisting = {
-                runCatching { manager.cancel(pendingIntent) }
             },
         )
     }

@@ -956,10 +956,31 @@ class OmapiPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
     }
 
     @RequiresApi(Build.VERSION_CODES.P)
+    private fun ensureSeServiceConnectedLocked(): Boolean {
+        if (cleanupCoordinator.poisonInfo != null) return false
+        val current = seService
+        val readiness = serviceReadiness
+        if (current != null && readiness?.awaitConnected({ current.isConnected }) == true) {
+            return true
+        }
+        val hasOpenChannels = readerChannels.values.any { it.isNotEmpty() }
+        if (!OmapiSeServiceRecoveryPolicy.shouldAutoRebind(
+                        isPoisoned = cleanupCoordinator.poisonInfo != null,
+                        hasOpenChannels = hasOpenChannels,
+                        isServiceConnected = false,
+                )
+        ) {
+            return false
+        }
+        readerSessions.clear()
+        Log.i(TAG, "SEService disconnected while idle; rebinding SEService...")
+        return initializeSEService(wait = true) && seService?.isConnected == true
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
     private fun handleListReaders(result: Result) {
         if (rejectIfPoisoned(result)) return
-        val readiness = serviceReadiness
-        if (seService == null || readiness?.awaitConnected({ seService?.isConnected == true }) != true) {
+        if (!ensureSeServiceConnectedLocked()) {
             runOnUiThread { result.error("NOT_CONNECTED", "SE Service not connected", null) }
             return
         }
@@ -1033,8 +1054,7 @@ class OmapiPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
                         }
         val readerName = normalizeReaderName(rawReaderName)
 
-        val readiness = serviceReadiness
-        if (seService == null || readiness?.awaitConnected({ seService?.isConnected == true }) != true) {
+        if (!ensureSeServiceConnectedLocked()) {
             return runOnUiThread { result.error("NOT_CONNECTED", "SE Service not connected", null) }
         }
 
@@ -1095,12 +1115,11 @@ class OmapiPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
         }
 
         Log.i(TAG, "No session for reader $normalizedReaderName, attempting to open new session...")
-        val service = seService
-        val readiness = serviceReadiness
-        if (service == null || readiness?.awaitConnected({ service.isConnected }) != true) {
+        if (!ensureSeServiceConnectedLocked()) {
             Log.e(TAG, "SE Service not connected")
             return null
         }
+        val service = seService ?: return null
 
         val reader = service.readers.firstOrNull { it.name == normalizedReaderName }
         if (reader == null) {

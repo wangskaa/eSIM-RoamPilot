@@ -6,10 +6,12 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:logging/logging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../utils/error_codes.dart';
 import '../utils/mcc_mapper.dart';
 import '../utils/otp.dart';
 import '../utils/swallowed_error.dart';
@@ -143,6 +145,7 @@ class RemoteGatewayService {
     @visibleForTesting InternetAddress? bindAddress,
     @visibleForTesting int? listenPort,
     @visibleForTesting List<Duration>? autoRevertRetryBackoffs,
+    @visibleForTesting DateTime Function()? clock,
     @visibleForTesting Future<bool> Function(String ticket)? adbBootstrapTicketValidator,
     @visibleForTesting
     ({
@@ -179,7 +182,15 @@ class RemoteGatewayService {
        _voWifiUssdBackendOverride = voWifiUssdBackendOverride,
        _voWifiLeaseReleaserOverride = voWifiLeaseReleaserOverride,
        _autoRevertRetryBackoffs =
-           autoRevertRetryBackoffs ?? _defaultAutoRevertRetryBackoffs;
+           autoRevertRetryBackoffs ?? _defaultAutoRevertRetryBackoffs,
+       _clock = clock ?? DateTime.now;
+
+  final DateTime Function() _clock;
+
+  @visibleForTesting
+  static List<Map<String, Object?>> coalesceTelegramUpdateBatch(
+    List<Map<String, Object?>> updates,
+  ) => _coalesceTelegramUpdateBatchImpl(updates);
 
   /// Consumes a one-time ticket that only the ADB `shell` user can obtain
   /// (see `GatewayBootstrapTicket.kt`). Loopback alone is not proof of ADB:
@@ -390,7 +401,27 @@ class RemoteGatewayService {
   final InternetAddress? _bindAddressOverride;
   final List<Duration> _autoRevertRetryBackoffs;
   HttpClient _telegramHttpClient = _createTelegramHttpClient();
+  HttpClient _telegramSendHttpClient = _createTelegramHttpClient();
   int _telegramPollGeneration = 0;
+  DateTime? _nextRevertAttemptAt;
+  bool _revertInFlight = false;
+  bool _recoveryPulseRegistered = false;
+
+  void _ensureRecoveryPulseRegistered() {
+    if (_recoveryPulseRegistered) return;
+    _recoveryPulseRegistered = true;
+    SmsRelayService.addRecoveryPulseListener(_onNativeRecoveryPulse);
+  }
+
+  void _unregisterRecoveryPulseIfIdle() {
+    if (!_recoveryPulseRegistered || _running || _session != null) return;
+    _recoveryPulseRegistered = false;
+    SmsRelayService.removeRecoveryPulseListener(_onNativeRecoveryPulse);
+  }
+
+  void _onNativeRecoveryPulse(String? _) {
+    _checkOverdueSessionIfNeeded();
+  }
 
   static HttpClient _createTelegramHttpClient() => HttpClient()
     ..connectionTimeout = const Duration(seconds: 10)
@@ -512,6 +543,8 @@ class RemoteGatewayService {
         _telegramPollGeneration++;
         _telegramHttpClient.close(force: true);
         _telegramHttpClient = _createTelegramHttpClient();
+        _telegramSendHttpClient.close(force: true);
+        _telegramSendHttpClient = _createTelegramHttpClient();
         if (config.telegramToken != null && config.telegramChatId != null) {
           unawaited(_pollTelegram(_telegramPollGeneration));
         }
@@ -521,6 +554,7 @@ class RemoteGatewayService {
     }
     _running = true;
     _syncRunningFlag();
+    _ensureRecoveryPulseRegistered();
     await _stopNetworkWatch();
     unawaited(_refreshCachedNetworkSnapshot());
     await _restoreFallback();
@@ -529,6 +563,7 @@ class RemoteGatewayService {
     // 60s standby cadence reduces idle radio/CPU wakeups by 67% and lets cellular
     // RRC return to Idle between heartbeats; active esim-hub commands boost to 10s.
     _serverRefreshTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      _checkOverdueSessionIfNeeded();
       unawaited(_refreshHttpServer());
       unawaited(_runPeriodicMaintenance());
     });
@@ -556,6 +591,7 @@ class RemoteGatewayService {
       // A local UI 5-minute temporary OTP switch survived process restart while
       // the remote HTTP gateway was turned off: restore ONLY the temporary
       // session and auto-revert timer without starting the :8787 HTTP server.
+      _ensureRecoveryPulseRegistered();
       try {
         await _restoreFallback();
       } catch (error) {
@@ -591,6 +627,8 @@ class RemoteGatewayService {
     _telegramPollGeneration++;
     _revertTimer?.cancel();
     _revertTimer = null;
+    _nextRevertAttemptAt = null;
+    _unregisterRecoveryPulseIfIdle();
     _basebandPollTimer?.cancel();
     _basebandPollTimer = null;
     _serverRefreshTimer?.cancel();
@@ -609,6 +647,8 @@ class RemoteGatewayService {
     _serverAddress = null;
     _telegramHttpClient.close(force: true);
     _telegramHttpClient = _createTelegramHttpClient();
+    _telegramSendHttpClient.close(force: true);
+    _telegramSendHttpClient = _createTelegramHttpClient();
     _proxyLinkage.close();
     await _smsRelay.stopGateway();
   }
@@ -623,7 +663,7 @@ class RemoteGatewayService {
   Map<String, Object?>? get activeTemporarySession {
     final s = _session;
     if (s == null || s.deadlineEpochMillis <= 0) return null;
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final nowMs = _clock().millisecondsSinceEpoch;
     final remain = max(0, (s.deadlineEpochMillis - nowMs) ~/ 1000);
     return {
       'state': s.state,
@@ -636,6 +676,7 @@ class RemoteGatewayService {
   }
 
   Future<Map<String, Object?>> status() async {
+    _checkOverdueSessionIfNeeded();
     if (_running) {
       await _refreshCachedNetworkSnapshot();
     }
@@ -644,7 +685,7 @@ class RemoteGatewayService {
     final savedDefault = await _loadDefault();
     final subscriptions = _networkStatus?.subscriptions ?? const [];
     final active = _selectMatchingSubscription(subscriptions);
-    final nowMillis = DateTime.now().millisecondsSinceEpoch;
+    final nowMillis = _clock().millisecondsSinceEpoch;
     final remaining = session == null || session.deadlineEpochMillis == 0
         ? null
         : max(0, (session.deadlineEpochMillis - nowMillis) ~/ 1000);
@@ -784,6 +825,7 @@ class RemoteGatewayService {
     String selector, {
     Duration duration = const Duration(minutes: 5),
   }) => _serialize(() async {
+    _ensureRecoveryPulseRegistered();
     final result = await _switchProfile(
       selector,
       duration: duration,
@@ -795,7 +837,9 @@ class RemoteGatewayService {
 
   /// Cancels an active temporary 5-minute OTP session when the user explicitly
   /// performs a permanent profile enable on the phone UI, preventing the old
-  /// countdown timer from rolling back the user's explicit permanent switch.
+  /// countdown timer from rolling back the user's explicit permanent switch,
+  /// and keeps auto-captured rollback primary card in sync with the user's
+  /// actual manual primary card selection.
   Future<void> cancelTemporarySessionForManualSwitch({
     required String enabledIccid,
     required String enabledAlias,
@@ -803,45 +847,59 @@ class RemoteGatewayService {
     String? chipSelector = _unspecifiedChipSelector,
   }) => _serialize(() async {
     final session = _session;
-    if (session == null || session.deadlineEpochMillis <= 0) return;
-    if (readerId != null &&
+    if (session != null &&
+        readerId != null &&
         readerId.isNotEmpty &&
         session.readerId.isNotEmpty &&
         readerId != session.readerId) {
       return;
     }
-    ++_linkageGeneration;
-    _basebandPollTimer?.cancel();
-    _basebandPollTimer = null;
-    await _stopNetworkWatch();
-    _revertTimer?.cancel();
-    _revertTimer = null;
-    unawaited(_smsRelay.cancelGatewayRevert().catchError((Object _) {}));
-    if (session.guardEnforced) {
-      await _restoreDataGuard(
-        subscriptionId: session.guardSubscriptionId,
-        dataEnabled: session.guardDataEnabledBefore,
-        roamingEnabled: session.guardRoamingEnabledBefore,
-      ).catchError((Object _) {});
+    final hadTemporarySession =
+        session != null && session.deadlineEpochMillis > 0;
+    if (session != null) {
+      ++_linkageGeneration;
+      _basebandPollTimer?.cancel();
+      _basebandPollTimer = null;
+      await _stopNetworkWatch();
+      _revertTimer?.cancel();
+      _revertTimer = null;
+      _nextRevertAttemptAt = null;
+      if (hadTemporarySession) {
+        unawaited(_smsRelay.cancelGatewayRevert().catchError((Object _) {}));
+      }
+      if (session.guardEnforced) {
+        await _restoreDataGuard(
+          subscriptionId: session.guardSubscriptionId,
+          dataEnabled: session.guardDataEnabledBefore,
+          roamingEnabled: session.guardRoamingEnabledBefore,
+        ).catchError((Object _) {});
+      }
+      _lastGuardResult = null;
+      _session = null;
+      _syncTemporarySessionFlag();
+      _readyNotificationSent = false;
+      await _saveSession(null);
+      _unregisterRecoveryPulseIfIdle();
     }
-    _lastGuardResult = null;
-    _session = null;
-    _syncTemporarySessionFlag();
-    _readyNotificationSent = false;
-    await _saveSession(null);
     final effectiveReaderId = readerId ?? _profiles.selectedReaderId;
     if (effectiveReaderId != null && effectiveReaderId.isNotEmpty) {
-      final resolvedChip = identical(chipSelector, _unspecifiedChipSelector)
-          ? await _currentChipSelector().catchError((Object _) => null)
-          : chipSelector;
-      await _saveDefault(
-        _RemoteDefault(
-          iccid: enabledIccid,
-          alias: enabledAlias,
-          readerId: effectiveReaderId,
-          chipSelector: resolvedChip,
-        ),
-      );
+      final existingDefault = await _loadDefault();
+      if (hadTemporarySession ||
+          existingDefault == null ||
+          !existingDefault.explicit) {
+        final resolvedChip = identical(chipSelector, _unspecifiedChipSelector)
+            ? await _currentChipSelector().catchError((Object _) => null)
+            : chipSelector;
+        await _saveDefault(
+          _RemoteDefault(
+            iccid: enabledIccid,
+            alias: enabledAlias,
+            readerId: effectiveReaderId,
+            chipSelector: resolvedChip,
+            explicit: false,
+          ),
+        );
+      }
     }
   });
 
@@ -1695,14 +1753,32 @@ class RemoteGatewayService {
         existingDefault.chipSelector!.isNotEmpty &&
         existingDefault.chipSelector!.toLowerCase() !=
             currentChip.toLowerCase();
+    final hasRunningTemporarySession =
+        _session != null && _session!.deadlineEpochMillis > 0;
     late final _RemoteDefault savedDefault;
-    if (existingDefault != null && defaultOnCurrentChip) {
+    if (duration != null &&
+        !hasRunningTemporarySession &&
+        active.length == 1 &&
+        existingDefault != null &&
+        !existingDefault.explicit &&
+        active.single.iccid != existingDefault.iccid) {
+      final current = active.single;
+      savedDefault = _RemoteDefault(
+        iccid: current.iccid,
+        alias: current.alias,
+        readerId: readerId,
+        chipSelector: currentChip,
+        explicit: false,
+      );
+      await _saveDefault(savedDefault);
+    } else if (existingDefault != null && defaultOnCurrentChip) {
       if (existingDefault.chipSelector == null && currentChip != null) {
         savedDefault = _RemoteDefault(
           iccid: existingDefault.iccid,
           alias: existingDefault.alias,
           readerId: existingDefault.readerId,
           chipSelector: currentChip,
+          explicit: existingDefault.explicit,
         );
         await _saveDefault(savedDefault);
       } else {
@@ -1721,6 +1797,7 @@ class RemoteGatewayService {
         alias: current.alias,
         readerId: readerId,
         chipSelector: currentChip,
+        explicit: false,
       );
       await _saveDefault(savedDefault);
     } else if (duration == null) {
@@ -1731,6 +1808,7 @@ class RemoteGatewayService {
         alias: target.alias,
         readerId: readerId,
         chipSelector: currentChip,
+        explicit: false,
       );
       await _saveDefault(savedDefault);
     } else {
@@ -1748,7 +1826,7 @@ class RemoteGatewayService {
         currentSub?.voiceRegistrationState == VoiceRegistrationState.inService;
     final previousSession = _session;
     final previousReady = _readyNotificationSent;
-    final deadline = duration == null ? null : DateTime.now().add(duration);
+    final deadline = duration == null ? null : _clock().add(duration);
     final deadlineMillis = deadline?.millisecondsSinceEpoch ?? 0;
     if (duration != null && duration.inSeconds > 0) {
       _activeSessionTotalSeconds = duration.inSeconds;
@@ -1822,7 +1900,7 @@ class RemoteGatewayService {
     // Authoritative pass: the SIM reset can restore the ROM's default data
     // state, so the guard is re-asserted once the new subscription exists.
     await _applyDataGuard(preferredSlot: _profiles.networkSlotIndex);
-    _switchCompletedAtMillis = DateTime.now().millisecondsSinceEpoch;
+    _switchCompletedAtMillis = _clock().millisecondsSinceEpoch;
     await _recordSwitchTime();
     _notifyCardStateChanged(
       readerId: readerId,
@@ -1831,6 +1909,7 @@ class RemoteGatewayService {
     _session = _session!.copyWith(state: 'waiting_for_service');
     await _saveSession(_session);
     if (deadline != null) {
+      _ensureRecoveryPulseRegistered();
       _scheduleLocalFallback(deadline);
       unawaited(
         _smsRelay.scheduleGatewayRevert(deadline).catchError((Object _) {}),
@@ -1838,6 +1917,7 @@ class RemoteGatewayService {
     } else {
       _revertTimer?.cancel();
       _revertTimer = null;
+      _nextRevertAttemptAt = null;
       unawaited(_smsRelay.cancelGatewayRevert().catchError((Object _) {}));
     }
     _startBasebandPolling();
@@ -1945,7 +2025,6 @@ class RemoteGatewayService {
     var switchedChip = false;
     if (targetDefaultReader != null &&
         targetDefaultReader.isNotEmpty &&
-        _profiles.selectedReaderId != null &&
         _profiles.selectedReaderId != targetDefaultReader) {
       await _profiles.selectReader(targetDefaultReader);
       switchedReader = true;
@@ -2025,12 +2104,14 @@ class RemoteGatewayService {
     await _stopNetworkWatch();
     _revertTimer?.cancel();
     _revertTimer = null;
+    _nextRevertAttemptAt = null;
     unawaited(_smsRelay.cancelGatewayRevert().catchError((Object _) {}));
     _session = null;
     _syncTemporarySessionFlag();
     _readyNotificationSent = false;
     await _saveSession(null);
     await _savePendingKeepAliveRestore(null);
+    _unregisterRecoveryPulseIfIdle();
     if (targetDefaultReader == null ||
         targetDefaultReader.startsWith('omapi:')) {
       unawaited(
@@ -2778,6 +2859,45 @@ class RemoteGatewayService {
   static String _errorCode(Object error) {
     if (error is RemoteGatewayException) return error.code;
     if (error is ReaderBusyException) return 'reader_busy';
+    if (isOmapiSessionCorruptedError(error)) {
+      return 'omapi_session_corrupted';
+    }
+    if (error is AppException) {
+      switch (error.code) {
+        case AppErrorCode.ERROR_OMAPI_PERMISSION_DENIED:
+        case AppErrorCode.ERROR_OMAPI_SECURITYEXCEPTION:
+          return 'omapi_permission_denied';
+        case AppErrorCode.ERROR_OMAPI_READER_NOT_AVAILABLE:
+        case AppErrorCode.ERROR_CARD_NOT_PRESENT:
+          return 'reader_unavailable';
+        case AppErrorCode.ERROR_OMAPI_CHANNEL_OPEN_FAILED:
+        case AppErrorCode.ERROR_OMAPI_TRANSMIT_FAILED:
+          return 'channel_open_failed';
+        case AppErrorCode.ERROR_CARD_UNSUPPORTED:
+        case AppErrorCode.ERROR_APPLICATION_NOT_FOUND:
+          return 'euicc_not_supported';
+        default:
+          break;
+      }
+    }
+    if (error is PlatformException) {
+      switch (error.code) {
+        case 'AccessControlException':
+        case 'SECURITY_EXCEPTION':
+        case 'SecurityException':
+          return 'omapi_permission_denied';
+        case 'NO_CARD':
+        case 'READER_NOT_FOUND':
+        case 'NOT_CONNECTED':
+        case 'CONNECTION_FAILED':
+          return 'reader_unavailable';
+        case 'CHANNEL_FAILED':
+        case 'CHANNEL_ALREADY_OPEN':
+        case 'TRANSMIT_FAILED':
+        case 'BUSY':
+          return 'channel_open_failed';
+      }
+    }
     return 'control_error';
   }
 

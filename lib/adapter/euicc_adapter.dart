@@ -107,6 +107,12 @@ abstract class Channel {
   Future<void> close();
 }
 
+extension ChannelImmediateClose on Channel {
+  /// Closes the logical channel immediately without any deferred reuse timer.
+  Future<void> closeImmediate() =>
+      this is BaseChannel ? (this as BaseChannel).closeImmediate() : close();
+}
+
 class Reader {
   final String id;
   String name;

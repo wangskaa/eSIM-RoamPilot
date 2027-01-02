@@ -31,6 +31,26 @@ class SmsRelayPlugin :
         /** Only one resend sweep may be outstanding at a time. */
         private val retryInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
 
+        @Volatile
+        private var activeChannel: MethodChannel? = null
+
+        internal fun notifyRecoveryPulse(action: String?) {
+            val dispatch = Runnable {
+                val ch = activeChannel ?: return@Runnable
+                runCatching {
+                    ch.invokeMethod(
+                        "onGatewayRecoveryPulse",
+                        mapOf("action" to action),
+                    )
+                }
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                dispatch.run()
+            } else {
+                Handler(Looper.getMainLooper()).post(dispatch)
+            }
+        }
+
         internal fun shouldStopServiceOnCancelRevert(
             gatewayEnabled: Boolean,
             smsEnabled: Boolean,
@@ -70,6 +90,7 @@ class SmsRelayPlugin :
         appContext = binding.applicationContext
         methodChannel = MethodChannel(binding.binaryMessenger, CHANNEL).also {
             it.setMethodCallHandler(this)
+            activeChannel = it
         }
     }
 
@@ -126,6 +147,9 @@ class SmsRelayPlugin :
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         detachActivity()
+        if (activeChannel === methodChannel) {
+            activeChannel = null
+        }
         methodChannel?.setMethodCallHandler(null)
         methodChannel = null
         appContext = null

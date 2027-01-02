@@ -51,6 +51,9 @@ internal class RemoteGatewayForegroundService : Service() {
         internal fun shouldTriggerImmediateInboxScan(action: String?): Boolean =
             action == ACTION_RECOVER || action == ACTION_WATCHDOG_HEARTBEAT
 
+        internal fun shouldNotifyDartRecoveryPulse(action: String?): Boolean =
+            action == ACTION_RECOVER || action == ACTION_WATCHDOG_HEARTBEAT
+
         internal fun resolveRestoredSmsCursor(
             persistedCursorId: Long,
             currentLatestInboxId: Long,
@@ -181,6 +184,9 @@ internal class RemoteGatewayForegroundService : Service() {
                     }
                 }
             }
+        }
+        if (BuildConfig.FLAVOR == "m" && shouldNotifyDartRecoveryPulse(intent?.action)) {
+            SmsRelayPlugin.notifyRecoveryPulse(intent?.action)
         }
         return START_STICKY
     }

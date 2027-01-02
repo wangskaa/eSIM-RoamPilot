@@ -525,7 +525,11 @@ class ProfileManager {
     });
   }
 
-  Future<bool> enableProfile(String iccid, {Channel? useChannel}) async {
+  Future<bool> enableProfile(
+    String iccid, {
+    Channel? useChannel,
+    bool deferRefreshReopen = false,
+  }) async {
     if (useChannel is HalDownloadChannel ||
         (useChannel == null &&
             adapter.connectedReader?.source is SeHalAdapter)) {
@@ -539,6 +543,14 @@ class ProfileManager {
     int attempt = 1;
     bool commandSubmitted = false;
     final managesSwitchMarker = useChannel == null;
+    bool switchMarkerCleared = false;
+
+    Future<void> clearSwitchMarkerIfManaged() async {
+      if (managesSwitchMarker && !switchMarkerCleared) {
+        switchMarkerCleared = true;
+        await adapter.setProfileSwitchInProgress(false);
+      }
+    }
 
     if (managesSwitchMarker) {
       await adapter.setProfileSwitchInProgress(true);
@@ -586,8 +598,19 @@ class ProfileManager {
                 throw Exception('ENABLE_FAILED:${resp.enableResult?.name}');
               }
               if (request.refreshFlag == true) {
-                await _handleRefresh(channel);
+                try {
+                  await channel.closeImmediate();
+                } catch (closeErr) {
+                  if (isOmapiSessionCorruptedError(closeErr)) rethrow;
+                }
+                await clearSwitchMarkerIfManaged();
+                if (deferRefreshReopen) {
+                  _markRefreshing();
+                } else {
+                  await _handleRefresh(channel);
+                }
               } else {
+                await clearSwitchMarkerIfManaged();
                 await _resetAfterProfileSwitch(channel, 'Enable');
               }
               isRefresh = true;
@@ -603,6 +626,12 @@ class ProfileManager {
                   rethrow;
                 }
                 _markRefreshing();
+                try {
+                  await channel.closeImmediate();
+                } catch (closeErr) {
+                  if (isOmapiSessionCorruptedError(closeErr)) rethrow;
+                }
+                await clearSwitchMarkerIfManaged();
                 _log.info(
                   "Got 91xx status; deferring recovery to the next fresh session.",
                 );
@@ -630,9 +659,7 @@ class ProfileManager {
         }
       }
     } finally {
-      if (managesSwitchMarker) {
-        await adapter.setProfileSwitchInProgress(false);
-      }
+      await clearSwitchMarkerIfManaged();
     }
   }
 
@@ -650,6 +677,14 @@ class ProfileManager {
     int attempt = 1;
     bool commandSubmitted = false;
     final managesSwitchMarker = useChannel == null;
+    bool switchMarkerCleared = false;
+
+    Future<void> clearSwitchMarkerIfManaged() async {
+      if (managesSwitchMarker && !switchMarkerCleared) {
+        switchMarkerCleared = true;
+        await adapter.setProfileSwitchInProgress(false);
+      }
+    }
 
     if (managesSwitchMarker) {
       await adapter.setProfileSwitchInProgress(true);
@@ -698,8 +733,15 @@ class ProfileManager {
                 throw Exception('DISABLE_FAILED:${resp.disableResult?.name}');
               }
               if (request.refreshFlag == true) {
+                try {
+                  await channel.closeImmediate();
+                } catch (closeErr) {
+                  if (isOmapiSessionCorruptedError(closeErr)) rethrow;
+                }
+                await clearSwitchMarkerIfManaged();
                 await _handleRefresh(channel);
               } else {
+                await clearSwitchMarkerIfManaged();
                 await _resetAfterProfileSwitch(channel, 'Disable');
               }
               isRefresh = true;
@@ -715,6 +757,12 @@ class ProfileManager {
                   rethrow;
                 }
                 _markRefreshing();
+                try {
+                  await channel.closeImmediate();
+                } catch (closeErr) {
+                  if (isOmapiSessionCorruptedError(closeErr)) rethrow;
+                }
+                await clearSwitchMarkerIfManaged();
                 _log.info(
                   "Got 91xx status; deferring recovery to the next fresh session.",
                 );
@@ -742,9 +790,7 @@ class ProfileManager {
         }
       }
     } finally {
-      if (managesSwitchMarker) {
-        await adapter.setProfileSwitchInProgress(false);
-      }
+      await clearSwitchMarkerIfManaged();
     }
   }
 
@@ -2295,7 +2341,7 @@ class ProfileManager {
     // raised a REFRESH and the host's modem is the terminal that performs it;
     // anything sent meanwhile only keeps the card bound to this session.
     try {
-      await channel.close();
+      await channel.closeImmediate();
     } catch (e) {
       if (isOmapiSessionCorruptedError(e)) rethrow;
       /* ignore */
@@ -2316,12 +2362,17 @@ class ProfileManager {
         _log.info("Reopen success.");
         return; // Success!
       } catch (e) {
-        // A card mid state change refuses the ISD-R with 6985/6999 and raises
-        // 91xx while the modem works through its commands. All of that is
-        // expected here and clears once the reset completes.
-        if (e is ProactiveRefreshException ||
+        // A card mid state change refuses the ISD-R with 6985/6999, raises
+        // 91xx while the modem works through its commands, or briefly disappears
+        // from Android OMAPI ("Secure Element is not present") during UICC reset.
+        final isSimResetting =
+            e is ProactiveRefreshException ||
             e is ConditionOfUseNotSatisfiedException ||
-            e is CardBusyException) {
+            e is CardBusyException ||
+            isTransientProfileSwitchError(e) ||
+            (e is AppException && e.code == AppErrorCode.ERROR_CARD_NOT_PRESENT) ||
+            (e is PlatformException && e.code == 'NO_CARD');
+        if (isSimResetting) {
           _log.info(
             "Reopen not ready yet ($e); waiting ${backoff}s and retrying...",
           );

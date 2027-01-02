@@ -96,7 +96,234 @@ Map<String, Object?>? _stripTelegramButtonStylesImpl(
   };
 }
 
+const Set<String> _coalescibleReadOnlyCallbackExact = <String>{
+  'cmd:menu',
+  'cmd:start',
+  'cmd:help',
+  'cmd:list',
+  'cmd:status',
+  'cmd:keepalive',
+  'cmd:readers',
+  'cmd:sms_recent',
+  'cmd:download',
+  'cmd:guard',
+  'cmd:proxy',
+  'cmd:location',
+  'cmd:tunnel',
+  'cmd:ledger',
+  'cmd:vault',
+  'cmd:bindings',
+  'cmd:vowifi',
+  'cmd:vowifi_logs',
+};
+
+bool _isCoalescibleReadOnlyCallbackData(String data) {
+  if (_coalescibleReadOnlyCallbackExact.contains(data)) return true;
+  return data.startsWith('ppage:') ||
+      data.startsWith('card_panel:') ||
+      data.startsWith('ka_panel:');
+}
+
+(int, String)? _coalescibleCallbackTarget(Map<String, Object?> update) {
+  final cb = update['callback_query'];
+  if (cb is! Map) return null;
+  final data = cb['data'];
+  if (data is! String || !_isCoalescibleReadOnlyCallbackData(data)) {
+    return null;
+  }
+  final msg = cb['message'];
+  final msgId = msg is Map ? msg['message_id'] : null;
+  if (msgId is! int) return null;
+  final chat = msg is Map ? msg['chat'] : null;
+  final chatKey = chat is Map ? '${chat['id'] ?? ''}' : '';
+  return (msgId, chatKey);
+}
+
+List<Map<String, Object?>> _coalesceTelegramUpdateBatchImpl(
+  List<Map<String, Object?>> updates,
+) {
+  if (updates.length <= 1) return List<Map<String, Object?>>.from(updates);
+  final out = <Map<String, Object?>>[];
+  for (var i = 0; i < updates.length; i++) {
+    final current = updates[i];
+    final currentTarget = _coalescibleCallbackTarget(current);
+    if (currentTarget != null && i + 1 < updates.length) {
+      final nextTarget = _coalescibleCallbackTarget(updates[i + 1]);
+      if (nextTarget == currentTarget) {
+        // Superseded by an immediately following read-only panel navigation on
+        // the exact same Telegram message bubble.
+        continue;
+      }
+    }
+    out.add(current);
+  }
+  return out;
+}
+
 extension RemoteGatewayTelegramTransport on RemoteGatewayService {
+  String _telegramCallbackToastText(String data) {
+    if (data == 'cmd:menu' || data == 'cmd:start' || data == 'cmd:help') {
+      return '正在打开 SimPilot 远控工作台...';
+    } else if (data == 'cmd:list') {
+      return '正在读取卡片矩阵...';
+    } else if (data == 'cmd:status') {
+      return '正在刷新 3D 联动与基带态势...';
+    } else if (data == 'cmd:keepalive') {
+      return '正在读取自动保号计划...';
+    } else if (data == 'cmd:readers') {
+      return '正在读取物理卡槽与双芯片...';
+    } else if (data.startsWith('pslot_on:') ||
+        data.startsWith('pslot_off:') ||
+        data.startsWith('pslot_tmp:')) {
+      return '正在切换内置物理卡槽状态...';
+    } else if (data == 'cmd:retry_sms') {
+      return '正在补发未送达短信...';
+    } else if (data == 'cmd:sms_recent') {
+      return '正在读取最近收码记录...';
+    } else if (data == 'cmd:download') {
+      return '正在打开远程下卡说明...';
+    } else if (data == 'cmd:download_test') {
+      return '正在下载 Speedtest 测试 eSIM...';
+    } else if (data == 'cmd:back') {
+      return '正在切回默认主卡...';
+    } else if (data == 'cmd:default') {
+      return '正在绑定当前卡为默认主卡...';
+    } else if (data == 'cmd:kick') {
+      return '正在刷新基带重新搜网...';
+    } else if (data == 'cmd:omapi_unlock_ask') {
+      return '正在打开 OMAPI 安全锁恢复确认...';
+    } else if (data == 'cmd:omapi_unlock_ok') {
+      return '正在重置 OMAPI 安全保护锁并重连...';
+    } else if (data == 'cmd:guard') {
+      return '正在读取流量卫士...';
+    } else if (data == 'cmd:guard_toggle') {
+      return '正在切换流量卫士开关...';
+    } else if (data == 'cmd:guard_restore_toggle') {
+      return '正在切换回主卡数据还原策略...';
+    } else if (data == 'cmd:guard_now') {
+      return '正在立即锁定移动数据...';
+    } else if (data == 'cmd:proxy') {
+      return '正在读取代理控制器与节点...';
+    } else if (data == 'cmd:proxy_toggle') {
+      return '正在切换代理联动开关...';
+    } else if (data == 'cmd:proxy_restore_toggle') {
+      return '正在切换回主卡节点还原策略...';
+    } else if (data.startsWith('pgrp:')) {
+      return '正在切换代理策略组...';
+    } else if (data.startsWith('ppage:')) {
+      return '正在翻页查看代理节点...';
+    } else if (data.startsWith('pnode:')) {
+      return '正在切换代理出口节点...';
+    } else if (data == 'cmd:location') {
+      return '正在读取虚拟定位状态...';
+    } else if (data == 'cmd:location_stop') {
+      return '正在停止虚拟定位...';
+    } else if (data == 'cmd:location_link_toggle') {
+      return '正在切换切卡自动定位开关...';
+    } else if (data == 'cmd:location_restore_toggle') {
+      return '正在切换回主卡 GPS 恢复策略...';
+    } else if (data == 'cmd:location_mode_toggle') {
+      return '正在切换虚拟定位注入通道...';
+    } else if (data.startsWith('loc_preset:')) {
+      return '正在注入预设城市坐标...';
+    } else if (data == 'cmd:tunnel') {
+      return '正在读取接码通道状态...';
+    } else if (data == 'cmd:ledger') {
+      return '正在读取保号账本...';
+    } else if (data == 'cmd:vault') {
+      return '正在读取未启用 LPA 囤卡库...';
+    } else if (data == 'cmd:bindings') {
+      return '正在读取服务绑定台账...';
+    } else if (data == 'cmd:vowifi') {
+      return '正在读取 VoWiFi 状态...';
+    } else if (data == 'cmd:vowifi_check') {
+      return '正在校验 VoWiFi IMS 注册连通性...';
+    } else if (data == 'cmd:vowifi_on') {
+      return '正在发起 VoWiFi 连接...';
+    } else if (data == 'cmd:vowifi_off') {
+      return '正在断开 VoWiFi 连接...';
+    } else if (data == 'cmd:vowifi_logs') {
+      return '正在读取 VoWiFi 连接日志...';
+    } else if (data == 'list_mode:temp') {
+      return _telegramListTempMode
+          ? '当前已是 5分临时接码 模式，直接点击下方卡片即可'
+          : '已切换为 5分临时接码 模式（切卡 5 分钟后自动回主卡）';
+    } else if (data == 'list_mode:perm') {
+      return !_telegramListTempMode
+          ? '当前已是 持久切卡 模式，直接点击下方卡片即可'
+          : '已切换为 持久切卡 模式（切换后长驻不自动回滚）';
+    } else if (data.startsWith('card_panel:')) {
+      return '正在展开单卡精细管理面板...';
+    } else if (data.startsWith('ka_panel:')) {
+      return '正在展开单卡保号周期面板...';
+    } else if (data.startsWith('use:')) {
+      return '正在下发持久切卡指令...';
+    } else if (data.startsWith('use_temp:')) {
+      return '正在下发 5 分钟临时接码切卡指令...';
+    } else if (data.startsWith('ka_set:')) {
+      return '正在保存定时保号周期...';
+    } else if (data.startsWith('ka_now:')) {
+      return '正在启动 3 分钟驻网保号...';
+    } else if (data.startsWith('ka_off:')) {
+      return '正在关闭该卡自动保号...';
+    } else if (data.startsWith('ka_done:')) {
+      return '正在按今日完成顺延下次保号日...';
+    } else if (data.startsWith('ka_chip:')) {
+      return '正在切换芯片查看保号列表...';
+    } else if (data.startsWith('reader:')) {
+      return '正在切换目标卡槽或芯片...';
+    } else if (data.startsWith('ren_hint:')) {
+      return '请按提示发送 /rename 指令';
+    } else if (data.startsWith('del:')) {
+      return '正在生成二步删卡确认码...';
+    } else if (data.startsWith('del_ok:')) {
+      return '正在从芯片抹除卡片...';
+    } else if (data == 'del_cancel') {
+      return '已取消删除';
+    } else if (data.startsWith('vwussd_r:')) {
+      return '正在回复 USSD 菜单...';
+    } else if (data.startsWith('vwussd_end:')) {
+      return '正在结束 USSD 会话...';
+    }
+    return '正在执行...';
+  }
+
+  void _acknowledgeTelegramCallbackImmediately(
+    Map<String, Object?> update,
+    String allowedChat,
+    String token,
+  ) {
+    final cb = update['callback_query'];
+    if (cb is! Map) return;
+    final from = cb['from'];
+    final message = cb['message'];
+    final chat = message is Map ? message['chat'] : null;
+    if (from is! Map ||
+        chat is! Map ||
+        chat['type'] != 'private' ||
+        '${chat['id']}' != allowedChat ||
+        '${from['id']}' != allowedChat ||
+        from['is_bot'] == true) {
+      return;
+    }
+    final callbackId = cb['id'];
+    final data = cb['data'];
+    if (callbackId is! String ||
+        callbackId.isEmpty ||
+        data is! String ||
+        data.isEmpty) {
+      return;
+    }
+    update['_callbackAnswered'] = true;
+    unawaited(
+      _answerTelegramCallbackQuery(
+        token,
+        callbackId,
+        text: _telegramCallbackToastText(data),
+      ).catchError((Object _) {}),
+    );
+  }
+
   Future<void> _pollTelegram(int generation) async {
     final config = _configuration;
     final token = config?.telegramToken;
@@ -104,20 +331,26 @@ extension RemoteGatewayTelegramTransport on RemoteGatewayService {
     if (token == null || allowedChat == null) return;
     unawaited(_registerTelegramBotCommands(token).catchError((Object _) {}));
     final prefs = await SharedPreferences.getInstance();
-    var offset = prefs.getInt(RemoteGatewayService._telegramOffsetKey) ?? 0;
+    var pollOffset = prefs.getInt(RemoteGatewayService._telegramOffsetKey) ?? 0;
     var consecutiveFailures = 0;
-    while (_running && _telegramPollGeneration == generation) {
+    final pendingQueue = <Map<String, Object?>>[];
+    var consumerRunning = false;
+
+    Future<void> drainQueue() async {
+      if (consumerRunning) return;
+      consumerRunning = true;
       try {
-        final updates = await _telegramGetUpdates(token, offset);
-        if (!_running || _telegramPollGeneration != generation) return;
-        consecutiveFailures = 0;
-        _lastTelegramError = null;
-        for (final update in updates) {
-          if (!_running || _telegramPollGeneration != generation) return;
+        while (_running &&
+            _telegramPollGeneration == generation &&
+            pendingQueue.isNotEmpty) {
+          final update = pendingQueue.removeAt(0);
           final updateId = update['update_id'];
-          if (updateId is! int) continue;
-          offset = updateId + 1;
-          await prefs.setInt(RemoteGatewayService._telegramOffsetKey, offset);
+          if (updateId is int) {
+            await prefs.setInt(
+              RemoteGatewayService._telegramOffsetKey,
+              updateId + 1,
+            );
+          }
           _TelegramReply? reply;
           try {
             reply = await _dispatchTelegramUpdate(
@@ -132,7 +365,9 @@ extension RemoteGatewayTelegramTransport on RemoteGatewayService {
             );
             reply = _buildTelegramErrorReply(safeCode);
           }
-          if (reply != null) {
+          if (reply != null &&
+              _running &&
+              _telegramPollGeneration == generation) {
             await _sendTelegramReplyWithRetry(reply);
             if (_session != null &&
                 _session!.state == 'waiting_for_service' &&
@@ -141,8 +376,48 @@ extension RemoteGatewayTelegramTransport on RemoteGatewayService {
             }
           }
         }
+      } finally {
+        consumerRunning = false;
+      }
+      if (_running &&
+          _telegramPollGeneration == generation &&
+          pendingQueue.isNotEmpty) {
+        unawaited(drainQueue());
+      }
+    }
+
+    while (_running && _telegramPollGeneration == generation) {
+      _checkOverdueSessionIfNeeded();
+      try {
+        final updates = await _telegramGetUpdates(token, pollOffset);
+        if (!_running || _telegramPollGeneration != generation) {
+          pendingQueue.clear();
+          return;
+        }
+        consecutiveFailures = 0;
+        _lastTelegramError = null;
+        if (updates.isEmpty) continue;
+        for (final update in updates) {
+          final updateId = update['update_id'];
+          if (updateId is! int) continue;
+          if (updateId + 1 > pollOffset) {
+            pollOffset = updateId + 1;
+          }
+          _acknowledgeTelegramCallbackImmediately(update, allowedChat, token);
+          pendingQueue.add(update);
+        }
+        final compacted = RemoteGatewayService.coalesceTelegramUpdateBatch(
+          pendingQueue,
+        );
+        pendingQueue
+          ..clear()
+          ..addAll(compacted);
+        unawaited(drainQueue());
       } catch (error) {
-        if (!_running || _telegramPollGeneration != generation) return;
+        if (!_running || _telegramPollGeneration != generation) {
+          pendingQueue.clear();
+          return;
+        }
         consecutiveFailures++;
         _lastTelegramError = RemoteGatewayService._errorCode(error);
         if (error is SocketException ||
@@ -161,7 +436,9 @@ extension RemoteGatewayTelegramTransport on RemoteGatewayService {
 
   Future<void> _registerTelegramBotCommands(String token) async {
     final uri = Uri.https('api.telegram.org', '/bot$token/setMyCommands');
-    final request = await _telegramHttpClient.postUrl(uri).timeout(const Duration(seconds: 10));
+    final request = await _telegramSendHttpClient
+        .postUrl(uri)
+        .timeout(const Duration(seconds: 10));
     request.followRedirects = false;
     request.headers.contentType = ContentType.json;
     request.write(
@@ -202,7 +479,9 @@ extension RemoteGatewayTelegramTransport on RemoteGatewayService {
     String? text,
   }) async {
     final uri = Uri.https('api.telegram.org', '/bot$token/answerCallbackQuery');
-    final request = await _telegramHttpClient.postUrl(uri).timeout(const Duration(seconds: 8));
+    final request = await _telegramSendHttpClient
+        .postUrl(uri)
+        .timeout(const Duration(seconds: 8));
     request.followRedirects = false;
     request.headers.contentType = ContentType.json;
     request.write(
@@ -220,15 +499,17 @@ extension RemoteGatewayTelegramTransport on RemoteGatewayService {
     int offset, {
     int limit = 20,
   }) async {
+    // 20s long-poll cycles safely inside the 30-45s idle TCP drop threshold of
+    // Clash/Mihomo TUN proxies and carrier NAT gateways, preventing 30s+ stalls.
     final uri = Uri.https('api.telegram.org', '/bot$token/getUpdates', {
       'offset': '$offset',
       'limit': '$limit',
-      'timeout': '50',
+      'timeout': '20',
       'allowed_updates': '["message","callback_query"]',
     });
     final request = await _telegramHttpClient.getUrl(uri).timeout(const Duration(seconds: 10));
     request.followRedirects = false;
-    final response = await _closeRequestWithTimeout(request, const Duration(seconds: 62));
+    final response = await _closeRequestWithTimeout(request, const Duration(seconds: 28));
     if (response.statusCode < 200 || response.statusCode >= 300) {
       await response
           .drain<void>()
@@ -238,7 +519,7 @@ extension RemoteGatewayTelegramTransport on RemoteGatewayService {
     }
     final builder = BytesBuilder(copy: false);
     var overflowed = false;
-    await for (final chunk in response.timeout(const Duration(seconds: 62))) {
+    await for (final chunk in response.timeout(const Duration(seconds: 28))) {
       final remaining = _maxTelegramUpdatesBytes - builder.length;
       if (chunk.length > remaining) {
         if (remaining > 0) {
@@ -304,7 +585,12 @@ extension RemoteGatewayTelegramTransport on RemoteGatewayService {
     if (update['_oversized'] == true) return null;
     final callbackQuery = update['callback_query'];
     if (callbackQuery is Map) {
-      return _handleTelegramCallbackQuery(callbackQuery, allowedChat, token: token);
+      return _handleTelegramCallbackQuery(
+        callbackQuery,
+        allowedChat,
+        token: token,
+        alreadyAnswered: update['_callbackAnswered'] == true,
+      );
     }
     final message = update['message'];
     if (message is Map) {
@@ -317,6 +603,7 @@ extension RemoteGatewayTelegramTransport on RemoteGatewayService {
     Map callbackQuery,
     String allowedChat, {
     String? token,
+    bool alreadyAnswered = false,
   }) async {
     final from = callbackQuery['from'];
     final message = callbackQuery['message'];
@@ -333,131 +620,16 @@ extension RemoteGatewayTelegramTransport on RemoteGatewayService {
     final data = callbackQuery['data'];
     if (data is! String || data.isEmpty) return null;
 
-    String toast = '正在执行...';
-    if (data == 'cmd:menu' || data == 'cmd:start' || data == 'cmd:help') {
-      toast = '正在打开 SimPilot 远控工作台...';
-    } else if (data == 'cmd:list') {
-      toast = '正在读取卡片矩阵...';
-    } else if (data == 'cmd:status') {
-      toast = '正在刷新 3D 联动与基带态势...';
-    } else if (data == 'cmd:keepalive') {
-      toast = '正在读取自动保号计划...';
-    } else if (data == 'cmd:readers') {
-      toast = '正在读取物理卡槽与双芯片...';
-    } else if (data.startsWith('pslot_on:') ||
-        data.startsWith('pslot_off:') ||
-        data.startsWith('pslot_tmp:')) {
-      toast = '正在切换内置物理卡槽状态...';
-    } else if (data == 'cmd:retry_sms') {
-      toast = '正在补发未送达短信...';
-    } else if (data == 'cmd:sms_recent') {
-      toast = '正在读取最近收码记录...';
-    } else if (data == 'cmd:download') {
-      toast = '正在打开远程下卡说明...';
-    } else if (data == 'cmd:download_test') {
-      toast = '正在下载 Speedtest 测试 eSIM...';
-    } else if (data == 'cmd:back') {
-      toast = '正在切回默认主卡...';
-    } else if (data == 'cmd:default') {
-      toast = '正在绑定当前卡为默认主卡...';
-    } else if (data == 'cmd:kick') {
-      toast = '正在刷新基带重新搜网...';
-    } else if (data == 'cmd:guard') {
-      toast = '正在读取流量卫士...';
-    } else if (data == 'cmd:guard_toggle') {
-      toast = '正在切换流量卫士开关...';
-    } else if (data == 'cmd:guard_restore_toggle') {
-      toast = '正在切换回主卡数据还原策略...';
-    } else if (data == 'cmd:guard_now') {
-      toast = '正在立即锁定移动数据...';
-    } else if (data == 'cmd:proxy') {
-      toast = '正在读取代理控制器与节点...';
-    } else if (data == 'cmd:proxy_toggle') {
-      toast = '正在切换代理联动开关...';
-    } else if (data == 'cmd:proxy_restore_toggle') {
-      toast = '正在切换回主卡节点还原策略...';
-    } else if (data.startsWith('pgrp:')) {
-      toast = '正在切换代理策略组...';
-    } else if (data.startsWith('ppage:')) {
-      toast = '正在翻页查看代理节点...';
-    } else if (data.startsWith('pnode:')) {
-      toast = '正在切换代理出口节点...';
-    } else if (data == 'cmd:location') {
-      toast = '正在读取虚拟定位状态...';
-    } else if (data == 'cmd:location_stop') {
-      toast = '正在停止虚拟定位...';
-    } else if (data == 'cmd:location_link_toggle') {
-      toast = '正在切换切卡自动定位开关...';
-    } else if (data == 'cmd:location_restore_toggle') {
-      toast = '正在切换回主卡 GPS 恢复策略...';
-    } else if (data == 'cmd:location_mode_toggle') {
-      toast = '正在切换虚拟定位注入通道...';
-    } else if (data.startsWith('loc_preset:')) {
-      toast = '正在注入预设城市坐标...';
-    } else if (data == 'cmd:tunnel') {
-      toast = '正在读取接码通道状态...';
-    } else if (data == 'cmd:ledger') {
-      toast = '正在读取保号账本...';
-    } else if (data == 'cmd:vault') {
-      toast = '正在读取未启用 LPA 囤卡库...';
-    } else if (data == 'cmd:bindings') {
-      toast = '正在读取服务绑定台账...';
-    } else if (data == 'cmd:vowifi') {
-      toast = '正在读取 VoWiFi 状态...';
-    } else if (data == 'cmd:vowifi_check') {
-      toast = '正在校验 VoWiFi IMS 注册连通性...';
-    } else if (data == 'cmd:vowifi_on') {
-      toast = '正在发起 VoWiFi 连接...';
-    } else if (data == 'cmd:vowifi_off') {
-      toast = '正在断开 VoWiFi 连接...';
-    } else if (data == 'cmd:vowifi_logs') {
-      toast = '正在读取 VoWiFi 连接日志...';
-    } else if (data == 'list_mode:temp') {
-      toast = _telegramListTempMode
-          ? '当前已是 5分临时接码 模式，直接点击下方卡片即可'
-          : '已切换为 5分临时接码 模式（切卡 5 分钟后自动回主卡）';
-    } else if (data == 'list_mode:perm') {
-      toast = !_telegramListTempMode
-          ? '当前已是 持久切卡 模式，直接点击下方卡片即可'
-          : '已切换为 持久切卡 模式（切换后长驻不自动回滚）';
-    } else if (data.startsWith('card_panel:')) {
-      toast = '正在展开单卡精细管理面板...';
-    } else if (data.startsWith('ka_panel:')) {
-      toast = '正在展开单卡保号周期面板...';
-    } else if (data.startsWith('use:')) {
-      toast = '正在下发持久切卡指令...';
-    } else if (data.startsWith('use_temp:')) {
-      toast = '正在下发 5 分钟临时接码切卡指令...';
-    } else if (data.startsWith('ka_set:')) {
-      toast = '正在保存定时保号周期...';
-    } else if (data.startsWith('ka_now:')) {
-      toast = '正在启动 3 分钟驻网保号...';
-    } else if (data.startsWith('ka_off:')) {
-      toast = '正在关闭该卡自动保号...';
-    } else if (data.startsWith('ka_done:')) {
-      toast = '正在按今日完成顺延下次保号日...';
-    } else if (data.startsWith('ka_chip:')) {
-      toast = '正在切换芯片查看保号列表...';
-    } else if (data.startsWith('reader:')) {
-      toast = '正在切换目标卡槽或芯片...';
-    } else if (data.startsWith('ren_hint:')) {
-      toast = '请按提示发送 /rename 指令';
-    } else if (data.startsWith('del:')) {
-      toast = '正在生成二步删卡确认码...';
-    } else if (data.startsWith('del_ok:')) {
-      toast = '正在从芯片抹除卡片...';
-    } else if (data == 'del_cancel') {
-      toast = '已取消删除';
-    } else if (data.startsWith('vwussd_r:')) {
-      toast = '正在回复 USSD 菜单...';
-    } else if (data.startsWith('vwussd_end:')) {
-      toast = '正在结束 USSD 会话...';
-    }
-
-    if (token != null && callbackId is String && callbackId.isNotEmpty) {
+    if (!alreadyAnswered &&
+        token != null &&
+        callbackId is String &&
+        callbackId.isNotEmpty) {
       unawaited(
-        _answerTelegramCallbackQuery(token, callbackId, text: toast)
-            .catchError((Object _) {}),
+        _answerTelegramCallbackQuery(
+          token,
+          callbackId,
+          text: _telegramCallbackToastText(data),
+        ).catchError((Object _) {}),
       );
     }
 
@@ -1015,6 +1187,7 @@ extension RemoteGatewayTelegramTransport on RemoteGatewayService {
               );
             }
             if (e.code == 'profile_switch_cooldown') {
+              final waitSec = max(1, await _remainingCooldownSeconds());
               final retrySelector = slotIndex != null ? '$slotIndex' : argument;
               final retryCallback = '${isTemp ? "use_temp" : "use"}:$retrySelector';
               final canUseRetryCallback =
@@ -1022,7 +1195,7 @@ extension RemoteGatewayTelegramTransport on RemoteGatewayService {
                   _TelegramReply.maxCallbackDataBytes;
               return _TelegramReply(
                 '⏳ <b>SimPilot · 芯片硬件复位冷却中</b>\n'
-                '<blockquote>🟡 eUICC 刚完成一次切卡复位，请等待约 5 秒后再试。</blockquote>',
+                '<blockquote>🟡 eUICC 刚完成一次切卡复位，请等待约 $waitSec 秒后再试。</blockquote>',
                 keyboard: [
                   [
                     if (canUseRetryCallback)
@@ -1508,6 +1681,44 @@ extension RemoteGatewayTelegramTransport on RemoteGatewayService {
               [_TelegramButton('💠 返回卡片矩阵', 'cmd:list', style: 'primary')],
             ],
           );
+        case 'omapi_unlock_ask':
+          return _TelegramReply(
+            '🔓 <b>SimPilot · 重置 OMAPI 安全保护锁？</b>  <code>CONFIRM</code>\n'
+            '<blockquote>⚠️ 若由覆盖安装更新或系统后台强杀触发，确认后将立即清除安全标记并重连内置卡槽，无需重启手机。\n\n'
+            '💡 <i>若刚才在切卡/写卡途中确实发生底层硬件死锁，解锁后仍无法读取时请重启手机。</i></blockquote>',
+            keyboard: [
+              const [
+                _TelegramButton('🚨 确认解锁', 'cmd:omapi_unlock_ok', style: 'danger'),
+                _TelegramButton('⬅️ 取消返回', 'cmd:menu', style: 'primary'),
+              ],
+              _primaryNavRow('cards'),
+            ],
+          );
+        case 'omapi_unlock_ok':
+          final unlocked = await CompositeAdapter().resetOmapiSafetyGuard();
+          if (!unlocked) {
+            return _TelegramReply(
+              '⚠️ <b>SimPilot · OMAPI 安全锁重置未成功</b>  <code>FAILED</code>\n'
+              '<blockquote>💡 系统底层通道暂未释放，请重启手机以彻底恢复内置卡槽服务。</blockquote>',
+              keyboard: [
+                const [
+                  _TelegramButton('💳 卡槽芯片', 'cmd:readers', style: 'primary'),
+                  _TelegramButton('🛰️ 基带态势', 'cmd:status'),
+                ],
+                _primaryNavRow('cards'),
+              ],
+            );
+          }
+          if (_session != null &&
+              _session!.deadlineEpochMillis > 0 &&
+              !DateTime.fromMillisecondsSinceEpoch(
+                _session!.deadlineEpochMillis,
+              ).isAfter(_clock())) {
+            _checkOverdueSessionIfNeeded();
+          }
+          return await _buildListReply(
+            prefixHeader: '🟢 <b>已重置 OMAPI 安全保护锁并重连内置卡槽</b>',
+          );
       }
     } catch (error) {
       final safeCode = RemoteGatewayService._errorCode(error);
@@ -1533,6 +1744,54 @@ extension RemoteGatewayTelegramTransport on RemoteGatewayService {
             _TelegramButton('🛑 断开连接', 'cmd:vowifi_off', style: 'danger'),
             _TelegramButton('📶 VoWiFi', 'cmd:vowifi', style: 'primary'),
             _TelegramButton('💠 卡片矩阵', 'cmd:list'),
+          ],
+          _primaryNavRow('cards'),
+        ],
+      );
+    }
+    if (safeCode == 'omapi_session_corrupted') {
+      return _TelegramReply(
+        '🔒 <b>SimPilot · OMAPI 安全保护锁激活</b>  <code>LOCKED</code>\n'
+        '<blockquote>⚠️ 错误代码：<code>omapi_session_corrupted</code>\n'
+        '💡 检测到上次硬件会话异常中断或应用更新强杀，安全锁已拦截底层访问以防系统卡死。\n'
+        '<i>若非物理卡槽硬件故障，可点击下方按钮解锁重连（或重启手机恢复）：</i></blockquote>',
+        keyboard: [
+          const [
+            _TelegramButton('🔓 解锁保护', 'cmd:omapi_unlock_ask', style: 'primary'),
+            _TelegramButton('💳 卡槽芯片', 'cmd:readers'),
+            _TelegramButton('🛰️ 基带态势', 'cmd:status'),
+          ],
+          _primaryNavRow('cards'),
+        ],
+      );
+    }
+    if (safeCode == 'reader_unavailable' || safeCode == 'channel_open_failed') {
+      return _TelegramReply(
+        '⏳ <b>SimPilot · 读卡通道复位或暂未就绪</b>  <code>RESETTING</code>\n'
+        '<blockquote>⚠️ 错误代码：<code>${_escapeHtml(safeCode)}</code>\n'
+        '💡 eUICC 芯片可能正在执行切卡电源复位（约 10~25 秒），或外置/Shizuku 读卡通道暂未连接。\n'
+        '<i>请稍候数秒点击重试，或检查当前选中的物理卡槽：</i></blockquote>',
+        keyboard: [
+          const [
+            _TelegramButton('🔄 重试矩阵', 'cmd:list', style: 'primary'),
+            _TelegramButton('💳 卡槽芯片', 'cmd:readers'),
+            _TelegramButton('🛰️ 基带态势', 'cmd:status'),
+          ],
+          _primaryNavRow('cards'),
+        ],
+      );
+    }
+    if (safeCode == 'omapi_permission_denied' ||
+        safeCode == 'euicc_not_supported') {
+      return _TelegramReply(
+        '💳 <b>SimPilot · 当前卡槽无 eUICC 权限</b>  <code>SLOT</code>\n'
+        '<blockquote>⚠️ 错误代码：<code>${_escapeHtml(safeCode)}</code>\n'
+        '💡 当前选中的卡槽为普通实体 SIM 卡（无 ARA-M 证书或 ISD-R 应用）。\n'
+        '<i>请切换至插有 eUICC 芯片的卡槽（如 SIM 2）或启用 Shizuku 通道：</i></blockquote>',
+        keyboard: [
+          const [
+            _TelegramButton('💳 切换卡槽', 'cmd:readers', style: 'primary'),
+            _TelegramButton('🛰️ 基带态势', 'cmd:status'),
           ],
           _primaryNavRow('cards'),
         ],
@@ -1789,7 +2048,7 @@ extension RemoteGatewayTelegramTransport on RemoteGatewayService {
     String text,
   ) async {
     final uri = Uri.https('api.telegram.org', '/bot$token/sendMessage');
-    final request = await _telegramHttpClient
+    final request = await _telegramSendHttpClient
         .postUrl(uri)
         .timeout(const Duration(seconds: 10));
     request.followRedirects = false;
@@ -2098,11 +2357,23 @@ extension RemoteGatewayTelegramTransport on RemoteGatewayService {
     final token = config?.telegramToken;
     final chatId = config?.telegramChatId;
     if (token == null || chatId == null) return;
-    if (reply.editMessageId != null) {
-      final editOutcome = await _tryEditTelegramMessage(token, chatId, reply);
-      if (editOutcome) return;
+    try {
+      if (reply.editMessageId != null) {
+        final editOutcome = await _tryEditTelegramMessage(token, chatId, reply);
+        if (editOutcome) return;
+      }
+      await _postTelegramMethod(token, 'sendMessage', reply.toPayload(chatId));
+    } catch (error) {
+      if (error is SocketException ||
+          error is TimeoutException ||
+          error is HandshakeException ||
+          error is HttpException) {
+        _telegramSendHttpClient.close(force: true);
+        _telegramSendHttpClient =
+            RemoteGatewayService._createTelegramHttpClient();
+      }
+      rethrow;
     }
-    await _postTelegramMethod(token, 'sendMessage', reply.toPayload(chatId));
   }
 
   Future<bool> _tryEditTelegramMessage(
@@ -2114,7 +2385,9 @@ extension RemoteGatewayTelegramTransport on RemoteGatewayService {
   }) async {
     final payload = overridePayload ?? reply.toPayload(chatId, forEdit: true);
     final uri = Uri.https('api.telegram.org', '/bot$token/editMessageText');
-    final request = await _telegramHttpClient.postUrl(uri).timeout(const Duration(seconds: 10));
+    final request = await _telegramSendHttpClient
+        .postUrl(uri)
+        .timeout(const Duration(seconds: 10));
     request.followRedirects = false;
     request.headers.contentType = ContentType.json;
     request.write(jsonEncode(payload));
@@ -2165,7 +2438,9 @@ extension RemoteGatewayTelegramTransport on RemoteGatewayService {
     bool allowStyleFallback = true,
   }) async {
     final uri = Uri.https('api.telegram.org', '/bot$token/$method');
-    final request = await _telegramHttpClient.postUrl(uri).timeout(const Duration(seconds: 10));
+    final request = await _telegramSendHttpClient
+        .postUrl(uri)
+        .timeout(const Duration(seconds: 10));
     request.followRedirects = false;
     request.headers.contentType = ContentType.json;
     request.write(jsonEncode(payload));

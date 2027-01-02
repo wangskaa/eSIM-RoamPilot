@@ -260,6 +260,41 @@ class SmsRelayService {
   const SmsRelayService();
 
   static const MethodChannel _channel = MethodChannel('ee.nekoko.sms_relay');
+  static final Set<void Function(String? action)> _recoveryPulseListeners =
+      <void Function(String? action)>{};
+  static bool _methodHandlerInstalled = false;
+
+  static void _ensureRecoveryPulseHandler() {
+    if (_methodHandlerInstalled) return;
+    _methodHandlerInstalled = true;
+    _channel.setMethodCallHandler((MethodCall call) async {
+      if (call.method == 'onGatewayRecoveryPulse') {
+        final rawArgs = call.arguments;
+        final action = rawArgs is Map ? rawArgs['action']?.toString() : null;
+        for (final listener in List<void Function(String? action)>.of(
+          _recoveryPulseListeners,
+        )) {
+          try {
+            listener(action);
+          } catch (_) {}
+        }
+      }
+      return null;
+    });
+  }
+
+  static void addRecoveryPulseListener(
+    void Function(String? action) listener,
+  ) {
+    _ensureRecoveryPulseHandler();
+    _recoveryPulseListeners.add(listener);
+  }
+
+  static void removeRecoveryPulseListener(
+    void Function(String? action) listener,
+  ) {
+    _recoveryPulseListeners.remove(listener);
+  }
 
   Future<bool> isAvailable() async =>
       await _channel.invokeMethod<bool>('isAvailable') ?? false;
